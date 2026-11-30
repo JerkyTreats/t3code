@@ -249,6 +249,22 @@ export const migrationEntries = [
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
 
+// Released histories that omitted upstream 90 and 91 keep their 114 through 120 identities.
+// Append the omitted schemas at 121 and 122, then share the mainline continuation from 123.
+const lateConnectMigrationEntries = [
+  ...migrationEntries.filter(([id]) => id < 114),
+  [114, "QueuedTurnInputIndexJsonValid", UpstreamMigration0092],
+  [115, "ProviderTurnAttemptIndex", UpstreamMigration0093],
+  [116, "TurnItemMessageOrdinalIndex", UpstreamMigration0094],
+  [117, "TurnItemInlineWorkOutput", UpstreamMigration0095],
+  [118, "RepairStaleTitleRegeneration", UpstreamMigration0096],
+  [119, "IssueTrackerBindings", UpstreamMigration0097],
+  [120, "ActiveShellIndexIndexes", UpstreamMigration0098],
+  [121, "AuthConnectDevices", UpstreamMigration0090],
+  [122, "AuthConnectDeniedRequests", UpstreamMigration0091],
+  ...migrationEntries.filter(([id]) => id >= 123),
+] as const;
+
 // These are recorded identities from the supported fork histories. They are
 // accepted journal evidence, never selectable migration implementations.
 const reconciledV0028HistoricalNames = [
@@ -288,9 +304,7 @@ const historicalNames = new Map<number, string>([
   [49, "CollectiveFanoutRuns"],
   [70, "ApplicationBoardEventSequenceIndex"],
 ]);
-const currentNames = new Map<number, string>(migrationManifest);
-
-/** Selects the single fork lineage before the upstream runner admits any writes. */
+/** Selects and validates one complete fork lineage before the upstream runner admits any writes. */
 export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoader")(function* (
   throughId?: number,
 ) {
@@ -329,6 +343,12 @@ export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoa
             }),
         ),
       );
+  const selectedEntries = journal.some(
+    ({ migrationId, name }) => migrationId === 114 && name === "QueuedTurnInputIndexJsonValid",
+  )
+    ? lateConnectMigrationEntries
+    : migrationEntries;
+  const currentNames = new Map<number, string>(selectedEntries.map(([id, name]) => [id, name]));
   for (const row of journal) {
     if (
       currentNames.get(row.migrationId) !== row.name &&
@@ -380,7 +400,7 @@ export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoa
   const fresh = journal.length === 0;
   return yield* Migrator.fromRecord(
     Object.fromEntries(
-      migrationEntries
+      selectedEntries
         .filter(([id]) => throughId === undefined || id <= throughId)
         .map(([id, name, migration]) => [
           `${id}_${name}`,

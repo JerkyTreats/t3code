@@ -18,6 +18,28 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { makeMigrationLoader, migrationManifest } from "./ForkMigrationPlan.ts";
 import { hasPendingMigrations, runMigrations } from "./Migrations.ts";
 import { layerFromPath } from "./Sqlite.ts";
+import AuthConnectDevices from "./Migrations/090_AuthConnectDevices.ts";
+import AuthConnectDeniedRequests from "./Migrations/091_AuthConnectDeniedRequests.ts";
+import QueuedTurnInputIndexJsonValid from "./Migrations/092_QueuedTurnInputIndexJsonValid.ts";
+import ProviderTurnAttemptIndex from "./Migrations/093_ProviderTurnAttemptIndex.ts";
+import TurnItemMessageOrdinalIndex from "./Migrations/094_TurnItemMessageOrdinalIndex.ts";
+import TurnItemInlineWorkOutput from "./Migrations/095_TurnItemInlineWorkOutput.ts";
+import RepairStaleTitleRegeneration from "./Migrations/096_RepairStaleTitleRegeneration.ts";
+import IssueTrackerBindings from "./Migrations/097_IssueTrackerBindings.ts";
+import ActiveShellIndexIndexes from "./Migrations/098_ActiveShellIndexIndexes.ts";
+
+// The released history omitted upstream 90 and 91, then continued through upstream 98.
+const lateConnectEntries = [
+  [114, "QueuedTurnInputIndexJsonValid", QueuedTurnInputIndexJsonValid],
+  [115, "ProviderTurnAttemptIndex", ProviderTurnAttemptIndex],
+  [116, "TurnItemMessageOrdinalIndex", TurnItemMessageOrdinalIndex],
+  [117, "TurnItemInlineWorkOutput", TurnItemInlineWorkOutput],
+  [118, "RepairStaleTitleRegeneration", RepairStaleTitleRegeneration],
+  [119, "IssueTrackerBindings", IssueTrackerBindings],
+  [120, "ActiveShellIndexIndexes", ActiveShellIndexIndexes],
+  [121, "AuthConnectDevices", AuthConnectDevices],
+  [122, "AuthConnectDeniedRequests", AuthConnectDeniedRequests],
+] as const;
 
 const appended = [
   [105, "ProjectionMessageSearchText"],
@@ -193,6 +215,94 @@ it.effect("carries 105 through 132 through a replacement migration runner", () =
     assert.deepStrictEqual(yield* independentRunner({ loader: makeMigrationLoader() }), appended);
     assert.deepStrictEqual(yield* independentRunner({ loader: makeMigrationLoader() }), []);
     assert.deepStrictEqual(yield* runMigrations(), []);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each([114, 120, 121])(
+  "continues the history with deferred Connect migrations from %s without rewriting its journal",
+  (throughId) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-late-connect-" });
+      const filename = path.join(directory, "statev2.sqlite");
+      const rawLayer = NodeSqliteClient.layer({ filename });
+      const independentRunner = Migrator.make({});
+      const before = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: 113 });
+        yield* seedRetainedData();
+        yield* independentRunner({
+          loader: Migrator.fromRecord(
+            Object.fromEntries(
+              lateConnectEntries
+                .filter(([id]) => id <= throughId)
+                .map(([id, name, migration]) => [`${id}_${name}`, migration]),
+            ),
+          ),
+        });
+        return {
+          retained: yield* readRetainedData(),
+          journal: yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
+        };
+      }).pipe(Effect.provide(rawLayer));
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.isTrue(yield* hasPendingMigrations());
+        assert.deepStrictEqual(yield* runMigrations(), [
+          ...lateConnectEntries
+            .filter(([id]) => id > throughId)
+            .map(([id, name]) => [id, name] as const),
+          ...appended.filter(([id]) => id >= 123),
+        ]);
+        assert.deepStrictEqual(yield* readRetainedData(), before.retained);
+        assert.deepStrictEqual(
+          yield* sql`SELECT * FROM effect_sql_migrations WHERE migration_id <= ${throughId} ORDER BY migration_id`,
+          before.journal,
+        );
+        const names = yield* schemaNames();
+        for (const added of [
+          "auth_connect_devices",
+          "issue_tracker_bindings",
+          "task_folders",
+          "agent_feedback",
+        ]) {
+          assert.isTrue(names.has(added), added);
+        }
+        assert.deepStrictEqual(
+          yield* sql`SELECT requires_connect_approval, requested_client_json, connect_denied
+            FROM auth_pairing_links WHERE id = 'synthetic-pairing'`,
+          [{ requires_connect_approval: 0, requested_client_json: null, connect_denied: 0 }],
+        );
+      }).pipe(Effect.provide(rawLayer));
+
+      yield* Effect.gen(function* () {
+        assert.isFalse(yield* hasPendingMigrations());
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.deepStrictEqual(yield* independentRunner({ loader: makeMigrationLoader() }), []);
+        assert.deepStrictEqual(yield* readRetainedData(), before.retained);
+      }).pipe(Effect.provide(layerFromPath(filename)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  { first: "AuthConnectDevices", second: "ProviderTurnAttemptIndex" },
+  { first: "QueuedTurnInputIndexJsonValid", second: "AuthConnectDeniedRequests" },
+])("rejects mixed migration histories after 114_$first before writes", ({ first, second }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 113 });
+    yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (114, ${first}), (115, ${second})`;
+    const journal = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+    const schema = yield* sql`SELECT * FROM sqlite_master ORDER BY type, name`;
+    const error = yield* Effect.flip(runMigrations());
+    assert.equal(error.message, `Unsupported fork migration identity at 115: ${second}`);
+    assert.deepStrictEqual(
+      yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
+      journal,
+    );
+    assert.deepStrictEqual(yield* sql`SELECT * FROM sqlite_master ORDER BY type, name`, schema);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
