@@ -205,10 +205,10 @@ function ConfiguredConnectOnboardingDialog() {
     if (!ok) return;
     toastManager.add({
       type: "success",
-      title: gt("T3 Connect enabled"),
+      title: gt`T3 Connect enabled`,
       description: exposeEnvironment
-        ? gt("This environment is available to your other devices through T3 Connect.")
-        : gt("This environment publishes agent activity to your mobile clients."),
+        ? gt`This environment is available to your other devices through T3 Connect.`
+        : gt`This environment publishes agent activity to your mobile clients.`,
     });
     setStep("devices");
   };
@@ -231,7 +231,7 @@ function ConfiguredConnectOnboardingDialog() {
     >
       <WizardPopup>
         <WizardHeader
-          title={gt("Set up T3 Connect")}
+          title={gt`Set up T3 Connect`}
           description={
             <T>
               Mesh your devices together. Publish this environment and connect the rest, all in one
@@ -292,7 +292,7 @@ function ConfiguredConnectOnboardingDialog() {
                 disabled={isApplying || !canManageRelay || linkStateData === null}
                 onClick={() => void applyPublishSelection()}
               >
-                {isApplying ? gt("Enabling…") : gt("Continue")}
+                {isApplying ? gt`Enabling…` : gt`Continue`}
               </Button>
             </>
           ) : (
@@ -337,19 +337,15 @@ function PublishStep({
     <div className="space-y-3">
       <div className="rounded-lg border">
         <OnboardingToggleRow
-          title={gt("Publish this environment")}
-          description={gt(
-            "Make this environment available to your other devices through T3 Connect.",
-          )}
+          title={gt`Publish this environment`}
+          description={gt`Make this environment available to your other devices through T3 Connect.`}
           checked={exposeEnvironment}
           disabled={disabled}
           onCheckedChange={onExposeEnvironmentChange}
         />
         <OnboardingToggleRow
-          title={gt("Publish agent activity")}
-          description={gt(
-            "Send activity from this environment to your mobile clients for push notifications and Live Activities.",
-          )}
+          title={gt`Publish agent activity`}
+          description={gt`Send activity from this environment to your mobile clients for push notifications and Live Activities.`}
           checked={publishAgentActivity}
           disabled={disabled}
           onCheckedChange={onPublishAgentActivityChange}

@@ -47,6 +47,7 @@ import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { shortcutConflictKey } from "~/keybindings";
+import { useOpenIssueLink } from "~/lib/openIssueLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
@@ -77,8 +78,7 @@ const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 ]);
 
-export const isPdfPreviewFile = (path: string): boolean =>
-  /\.pdf$/i.test(path.split(/[?#]/, 1)[0] ?? "");
+export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
 
 const PdfViewer = lazy(() => import("./PdfViewer"));
 
@@ -87,6 +87,7 @@ function PdfDocument(props: {
   src: string;
   title: string;
   documentKey: string;
+  isLocalFile: boolean;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
 }) {
@@ -96,6 +97,7 @@ function PdfDocument(props: {
       key={props.documentKey}
       src={props.src}
       title={props.title}
+      isLocalFile={props.isLocalFile}
       positionKey={props.documentKey}
       initialView={view}
       onViewChange={setView}
@@ -109,6 +111,7 @@ function PdfDocument(props: {
 function PdfDocumentRevision(props: {
   src: string;
   title: string;
+  isLocalFile: boolean;
   positionKey: string;
   initialView: PdfViewState;
   onViewChange: (view: PdfViewState) => void;
@@ -120,6 +123,7 @@ function PdfDocumentRevision(props: {
   // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
   // expose only the first page, even when pdfViewerEnabled reports support.
   const native =
+    props.isLocalFile &&
     !isElectron &&
     navigator.pdfViewerEnabled &&
     !/iPad|iPhone|iPod/.test(navigator.userAgent) &&
@@ -134,8 +138,9 @@ function PdfDocumentRevision(props: {
   ) : (
     <Suspense fallback={<FileSurfaceLoading />}>
       <PdfViewer
-        src={src}
+        src={props.src}
         title={props.title}
+        isLocalFile={props.isLocalFile}
         positionKey={props.positionKey}
         initialView={props.initialView}
         onViewChange={props.onViewChange}
@@ -156,6 +161,7 @@ export function BrowserDocumentFrame(props: {
   readonly src: string;
   readonly title: string;
   readonly pdf: boolean;
+  readonly isLocalFile?: boolean;
   readonly htmlRender?: boolean;
   readonly threadRef?: ScopedThreadRef | undefined;
   /** Stable resource identity and revision; defaults to src for callers that reload on URL changes. */
@@ -170,6 +176,7 @@ export function BrowserDocumentFrame(props: {
     <PdfDocument
       key={props.documentId ?? key}
       documentKey={key}
+      isLocalFile={props.isLocalFile === true || props.src.startsWith("blob:")}
       src={props.src}
       title={props.title}
       threadRef={props.threadRef}
@@ -304,18 +311,21 @@ function FileDocument(props: {
 export function HtmlRenderDocument(props: {
   readonly src: string;
   readonly title: string;
+  readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
   readonly className?: string;
   readonly threadRef?: ScopedThreadRef | undefined;
   /** The thread whose page state the page reads, when not `threadRef`'s. */
   readonly stateThreadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (height: number) => void;
+  readonly onUnhandledEscape?: () => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
   const theme = useHtmlRenderTheme();
-  const frameRef = useRef<HTMLIFrameElement>(null);
+  const internalFrameRef = useRef<HTMLIFrameElement>(null);
+  const frameRef = props.frameRef ?? internalFrameRef;
   const pageState = usePageStateBridge(props.stateThreadRef ?? props.threadRef, frameRef);
   const [src] = useState(
     () =>
@@ -380,6 +390,7 @@ export function HtmlRenderDocument(props: {
     },
   );
   const openChangeRequestLink = useOpenChangeRequestLink(props.threadRef);
+  const openIssueLink = useOpenIssueLink(props.threadRef);
   const openLink = useOpenLink(props.threadRef);
   const open = useEffectEvent((url: string, modifiers: { metaKey: boolean; ctrlKey: boolean }) => {
     if (modifiers.metaKey || modifiers.ctrlKey) {
@@ -388,14 +399,15 @@ export function HtmlRenderDocument(props: {
         .catch((cause: unknown) => console.error(cause));
       return;
     }
+    const event = {
+      ...modifiers,
+      preventDefault: () => undefined,
+      stopPropagation: () => undefined,
+    };
     if (
       props.threadRef !== undefined &&
-      openChangeRequestLink(
-        { ...modifiers, preventDefault: () => undefined, stopPropagation: () => undefined },
-        url,
-        undefined,
-        props.threadRef.environmentId,
-      )
+      (openChangeRequestLink(event, url, undefined, props.threadRef.environmentId) ||
+        openIssueLink(event, url, props.threadRef.environmentId))
     ) {
       return;
     }
@@ -424,14 +436,20 @@ export function HtmlRenderDocument(props: {
     }
     // A page reads state as it loads and saves it from its own controls, focused or not.
     if (pageState.onMessage(event.data)) return;
-    if (document.activeElement !== frame || navigator.userActivation?.isActive === false) return;
+    if (document.activeElement !== frame) return;
+    const key = readHtmlRenderKeyDown(event.data);
+    // Escape does not grant transient user activation.
+    if (key?.key === "Escape") {
+      if (expandedImage === null) props.onUnhandledEscape?.();
+      return;
+    }
+    if (navigator.userActivation?.isActive === false) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
       frame.contentWindow?.postMessage(htmlRenderResult(linkRequest.id), "*");
       return;
     }
-    const key = readHtmlRenderKeyDown(event.data);
     if (key !== undefined) {
       if (isShortcut(key)) {
         frame.dispatchEvent(
@@ -455,7 +473,7 @@ export function HtmlRenderDocument(props: {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [frameRef]);
   return (
     <>
       <iframe
@@ -466,9 +484,14 @@ export function HtmlRenderDocument(props: {
         sandbox="allow-scripts allow-forms"
         // Lets a page's video or image viewer take the screen.
         allow="fullscreen"
-        loading="lazy"
-        onLoad={() => {
+        loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
+        onLoad={(event) => {
           setLoaded(true);
+          const frame = event.currentTarget;
+          // A navigation can leave the frame element focused while keys still go to the old document.
+          if (props.onUnhandledEscape !== undefined && document.activeElement === frame) {
+            frame.contentWindow?.focus();
+          }
           // Covers a theme change that landed while the page was loading.
           postTheme();
           postShortcuts();

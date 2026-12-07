@@ -85,9 +85,10 @@ export function canvasSurfaceRefFor(
       case "diff":
       case "pull-requests":
         return { kind: surface.kind };
-      // A linked environment's thread and an issue have no card yet.
+      // A linked environment's thread, an issue and a workflow run have no card yet.
       case "linked-thread":
       case "issue":
+      case "workflow-run":
         return null;
     }
   })();

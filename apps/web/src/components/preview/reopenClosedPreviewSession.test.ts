@@ -42,6 +42,7 @@ const rememberClosedPreviewTab = (
   const reservation = reserveClosedPreviewTab(threadRef, closedSnapshot, {
     hasWebContents: true,
     navStatus: { _tag: "Idle" as const },
+    viewerSize: null,
     canGoBack: false,
     canGoForward: false,
     loading: false,

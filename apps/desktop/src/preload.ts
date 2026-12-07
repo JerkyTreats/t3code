@@ -111,6 +111,9 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
   return result as Awaited<ReturnType<DesktopBridge["ensureSshEnvironment"]>>;
 }
 
+// Toggling this setting relaunches the app; cache per window to avoid repeated sync IPC.
+let cachedLocalEnvironmentEnabled: boolean | undefined;
+
 const decodeSystemTheme = Schema.decodeUnknownSync(Schema.NullOr(DesktopSystemThemeSchema));
 const decodeScreenshot = Schema.decodeUnknownSync(Schema.NullOr(DesktopScreenshotCaptureSchema));
 const decodePreviewAction = Schema.decodeUnknownSync(DesktopPreviewBrowserActionEventSchema);
@@ -126,6 +129,8 @@ function screenshotCaptureAvailable(): boolean {
 }
 
 const desktopBridge: DesktopBridge = {
+  getDatabaseMigrationProgress: () =>
+    ipcRenderer.invoke(IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL),
   getAppBranding: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
     if (typeof result !== "object" || result === null) {
@@ -214,10 +219,15 @@ const desktopBridge: DesktopBridge = {
     ipcRenderer
       .invoke(IpcChannels.COMPLETE_LAUNCHER_ACTIVATION_CHANNEL, completion)
       .then(Schema.decodeUnknownSync(Schema.Boolean)),
-  getLocalEnvironmentEnabled: () =>
-    ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
-  setLocalEnvironmentEnabled: (enabled) =>
-    ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
+  getLocalEnvironmentEnabled: () => {
+    cachedLocalEnvironmentEnabled ??=
+      ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false;
+    return cachedLocalEnvironmentEnabled;
+  },
+  setLocalEnvironmentEnabled: (enabled) => {
+    cachedLocalEnvironmentEnabled = undefined;
+    return ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled);
+  },
   getHostEnvironmentId: () => ipcRenderer.invoke(IpcChannels.GET_HOST_ENVIRONMENT_ID_CHANNEL),
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>
@@ -241,8 +251,11 @@ const desktopBridge: DesktopBridge = {
     ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
   acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
   getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
-  setConnectionCatalog: (catalog) =>
-    ipcRenderer.invoke(IpcChannels.SET_CONNECTION_CATALOG_CHANNEL, catalog),
+  setConnectionCatalog: (catalog, sshTunnelClaim) =>
+    ipcRenderer.invoke(
+      IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
+      sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
+    ),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
   ensureSshEnvironment: async (target, options) =>
@@ -252,6 +265,8 @@ const desktopBridge: DesktopBridge = {
         ...(options === undefined ? {} : { options }),
       }),
     ),
+  releaseSshTunnelClaim: (claim) =>
+    ipcRenderer.invoke(IpcChannels.RELEASE_SSH_TUNNEL_CLAIM_CHANNEL, claim),
   disconnectSshEnvironment: (target) =>
     ipcRenderer.invoke(IpcChannels.DISCONNECT_SSH_ENVIRONMENT_CHANNEL, target),
   fetchSshEnvironmentDescriptor: (httpBaseUrl) =>
@@ -318,6 +333,8 @@ const desktopBridge: DesktopBridge = {
   startFileDrag: (input) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, input),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CHANNEL, url),
   readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
+  writeClipboardPng: (png: Uint8Array) =>
+    ipcRenderer.invoke(IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL, png),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   appleSpeech: {
@@ -560,6 +577,8 @@ const desktopBridge: DesktopBridge = {
       ipcRenderer.invoke(IpcChannels.PREVIEW_REVEAL_ARTIFACT_CHANNEL, { path }),
     copyArtifactToClipboard: (path) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_COPY_ARTIFACT_CHANNEL, { path }),
+    readArtifact: (artifactId, maxBytes) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_READ_ARTIFACT_CHANNEL, { artifactId, maxBytes }),
     pictureInPicture: {
       open: (tabId) =>
         ipcRenderer.invoke(IpcChannels.PREVIEW_PICTURE_IN_PICTURE_OPEN_CHANNEL, { tabId }),

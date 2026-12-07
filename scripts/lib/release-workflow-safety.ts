@@ -32,11 +32,11 @@ const CHECKOUT_ACTIONS = new Set([CHECKOUT_ACTION, SERVER_IMAGE_CHECKOUT_ACTION]
 const REVIEWED_LOCAL_ACTIONS: ReadonlyMap<string, string> = new Map([
   [
     "./.github/actions/setup-apt-mirrors",
-    "332e294c658c807066e06cb9ef497c6b57eb54b3f9e881d90e231532cbab81ad",
+    "fc35dfce09d9d525a4bbfc20cfe5322917f76743117937fb8c0c77f00990b248",
   ],
   [
     "./.github/actions/setup-ci-deps",
-    "7b053094c2976c0e74634d68b2aa9f0481b27d6e273a563249fc5a1c4e44a7ca",
+    "5aa0e933befe167e8c1ccaecbd18f75a0d499e9fc429ea6233758ad732e81313",
   ],
   [
     "./.github/actions/ci-changes",
@@ -56,6 +56,7 @@ const ALLOWED_NON_PUBLICATION_ACTIONS = new Set([
   SERVER_IMAGE_CHECKOUT_ACTION,
   "actions/cache@v6",
   "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+  "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
   "actions/setup-java@v5",
   "actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
   "actions/upload-artifact@v7",
@@ -80,6 +81,8 @@ const SERVER_IMAGE_MUTATION_RUN_DIGESTS = new Set([
   "8f558399233b6fec115b4bfbc154fc61bf65ab6079fa504d0fda6a0040d07ec9",
 ]);
 const READ_ONLY_RUN_SOURCES = new Set([
+  "node --test .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs",
+  "vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 4 --uncached apps/server/integration/transferBudgetV2.integration.test.ts --uncached apps/server/integration/wireTransferBenchmark.integration.test.ts --verify-hits 1 apps/server",
   "node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium",
   "brew bundle install --file apps/mobile/Brewfile",
   'echo "version=$(node -p "require(\'./apps/web/node_modules/playwright/package.json\').version")" >> "$GITHUB_OUTPUT"',
@@ -121,6 +124,12 @@ const READ_ONLY_RUN_SOURCES = new Set([
 // Multiline shell is accepted only by an exact content digest. This keeps the
 // authority review local to this file without normalizing away shell meaning.
 const READ_ONLY_MULTILINE_RUN_DIGESTS = new Set([
+  "150efe2a816057d51fe02740929542091dcd4e8c14a4d786ef7ec9fb1d4dd3ef",
+  "7cd1c1fd27b546defacc372aacc401869510ae2213550a2b371eb325b5919c85",
+  "933695f82fa753e39eea27477d0e1ca5ea944b0e6d027a07fa745eeaf17b6f67",
+  "dd26b55893c7a4783c0728b7b72c5507c75b97371da6398a6663cd3a28a6a759",
+  "ecd6a1dd5bd69afecdf01f84a21e8a7a3eefecb3e36adb792cec8621d3061d9d",
+  "dc774b7ba5340fb6b9fda165c0b09ca1bd3caf34dd46183649b1ceead4ae0e5a",
   "5420f25f805874d12c1dd347741d626c7acf5c8bdcc07f68735f1b64efc7fd04",
   "21e2c7eb38e0958ca12a7aeb48a1391a322c6b0ca20fd39d65bb2c57d83e3ce3",
   "3e84d085a97bab04097752608e9737cc7cd4572f9ed0a092d2e951f36caf5685",

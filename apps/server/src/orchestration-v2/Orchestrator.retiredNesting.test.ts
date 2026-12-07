@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   OrchestrationV2Command,
@@ -39,7 +40,7 @@ const layerTest = Layer.mergeAll(
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
-);
+).pipe(Layer.provideMerge(NodeCrypto.layer));
 
 const decodeDomainEventJson = Schema.decodeUnknownSync(OrchestrationV2DomainEventJson);
 const decodeCommand = Schema.decodeUnknownSync(OrchestrationV2Command);

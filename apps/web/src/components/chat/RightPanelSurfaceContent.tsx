@@ -5,6 +5,7 @@ import type {
   IssueTrackerKind,
   PreviewAnnotationPayload,
   ProjectId,
+  ProjectScript,
   ResolvedKeybindingsConfig,
   ScopedThreadRef,
   ThreadLinkedPullRequest,
@@ -17,20 +18,28 @@ import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
 import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
 import type { ShortcutMatchContext } from "../../keybindings";
+import { trackRequiredChunkLoad } from "../../lib/chunkReloadGuard";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
-import { type RightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
+import {
+  type FileTabMode,
+  type RightPanelSurface,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import {
   PersistentThreadTerminalPanel,
   type PersistentThreadTerminalPanelProps,
 } from "../PersistentThreadTerminals";
-import { IssueDetailPanel } from "../issue/IssueDetailPanel";
+import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
-import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
-import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
 import { CanvasCardTerminal } from "../../fork/CanvasCardTerminal";
 import type { PanelSurfaceCard } from "../../fork/canvasSurfaceCards";
+import {
+  loadIssueDetailPanel,
+  loadPullRequestDetailPanel,
+  loadThreadPullRequestsPanel,
+} from "./rightPanelSurfacePreload";
 
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
@@ -40,6 +49,9 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
+const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
+const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -57,12 +69,13 @@ interface RightPanelPullRequestProps {
 }
 
 interface RightPanelFileProps {
+  readonly onAttachFile?: ((readFile: () => Promise<File>) => Promise<void>) | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly projectName: string | null;
   readonly workspaceRoot: string | undefined;
   readonly availableEditors: ReadonlyArray<EditorId>;
   readonly pendingSurfaceIds: ReadonlySet<string>;
-  readonly onOpenFile: (relativePath: string) => void;
+  readonly onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
 }
 
@@ -74,7 +87,7 @@ export function RightPanelSurfaceContent(props: {
   readonly visible: boolean;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly keybindings: ResolvedKeybindingsConfig;
-  readonly configuredPreviewUrls: ReadonlyArray<string>;
+  readonly previewScripts: ReadonlyArray<ProjectScript> | undefined;
   readonly workspaceMutationId: string | null;
   /** What the diff is read under, as the Changes totals are; see `useWorkspaceRevision`. */
   readonly workspaceRevision: string | null;
@@ -112,7 +125,7 @@ export function RightPanelSurfaceContent(props: {
             mode="embedded"
             threadRef={threadRef}
             tabId={surface.resourceId}
-            configuredUrls={props.configuredPreviewUrls}
+            configuredUrls={getConfiguredPreviewUrls(props.previewScripts)}
             visible={visible}
             onSendAnnotation={props.onSendAnnotation}
           />
@@ -165,75 +178,81 @@ export function RightPanelSurfaceContent(props: {
       if (!pullRequest.supported) {
         return (
           <PullRequestsUnavailableState
-            title={gt("Pull requests unavailable")}
-            error={gt("Update this environment's T3 Code server to browse pull requests.")}
+            title={gt`Pull requests unavailable`}
+            error={gt`Update this environment's T3 Code server to browse pull requests.`}
           />
         );
       }
       return (
-        <PullRequestDetailPanel
-          getShortcutContext={props.getShortcutContext}
-          shortcutsEnabled={!card && visible && props.activeSurfaceId === surface.id}
-          key={`${scopedThreadKey(threadRef)}:${surface.id}`}
-          environmentId={
-            (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId
-          }
-          onSelectPullRequest={(reference) => {
-            if (card) {
-              card.show({
-                kind: "pull-request",
+        <Suspense fallback={null}>
+          <PullRequestDetailPanel
+            getShortcutContext={props.getShortcutContext}
+            shortcutsEnabled={!card && visible && props.activeSurfaceId === surface.id}
+            key={`${scopedThreadKey(threadRef)}:${surface.id}`}
+            environmentId={
+              (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId
+            }
+            onSelectPullRequest={(reference) => {
+              if (card) {
+                card.show({
+                  kind: "pull-request",
+                  projectId: reference.projectId,
+                  repository: reference.repository,
+                  number: reference.number,
+                  ...(reference.host ? { host: reference.host } : {}),
+                });
+                return;
+              }
+              useRightPanelStore.getState().openPullRequest(threadRef, {
+                ...(surface.environmentId === undefined
+                  ? {}
+                  : { environmentId: surface.environmentId }),
                 projectId: reference.projectId,
                 repository: reference.repository,
                 number: reference.number,
                 ...(reference.host ? { host: reference.host } : {}),
               });
-              return;
+            }}
+            threadRef={threadRef}
+            reference={{
+              projectId: surface.projectId as ProjectId,
+              ...(surface.host ? { host: surface.host } : {}),
+              repository: surface.repository,
+              number: surface.number,
+            }}
+            initialTab={surface.detailTab ?? "summary"}
+            revealUrl={surface.revealUrl}
+            onRevealSettled={(revealUrl) => {
+              useRightPanelStore
+                .getState()
+                .settlePullRequestReveal(threadRef, surface.id, revealUrl);
+            }}
+            onTabChange={
+              card
+                ? undefined
+                : (tab) => {
+                    useRightPanelStore
+                      .getState()
+                      .setPullRequestDetailTab(threadRef, surface.id, tab);
+                  }
             }
-            useRightPanelStore.getState().openPullRequest(threadRef, {
-              ...(surface.environmentId === undefined
-                ? {}
-                : { environmentId: surface.environmentId }),
-              projectId: reference.projectId,
-              repository: reference.repository,
-              number: reference.number,
-              ...(reference.host ? { host: reference.host } : {}),
-            });
-          }}
-          threadRef={threadRef}
-          reference={{
-            projectId: surface.projectId as ProjectId,
-            ...(surface.host ? { host: surface.host } : {}),
-            repository: surface.repository,
-            number: surface.number,
-          }}
-          initialTab={surface.detailTab ?? "summary"}
-          revealUrl={surface.revealUrl}
-          onRevealSettled={(revealUrl) => {
-            useRightPanelStore.getState().settlePullRequestReveal(threadRef, surface.id, revealUrl);
-          }}
-          onTabChange={
-            card
-              ? undefined
-              : (tab) => {
-                  useRightPanelStore.getState().setPullRequestDetailTab(threadRef, surface.id, tab);
-                }
-          }
-          context={pullRequestPanelContext(
-            {
-              projectId: pullRequest.projectId,
-              pullRequests: pullRequest.pullRequests,
-              linkedPullRequest: pullRequest.linkedPullRequest,
-              branchPullRequest: pullRequest.branchPullRequest,
-            },
-            surface,
-          )}
-          composerDraftTarget={props.composerDraftTarget}
-          onBack={
-            card && pullRequest.onBack
-              ? () => card.show({ kind: "pull-requests" })
-              : pullRequest.onBack
-          }
-        />
+            context={pullRequestPanelContext(
+              {
+                projectId: pullRequest.projectId,
+                pullRequests: pullRequest.pullRequests,
+                linkedPullRequest: pullRequest.linkedPullRequest,
+                branchPullRequest: pullRequest.branchPullRequest,
+              },
+              surface,
+            )}
+            composerDraftTarget={props.composerDraftTarget}
+            onBack={
+              card && pullRequest.onBack
+                ? () => card.show({ kind: "pull-requests" })
+                : pullRequest.onBack
+            }
+          />
+        </Suspense>
       );
     }
     case "issue":
@@ -241,55 +260,59 @@ export function RightPanelSurfaceContent(props: {
       if (!props.issuesSupported) {
         return (
           <PullRequestsUnavailableState
-            title={gt("Issues unavailable")}
-            error={gt("Update this environment's T3 Code server to browse issues.")}
+            title={gt`Issues unavailable`}
+            error={gt`Update this environment's T3 Code server to browse issues.`}
           />
         );
       }
       return (
-        <IssueDetailPanel
-          key={`${surface.environmentId ?? props.environmentId}:${surface.id}`}
-          environmentId={
-            (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId
-          }
-          reference={{
-            projectId: surface.projectId as ProjectId,
-            tracker: surface.tracker as IssueTrackerKind,
-            ...(surface.host ? { host: surface.host } : {}),
-            scope: surface.scope,
-            key: surface.key,
-          }}
-          threadRef={threadRef}
-          onSelectPullRequest={(reference) => {
-            useRightPanelStore.getState().openPullRequest(threadRef, {
-              ...(surface.environmentId === undefined
-                ? {}
-                : { environmentId: surface.environmentId }),
-              projectId: reference.projectId,
-              repository: reference.repository,
-              number: reference.number,
-              ...(reference.host ? { host: reference.host } : {}),
-            });
-          }}
-          onSelectIssue={({ host, ...reference }) => {
-            useRightPanelStore.getState().openIssue(threadRef, {
-              ...(surface.environmentId === undefined
-                ? {}
-                : { environmentId: surface.environmentId }),
-              ...reference,
-              ...(host ? { host } : {}),
-            });
-          }}
-        />
+        <Suspense fallback={null}>
+          <IssueDetailPanel
+            key={`${surface.environmentId ?? props.environmentId}:${surface.id}`}
+            environmentId={
+              (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId
+            }
+            reference={{
+              projectId: surface.projectId as ProjectId,
+              tracker: surface.tracker as IssueTrackerKind,
+              ...(surface.host ? { host: surface.host } : {}),
+              scope: surface.scope,
+              key: surface.key,
+            }}
+            threadRef={threadRef}
+            onSelectPullRequest={(reference) => {
+              useRightPanelStore.getState().openPullRequest(threadRef, {
+                ...(surface.environmentId === undefined
+                  ? {}
+                  : { environmentId: surface.environmentId }),
+                projectId: reference.projectId,
+                repository: reference.repository,
+                number: reference.number,
+                ...(reference.host ? { host: reference.host } : {}),
+              });
+            }}
+            onSelectIssue={({ host, ...reference }) => {
+              useRightPanelStore.getState().openIssue(threadRef, {
+                ...(surface.environmentId === undefined
+                  ? {}
+                  : { environmentId: surface.environmentId }),
+                ...reference,
+                ...(host ? { host } : {}),
+              });
+            }}
+          />
+        </Suspense>
       );
     case "pull-requests":
       return (
-        <ThreadPullRequestsPanel
-          threadRef={threadRef}
-          onOpenPullRequest={
-            card ? (target) => card.show({ kind: "pull-request", ...target }) : undefined
-          }
-        />
+        <Suspense fallback={null}>
+          <ThreadPullRequestsPanel
+            threadRef={threadRef}
+            onOpenPullRequest={
+              card ? (target) => card.show({ kind: "pull-request", ...target }) : undefined
+            }
+          />
+        </Suspense>
       );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
@@ -360,6 +383,7 @@ export function RightPanelSurfaceContent(props: {
             onOpenFile={
               card ? (relativePath) => card.show({ kind: "file", relativePath }) : files.onOpenFile
             }
+            onAttachFile={files.onAttachFile}
             onNavigateFolder={(relativePath, folderTrail, keepSource) => {
               // The panel keeps a file's tab and opens its folder beside it; a card is one view,
               // so every breadcrumb moves the card itself.

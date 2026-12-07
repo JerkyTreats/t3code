@@ -28,6 +28,10 @@ const legacyReaderFiles: Record<
     tables: ["projection_thread_messages"],
     reason: "attachment deletion protects references in the immutable legacy recovery source",
   },
+  "orchestration-v2/ProjectionMaintenance.ts": {
+    tables: ["projection_thread_messages", "projection_threads"],
+    reason: "purging a deleted thread clears its legacy transcript and title",
+  },
   "persistence/DatabaseMaintenance.ts": {
     tables: ["projection_threads"],
     reason: "inspect counts threads that exist only in the retained legacy recovery source",

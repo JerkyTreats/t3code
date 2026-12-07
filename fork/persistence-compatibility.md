@@ -39,16 +39,17 @@ Upstream's preview-migration reconciliation and V2 skip assertion are not adopte
 lineage selector already owns both checks.
 
 For fresh databases and the mainline history, migrations 105 through 132 append upstream migrations 81 through 108 in upstream source order with
-a constant offset of 24, from `105_ProjectionMessageSearchText` to `132_AgentFeedback`. Fork 132 is
-the head that startup, `hasPendingMigrations` and the reported database migration use. Upstream-numbered
-81 through 108 rows collide with fork identities or are unknown names, so they fail before
+a constant offset of 24, from `105_ProjectionMessageSearchText` to `132_AgentFeedback`. Migrations
+133 through 157 append upstream 109 through 133 with the same offset, from `133_IssueTrackerAccounts`
+to `157_StripStoredToolOutputImageBytes`. Fork 157 is the head that startup, `hasPendingMigrations`
+and the reported database migration use. Upstream-numbered 81 through 108 rows collide with fork identities or are unknown names, so they fail before
 continuation writes. Migration 114 adds the T3 Connect device columns beside fork 58's pairing
 enrollment class; F17 still gates T3 Connect at runtime. Migration 132 adds the `agent_feedback` table
-for schema parity only; agent feedback reporting stays disabled.
+for schema parity only, and migration 145 its error code column; agent feedback reporting stays disabled.
 
 The released history identified by `114_QueuedTurnInputIndexJsonValid` retains upstream migrations
 92 through 98 at fork IDs 114 through 120. Its continuation appends `121_AuthConnectDevices` and
-`122_AuthConnectDeniedRequests`, then shares mainline migrations 123 through 132. The loader selects
+`122_AuthConnectDeniedRequests`, then shares mainline migrations 123 through 157. The loader selects
 the entire sequence from migration 114 and validates every recorded identity against that sequence;
 mixing the two sequences fails before writes. Existing journal rows remain unchanged, including
 when an interrupted upgrade resumes after 121. Histories ending before 114 follow the mainline
@@ -104,10 +105,10 @@ with retained project and authority rows, reopens without new migrations, repeat
 through an independent runner and rejects an upstream-numbered 70 journal before writes.
 
 `ForkMigrationUpstream81To108.test.ts` continues a populated fork 104 file database through 105 to
-132 with retained thread, attachment, pairing enrollment class and authority rows and the desktop
+157 with retained thread, attachment, pairing enrollment class and authority rows and the desktop
 migration log lines. It reopens through the production initializer with nothing pending, repeats the
 continuation through an independent runner, rejects upstream-numbered 81, 90, 104 and 105 rows before
-writes, and proves that a failure inside 105 to 132 rolls back only that migration before a rerun
+writes, and proves that a failure inside 105 to 157 rolls back only that migration before a rerun
 completes. The upstream 75, 81, 85 to 87, 94 to 96, 102 and 103 migration tests run at their fork
 identities.
 
@@ -155,8 +156,9 @@ still referenced by the legacy transcript (`ResourceCleanupService.cleanupUnreta
 A runtime built before migration 87 rejects the 87 through 92 journal identities on reopen, a
 runtime built before migration 93 rejects 93 through 96, a runtime built before migration 97
 rejects 97 through 103, a runtime built before migration 104 rejects 104, and a runtime built
-before migration 105 rejects 105 through 132 on reopen. Rolling back across 105 means restoring the
-`statev2.sqlite` snapshot taken before the upgrade.
+before migration 105 rejects 105 through 132 on reopen, and a runtime built before migration 133
+rejects 133 through 157. Rolling back across 105 or 133 means restoring the `statev2.sqlite`
+snapshot taken before the upgrade.
 Binary rollback across this intake therefore needs the matching pre-upgrade `statev2.sqlite`
 copy or the retained `state.sqlite` reconciliation path below.
 
@@ -165,5 +167,4 @@ revocations in the database selected by the older runtime before admitting clien
 snapshot cannot silently reactivate revoked access. V2-only conversations and mutations are not
 merged back. This operator boundary does not claim that startup detects or prevents simultaneous
 versions, and the retained pre-42 backup is not a general rollback for v2 changes. See
-[legacy orchestration migration](../docs/internals/legacy-orchestration-migration.md) and
-[server updates](../docs/internals/server-updates.md).
+[server updates](../docs/internals/07_server-updates.md).

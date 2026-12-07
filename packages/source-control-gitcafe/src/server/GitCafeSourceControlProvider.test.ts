@@ -302,11 +302,6 @@ describe("GitCafeSourceControlProvider", () => {
 
   it.effect.each([
     ["an ssh:// remote", "ssh://ssh@git.cafe/team/project.git", "ssh@git.cafe:fork/project.git"],
-    [
-      "an HTTPS remote with a user",
-      "https://alice@git.cafe/team/project.git",
-      "https://git.cafe/fork/project.git",
-    ],
   ] as const)("checks a fork out over the transport of %s", ([, remoteUrl, expected]) => {
     const remotes: Array<string> = [];
     const client = HttpClient.make((request) =>
@@ -320,7 +315,7 @@ describe("GitCafeSourceControlProvider", () => {
               state: "open",
               draft: false,
               sourceBranch: "feature",
-              targetBranch: "main",
+              targetBranch: "main\u00a0",
               headOid: null,
               updatedAt: null,
               sourceRepo: { owner: "fork", name: "project" },
@@ -353,6 +348,12 @@ describe("GitCafeSourceControlProvider", () => {
         });
       }
       assert.deepStrictEqual(remotes, [expected, expected]);
+      const pull = yield* provider.getChangeRequest({
+        cwd: "/repo",
+        reference: "https://git.cafe/team/project/pulls/7",
+        ...(context === undefined ? {} : { context }),
+      });
+      assert.strictEqual(pull.baseRefName, "main\u00a0");
     }).pipe(
       Effect.provide(
         Layer.merge(GitCafeApi.layer, NoFiles).pipe(

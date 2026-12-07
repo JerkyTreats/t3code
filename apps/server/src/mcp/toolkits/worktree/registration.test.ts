@@ -55,6 +55,15 @@ import * as IssueService from "../../../issue/IssueService.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
+import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
+import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import * as MilestoneHub from "../../../milestones/MilestoneHub.ts";
+import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
+import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
+import * as ThreadViewers from "../../../orchestration-v2/ThreadViewers.ts";
+import * as Workflows from "../../../workflows/Workflows.ts";
+import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 
 const layerStubServices = Layer.mergeAll(
   Layer.mock(ThreadCanvasStore.ThreadCanvasStore)({}),
@@ -100,6 +109,15 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(TaskFolders.TaskFolders)({}),
+  Layer.mock(HandoffImport.HandoffImport)({}),
+  Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(McpSignIn.McpSignIn)({}),
+  Layer.mock(MilestoneHub.MilestoneHub)({}),
+  Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+  Layer.mock(ThreadImportService.ThreadImportService)({}),
+  ThreadViewers.layer,
+  Layer.mock(Workflows.Workflows)({}),
+  Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
 );
 
 const ToolsListPayload = Schema.fromJsonString(

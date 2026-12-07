@@ -75,8 +75,8 @@ export function useCreateWorkspaceCanvas(onNavigate?: () => void) {
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt("Could not create workspace canvas"),
-          description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          title: gt`Could not create workspace canvas`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
         });
       }
       return null;
@@ -167,7 +167,7 @@ export function SidebarCanvasSection(props: {
               render={
                 <button
                   type="button"
-                  aria-label={gt("New workspace canvas")}
+                  aria-label={gt`New workspace canvas`}
                   onClick={(event) => void createCanvas(event)}
                   className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                 >
@@ -276,8 +276,8 @@ function WorkspaceCanvasRow(props: {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt("Could not rename canvas"),
-        description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+        title: gt`Could not rename canvas`,
+        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
       });
     }
   };
@@ -288,8 +288,8 @@ function WorkspaceCanvasRow(props: {
       const confirmed = await settlePromise(() =>
         api.dialogs.confirm(
           [
-            gt('Delete canvas "{title}"?', { title: canvas.title }),
-            gt("The spatial board will be removed, but all pinned chat threads are kept."),
+            gt`Delete canvas "${{ title: canvas.title }}"?`,
+            gt`The spatial board will be removed, but all pinned chat threads are kept.`,
           ].join("\n"),
           { variant: "destructive" },
         ),
@@ -301,8 +301,8 @@ function WorkspaceCanvasRow(props: {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt("Could not delete canvas"),
-        description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+        title: gt`Could not delete canvas`,
+        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
       });
       return;
     }
@@ -319,8 +319,8 @@ function WorkspaceCanvasRow(props: {
     const clicked = await settlePromise(() =>
       api.contextMenu.show(
         [
-          { id: "rename", label: gt("Rename canvas") },
-          { id: "delete", label: gt("Delete canvas"), destructive: true },
+          { id: "rename", label: gt`Rename canvas` },
+          { id: "delete", label: gt`Delete canvas`, destructive: true },
         ],
         position,
       ),
@@ -361,7 +361,7 @@ function WorkspaceCanvasRow(props: {
                 setRenaming(false);
               }
             }}
-            aria-label={gt("Rename canvas")}
+            aria-label={gt`Rename canvas`}
             className="h-6 w-full rounded-sm border border-sidebar-border bg-background px-1.5 text-xs outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
           />
         </div>
@@ -390,7 +390,7 @@ function WorkspaceCanvasRow(props: {
           {canOperate ? (
             <button
               type="button"
-              aria-label={gt("Canvas actions")}
+              aria-label={gt`Canvas actions`}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect();
                 void openRowMenu({ x: rect.left, y: rect.bottom });
@@ -441,7 +441,7 @@ function ActiveCanvasWaypoints(props: {
         {createChatPin ? (
           <button
             type="button"
-            aria-label={gt("Add peer chat pin")}
+            aria-label={gt`Add peer chat pin`}
             onClick={createChatPin}
             className="inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
           >
@@ -478,7 +478,7 @@ function ActiveCanvasWaypoints(props: {
         </span>
         <button
           type="button"
-          aria-label={gt("Add spatial frame")}
+          aria-label={gt`Add spatial frame`}
           onClick={() => {
             onNavigate?.();
             board.actions.addFrame();

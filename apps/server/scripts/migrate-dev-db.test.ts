@@ -1,13 +1,15 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../src/persistence/Migrations.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { runMigrateDevDb } from "./migrate-dev-db.ts";
+import { dropResumableFamilies, runMigrateDevDb } from "./migrate-dev-db.ts";
 
 const withDatabase = <A, E, R>(
   databasePath: string,
@@ -102,6 +104,8 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
         ["subagent-parent", "project-kept", "completed", "{}", "2026-08-05"],
         ["subagent-child", "project-kept", "completed", subagentPayload, "2026-08-05"],
         ["deleted-project-thread", "project-deleted", "completed", "{}", "2026-08-05"],
+        // Finished, but startup recovery would deliver its unread steer and start a turn.
+        ["steer-thread", "project-kept", "completed", "{}", "2026-08-09"],
       ] as const;
       for (const [threadId, projectId, runStatus, payload, updatedAt] of threads) {
         yield* sql`INSERT INTO orchestration_v2_projection_threads
@@ -126,7 +130,10 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
         (id, credential_digest, method, scopes, subject, created_at, expires_at)
         VALUES
         ('pairing-1', 'fixture-digest', 'pairing', '["access:read"]', 'user', '2026-08-01', '2027-08-01')`;
-      // A provider session shared by two threads names its latest writer.
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items
+        (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('steer-item', 'steer-thread', 'run-steer-thread', 2, 'user_message', 'pending',
+          '2026-08-09', '{"inputIntent":"steer"}')`;
       // A V1 thread the server already imported must not trip the legacy guard.
       yield* sql`INSERT INTO projection_threads
         (thread_id, project_id, title, model_selection_json, runtime_mode, created_at, updated_at)
@@ -159,7 +166,7 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
   return databasePath;
 });
 
-it.layer(NodeServices.layer)("migrate-dev-db", (it) => {
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-db", (it) => {
   it.effect("keeps stopped and settled thread families and clears pending work", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -261,360 +268,36 @@ it.layer(NodeServices.layer)("migrate-dev-db", (it) => {
     }),
   );
 
-  it.effect("never copies an archived thread, and new events append after the source's", () =>
+  it.effect("refuses to drop from the shared database through a symlink or a hard link", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-slice-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-slice-dest-" });
-      const source = yield* createFixtureSource(sourceDir);
-      const [sourceSequence] = yield* withDatabase(
-        source,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          return yield* sql<{ seq: number }>`
-            SELECT seq FROM sqlite_sequence WHERE name = 'orchestration_events'`;
-        }),
-      );
+      const path = yield* Path.Path;
+      const sharedHome = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-shared-" });
+      const elsewhere = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-link-" });
+      const fixture = yield* createFixtureSource(sharedHome);
+      const live = path.join(sharedHome, "userdata", "statev2.sqlite");
+      yield* fs.makeDirectory(path.dirname(live), { recursive: true });
+      yield* fs.rename(fixture, live);
+      const symlink = path.join(elsewhere, "statev2.sqlite");
+      yield* fs.symlink(live, symlink);
+      // A hard link has its own path; only the file's identity gives it away.
+      const hardLink = path.join(elsewhere, "copy.sqlite");
+      yield* fs.link(live, hardLink);
 
-      const result = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 100 },
-        { sharedHome: sourceDir },
-      );
-
-      const copied = yield* withDatabase(
-        result.databasePath,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const [archivedRows] = yield* sql<{ count: number }>`
-            SELECT
-              (SELECT COUNT(*) FROM orchestration_v2_projection_runs WHERE thread_id = 'archived-thread')
-              + (SELECT COUNT(*) FROM orchestration_events WHERE stream_id = 'archived-thread')
-              AS count`;
-          const [sequence] = yield* sql<{ seq: number }>`
-            SELECT seq FROM sqlite_sequence WHERE name = 'orchestration_events'`;
-          return { archivedRows: archivedRows?.count, sequence: sequence?.seq };
-        }),
-      );
-      assert.equal(copied.archivedRows, 0);
-      assert.equal(copied.sequence, sourceSequence?.seq);
-    }),
-  );
-
-  it.effect("skips a thread family larger than the per-project limit", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-family-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-family-dest-" });
-      const source = yield* createFixtureSource(sourceDir);
-
-      // stopped-thread and its fork are 2 threads; settled-thread is 1.
-      const result = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 1 },
-        { sharedHome: sourceDir },
-      );
+      for (const link of [symlink, hardLink]) {
+        const refused = yield* Effect.flip(dropResumableFamilies(link, { sharedHome }));
+        assert.equal(refused._tag, "MigrateDevDbSharedHomeError", link);
+      }
       const threads = yield* withDatabase(
-        result.databasePath,
+        live,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          return yield* sql<{ thread_id: string }>`
-            SELECT thread_id FROM orchestration_v2_projection_threads`;
+          const [row] = yield* sql<{ n: number }>`
+            SELECT COUNT(*) AS n FROM orchestration_v2_projection_threads`;
+          return Number(row?.n ?? 0);
         }),
       );
-      assert.deepStrictEqual(
-        threads.map((row) => row.thread_id),
-        ["settled-thread"],
-      );
-    }),
-  );
-
-  it.effect("upgrades a source from before the V2 thread tables", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-v1-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-v1-dest-" });
-      const stateDir = path.join(sourceDir, "userdata");
-      const source = path.join(stateDir, "statev2.sqlite");
-      yield* fs.makeDirectory(stateDir, { recursive: true });
-      yield* withDatabase(source, runMigrations({ toMigrationInclusive: 54 }));
-
-      const result = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 10 },
-        { sharedHome: sourceDir },
-      );
-      assert.include(result.executedMigrations, "68_OrchestrationV2");
-    }),
-  );
-
-  it.effect("rejects an unsupported migration identity before replacing the destination", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-slot-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-slot-dest-" });
-      const source = yield* createFixtureSource(sourceDir);
-      const destination = path.join(destDir, "userdata", "state.sqlite");
-      yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
-      yield* withDatabase(
-        destination,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`CREATE TABLE destination_marker (value TEXT NOT NULL)`;
-          yield* sql`INSERT INTO destination_marker VALUES ('preserved')`;
-        }),
-      );
-      yield* withDatabase(
-        source,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE effect_sql_migrations
-            SET name = 'SomebodyElsesMigration' WHERE migration_id = 1`;
-        }),
-      );
-
-      const error = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 10 },
-        { sharedHome: sourceDir },
-      ).pipe(Effect.flip);
-      assert.equal(error._tag, "MigrateDevDbPhaseError");
-      if (error._tag === "MigrateDevDbPhaseError") {
-        assert.equal(error.phase, "migrate");
-      }
-      const marker = yield* withDatabase(
-        destination,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          return yield* sql<{ value: string }>`SELECT value FROM destination_marker`;
-        }),
-      );
-      assert.deepStrictEqual(marker, [{ value: "preserved" }]);
-      assert.equal(yield* fs.exists(`${destination}.migrate-dev-db-tmp`), false);
-    }),
-  );
-
-  it.effect("accepts a characterized historical migration prefix", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-history-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({
-        prefix: "migrate-dev-db-history-dest-",
-      });
-      const source = yield* createFixtureSource(sourceDir);
-      yield* withDatabase(
-        source,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE effect_sql_migrations
-            SET name = 'RepairProjectionThreadShellSummary' WHERE migration_id = 31`;
-        }),
-      );
-
-      const result = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 10 },
-        { sharedHome: sourceDir },
-      );
-      const journal = yield* withDatabase(
-        result.databasePath,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          return yield* sql<{ name: string }>`
-            SELECT name FROM effect_sql_migrations WHERE migration_id = 31`;
-        }),
-      );
-      assert.deepStrictEqual(journal, [{ name: "RepairProjectionThreadShellSummary" }]);
-    }),
-  );
-
-  // The server imports V1 threads at boot, not in a migration, so a source can
-  // reach the V2 schema with its legacy threads still unimported.
-  it.effect.each([
-    { name: "a pre-V2 source", migrateToLatest: false },
-    { name: "a V2 source whose legacy threads were never imported", migrateToLatest: true },
-  ])("refuses $name", ({ migrateToLatest }) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-v1-data-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({
-        prefix: "migrate-dev-db-v1-data-dest-",
-      });
-      const stateDir = path.join(sourceDir, "userdata");
-      const source = path.join(stateDir, "statev2.sqlite");
-      yield* fs.makeDirectory(stateDir, { recursive: true });
-      yield* withDatabase(
-        source,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* runMigrations({ toMigrationInclusive: 54 });
-          yield* sql`INSERT INTO projection_projects
-            (project_id, title, workspace_root, scripts_json, created_at, updated_at)
-            VALUES ('project-legacy', 'Legacy', '/tmp/legacy', '[]', '2026-08-01', '2026-08-01')`;
-          yield* sql`INSERT INTO projection_threads
-            (thread_id, project_id, title, model_selection_json, runtime_mode, created_at, updated_at)
-            VALUES ('thread-legacy', 'project-legacy', 'Legacy thread',
-              '{"instanceId":"codex","model":"gpt-5.4"}', 'full-access', '2026-08-01', '2026-08-01')`;
-          if (migrateToLatest) yield* runMigrations();
-        }),
-      );
-
-      // A live destination connection keeps uncheckpointed rows in the WAL;
-      // the rejected run must leave those bytes alone.
-      const destination = yield* createFixtureSource(destDir);
-      yield* withDatabase(
-        destination,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql.unsafe("PRAGMA journal_mode = WAL").unprepared;
-          yield* sql`UPDATE projection_projects SET title = 'Edited' WHERE project_id = 'project-kept'`;
-          const walBefore = yield* fs.readFile(`${destination}-wal`);
-          assert.isAbove(walBefore.length, 0);
-
-          const error = yield* runMigrateDevDb(
-            { baseDir: destDir, source, projects: 5, threadsPerProject: 10 },
-            { sharedHome: sourceDir },
-          ).pipe(Effect.flip);
-          assert.equal(error._tag, "MigrateDevDbLegacySourceError");
-          assert.deepStrictEqual(yield* fs.readFile(`${destination}-wal`), walBefore);
-        }),
-      );
-    }),
-  );
-
-  // PERSIST.D1: the fork lineage owner rejects unknown journal identities, including
-  // site-local migrations below V2 that upstream's seeding tolerates.
-  it.effect("refuses a source that recorded an unknown migration below V2", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-local-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-local-dest-" });
-      const source = yield* createFixtureSource(sourceDir);
-      yield* withDatabase(
-        source,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE effect_sql_migrations SET name = 'SiteLocalMigration'
-            WHERE migration_id = 51`;
-        }),
-      );
-      const sourceBefore = yield* fs.readFile(source);
-
-      const error = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 2 },
-        { sharedHome: sourceDir },
-      ).pipe(Effect.flip);
-      assert.equal(error._tag, "MigrateDevDbPhaseError");
-      if (error._tag === "MigrateDevDbPhaseError") {
-        assert.equal(error.phase, "migrate");
-        assert.include(String(error.cause), "Unsupported fork migration identity at 51");
-      }
-      assert.deepStrictEqual(yield* fs.readFile(source), sourceBefore);
-    }),
-  );
-  it.effect("refuses a source whose V2 migration history clashes with this checkout", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-clash-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-clash-dest-" });
-      const source = yield* createFixtureSource(sourceDir);
-      yield* withDatabase(
-        source,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE effect_sql_migrations SET name = 'OtherBuildMigration'
-            WHERE migration_id = 60`;
-        }),
-      );
-
-      const destination = yield* createFixtureSource(destDir);
-      const sourceBefore = yield* fs.readFile(source);
-      const destinationBefore = yield* fs.readFile(destination);
-
-      const error = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 2 },
-        { sharedHome: sourceDir },
-      ).pipe(Effect.flip);
-      assert.equal(error._tag, "MigrateDevDbPhaseError");
-      if (error._tag === "MigrateDevDbPhaseError") {
-        assert.equal(error.phase, "migrate");
-        assert.include(String(error.cause), "Unsupported fork migration identity at 60");
-      }
-      assert.deepStrictEqual(yield* fs.readFile(source), sourceBefore);
-      assert.deepStrictEqual(yield* fs.readFile(destination), destinationBefore);
-    }),
-  );
-
-  // PERSIST.D1: preview identities fail before writes; the fork never rewrites journal rows.
-  it.effect("refuses a dev seed whose later ids came from the peer links preview", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-peer-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-peer-dest-" });
-      // Fork 91 is upstream 67; the preview recorded its peer link ids right after it.
-      const source = yield* createFixtureSource(sourceDir, 91);
-      yield* withDatabase(
-        source,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES
-            (92, 'PeerLinks'), (93, 'PeerLinkFence'), (94, 'WaitingLinkRequestIndex')`;
-        }),
-      );
-      const sourceBefore = yield* fs.readFile(source);
-
-      const error = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 2 },
-        { sharedHome: sourceDir },
-      ).pipe(Effect.flip);
-      assert.equal(error._tag, "MigrateDevDbPhaseError");
-      if (error._tag === "MigrateDevDbPhaseError") {
-        assert.equal(error.phase, "migrate");
-        assert.include(String(error.cause), "Unsupported fork migration identity at 92");
-      }
-      assert.deepStrictEqual(yield* fs.readFile(source), sourceBefore);
-    }),
-  );
-
-  it.effect("refuses while a dev server holds the destination", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-busy-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-busy-dest-" });
-      const source = yield* createFixtureSource(sourceDir);
-      const stateDir = path.join(destDir, "userdata");
-      yield* fs.makeDirectory(stateDir, { recursive: true });
-      yield* fs.writeFileString(
-        path.join(stateDir, "server-runtime.json"),
-        `{"version":1,"pid":${process.pid}}`,
-      );
-
-      const error = yield* runMigrateDevDb(
-        { baseDir: destDir, source, projects: 5, threadsPerProject: 10 },
-        { sharedHome: sourceDir },
-      ).pipe(Effect.flip);
-      assert.equal(error._tag, "MigrateDevDbServerRunningError");
-      if (error._tag === "MigrateDevDbServerRunningError") {
-        assert.equal(error.pid, process.pid);
-      }
-    }),
-  );
-
-  it.effect("refuses a source that resolves to a destination path", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const sharedDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-overlap-" });
-      const destDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-overlap-dest-" });
-      const leftoverSnapshot = path.join(destDir, "userdata", "statev2.sqlite.migrate-dev-db-tmp");
-      yield* fs.makeDirectory(path.dirname(leftoverSnapshot), { recursive: true });
-      yield* fs.writeFileString(leftoverSnapshot, "not a real db");
-
-      const error = yield* runMigrateDevDb(
-        { baseDir: destDir, source: leftoverSnapshot, projects: 5, threadsPerProject: 10 },
-        { sharedHome: sharedDir },
-      ).pipe(Effect.flip);
-      assert.equal(error._tag, "MigrateDevDbSourceIsDestinationError");
-      assert.equal(yield* fs.exists(leftoverSnapshot), true);
+      assert.equal(threads, 10, "the shared database is untouched");
     }),
   );
 

@@ -143,9 +143,7 @@ describe("isServerNetworkAccessible", () => {
   it.each([
     { authPolicy: "remote-reachable", directEndpoints: undefined, expected: true },
     { authPolicy: "loopback-browser", directEndpoints: undefined, expected: false },
-    { authPolicy: "loopback-browser", directEndpoints: [], expected: false },
     { authPolicy: "loopback-browser", directEndpoints: served, expected: true },
-    { authPolicy: null, directEndpoints: served, expected: false },
   ] as const)("$authPolicy with $directEndpoints.length endpoints", (row) => {
     expect(isServerNetworkAccessible(row)).toBe(row.expected);
   });

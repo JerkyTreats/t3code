@@ -81,7 +81,7 @@ export function BrowserTrailPlayer(props: {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Earlier screenshot")}
+          aria-label={gt`Earlier screenshot`}
           disabled={index === 0}
           onClick={() => setIndex(index - 1)}
         >
@@ -93,13 +93,13 @@ export function BrowserTrailPlayer(props: {
           min={0}
           max={frames.length - 1}
           value={index}
-          aria-label={gt("Recording position")}
+          aria-label={gt`Recording position`}
           onChange={(event) => setIndex(Number(event.currentTarget.value))}
         />
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Later screenshot")}
+          aria-label={gt`Later screenshot`}
           disabled={index === frames.length - 1}
           onClick={() => setIndex(index + 1)}
         >

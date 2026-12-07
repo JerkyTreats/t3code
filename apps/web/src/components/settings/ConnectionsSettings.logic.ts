@@ -1,9 +1,11 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
 
 import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { m, type MessageResolver } from "../../i18n/messages";
+import { formatDateTimeTimestamp } from "../../timestampFormat";
 import {
   type AdvertisedEndpoint,
   type DesktopBridge,
@@ -71,7 +73,7 @@ export function resolveLocalVersionStatusLabel(
   if (!state) return resolve(msg("Up to date"));
   if (state.status === "downloading") {
     return state.availableVersion
-      ? resolve(msg("Downloading update {version}", { version: state.availableVersion }))
+      ? resolve(msg`Downloading update ${{ version: state.availableVersion }}`)
       : resolve(msg("Downloading update"));
   }
   const action = resolveDesktopUpdateButtonAction(state);
@@ -82,12 +84,12 @@ export function resolveLocalVersionStatusLabel(
   ) {
     const version = getDesktopUpdateDownloadedVersion(state);
     return version
-      ? resolve(msg("Update {version} downloaded", { version }))
+      ? resolve(msg`Update ${{ version }} downloaded`)
       : resolve(msg("Update downloaded"));
   }
   if (action === "download") {
     return state.availableVersion
-      ? resolve(msg("Update {version} available", { version: state.availableVersion }))
+      ? resolve(msg`Update ${{ version: state.availableVersion }} available`)
       : resolve(msg("Update available"));
   }
   return resolve(msg("Up to date"));
@@ -109,17 +111,8 @@ export async function applyWslEnableSelection(input: {
   return await bridge.setWslBackendEnabled(true);
 }
 
-const accessTimestampFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-export function formatAccessTimestamp(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return value;
-  }
-  return accessTimestampFormatter.format(parsed);
+export function formatAccessTimestamp(value: string, timestampFormat: TimestampFormat): string {
+  return formatDateTimeTimestamp(value, timestampFormat) || value;
 }
 
 export function parseManualDesktopSshTarget(
@@ -296,6 +289,9 @@ export function endpointDefaultPreferenceKey(endpoint: AdvertisedEndpoint): stri
   }
   if (endpoint.id.startsWith("tailscale-ip:")) {
     return "tailscale:ip:http";
+  }
+  if (endpoint.id.startsWith("vpn-ip:")) {
+    return endpoint.id;
   }
   if (isTailscaleHttpsEndpoint(endpoint)) {
     return "tailscale:magicdns:https";

@@ -27,7 +27,9 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   capture: vi.fn(),
   toast: vi.fn(),
-  editor: null as null | { onPaste: (event: unknown) => void },
+  editor: null as null | {
+    onPaste: (event: unknown, readClipboard: () => { text: string; context: null }) => void;
+  },
 }));
 vi.mock(import("../../lib/imageCompression"), async (original) => ({
   ...(await original()),
@@ -51,7 +53,7 @@ vi.mock(import("../ui/toast"), async (original) => {
 });
 vi.mock(import("../ComposerPromptEditorTiptap"), async (original) => ({
   ...(await original()),
-  ComposerPromptEditorTiptap: ((editorProps: { onPaste: (event: unknown) => void }) => {
+  ComposerPromptEditorTiptap: ((editorProps: NonNullable<typeof mocks.editor>) => {
     mocks.editor = editorProps;
     return null;
   }) as never,
@@ -77,7 +79,12 @@ function setup({ desktopCapture = true } = {}) {
   mocks.prepare.mockImplementation(async (file: File) => ({ ok: true, file }));
   mocks.editor = null;
   useQuestionAttachmentPreparation.setState({ counts: {} });
-  if (desktopCapture) bridgeWindow.desktopBridge = { captureDesktopScreenshot: mocks.capture };
+  if (desktopCapture)
+    bridgeWindow.desktopBridge = {
+      captureDesktopScreenshot: mocks.capture,
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+    };
   return {
     [Symbol.dispose]() {
       delete bridgeWindow.desktopBridge;
@@ -197,11 +204,18 @@ describe("ChatComposer screenshot admission", () => {
     const preventDefault = vi.fn();
     await act(() => {
       capture(screen);
-      mocks.editor!.onPaste({
-        clipboardData: { files: [image("first.png"), image("overflow.png")], getData: () => "" },
-        preventDefault,
-        stopPropagation: vi.fn(),
-      });
+      mocks.editor!.onPaste(
+        {
+          clipboardData: {
+            types: ["Files"],
+            files: [image("first.png"), image("overflow.png")],
+            getData: () => "",
+          },
+          preventDefault,
+          stopPropagation: vi.fn(),
+        },
+        () => ({ text: "", context: null }),
+      );
     });
     expect(preventDefault).toHaveBeenCalledOnce();
     expect(mocks.capture).toHaveBeenCalledOnce();

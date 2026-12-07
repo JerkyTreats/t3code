@@ -127,7 +127,12 @@ it.effect("upgrades fork 83, retains data and review guides through production r
     yield* Effect.gen(function* () {
       const repository = yield* ReviewGuides.PullRequestReviewGuideRepository;
       assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 84 }), []);
-      assert.deepStrictEqual(yield* readRetainedData(), withConnectAuthColumns(before));
+      // Upstream 116 (fork 140) adds thread fork membership to v2 thread rows.
+      const atHead = withConnectAuthColumns(before);
+      assert.deepStrictEqual(yield* readRetainedData(), {
+        ...atHead,
+        v2Threads: atHead.v2Threads.map((row) => ({ ...row, fork_run_ids_json: null })),
+      });
       assert.deepStrictEqual(yield* repository.get(key), Option.some(upgraded));
       assert.deepStrictEqual(
         yield* repository.get({ ...key, host: "other.example.test" }),

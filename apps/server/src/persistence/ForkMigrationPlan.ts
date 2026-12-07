@@ -117,6 +117,31 @@ import UpstreamMigration0105 from "./Migrations/105_TaskFolders.ts";
 import UpstreamMigration0106 from "./Migrations/106_WorktreePathKeyIndex.ts";
 import UpstreamMigration0107 from "./Migrations/107_DeferredSlashCommandIndex.ts";
 import UpstreamMigration0108 from "./Migrations/108_AgentFeedback.ts";
+import UpstreamMigration0109 from "./Migrations/109_IssueTrackerAccounts.ts";
+import UpstreamMigration0110 from "./Migrations/110_Workflows.ts";
+import UpstreamMigration0111 from "./Migrations/111_SupersededRunAttemptIndex.ts";
+import UpstreamMigration0112 from "./Migrations/112_LayoutCommandApprovals.ts";
+import UpstreamMigration0113 from "./Migrations/113_WorkflowSkippedRuns.ts";
+import UpstreamMigration0114 from "./Migrations/114_WorkflowRunIndexes.ts";
+import UpstreamMigration0115 from "./Migrations/115_WorkflowRunTags.ts";
+import UpstreamMigration0116 from "./Migrations/116_ForkHistoryMembership.ts";
+import UpstreamMigration0117 from "./Migrations/117_WorkflowMailSender.ts";
+import UpstreamMigration0118 from "./Migrations/118_WorkflowPools.ts";
+import UpstreamMigration0119 from "./Migrations/119_WorkflowRunSubject.ts";
+import UpstreamMigration0120 from "./Migrations/120_PeerLinkReachabilityErrors.ts";
+import UpstreamMigration0121 from "./Migrations/121_AgentFeedbackErrorCode.ts";
+import UpstreamMigration0122 from "./Migrations/122_WorkflowOpenedRunReceipts.ts";
+import UpstreamMigration0123 from "./Migrations/123_WorkflowRunTagIndex.ts";
+import UpstreamMigration0124 from "./Migrations/124_PullRequestThreadIndex.ts";
+import UpstreamMigration0125 from "./Migrations/125_WorkflowRunReferenceLookup.ts";
+import UpstreamMigration0126 from "./Migrations/126_ScheduledTaskPendingOutcome.ts";
+import UpstreamMigration0127 from "./Migrations/127_ScheduledRunPromptIndex.ts";
+import UpstreamMigration0128 from "./Migrations/128_RunRestartContinuationIndex.ts";
+import UpstreamMigration0129 from "./Migrations/129_PendingSettleScripts.ts";
+import UpstreamMigration0130 from "./Migrations/130_CleanMessageSearchIndex.ts";
+import UpstreamMigration0131 from "./Migrations/131_WorkflowRunResultPreviews.ts";
+import UpstreamMigration0132 from "./Migrations/132_DropCommandReceiptSequenceIndex.ts";
+import UpstreamMigration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
 
 import Migration0083 from "./Migrations/083_RetireBoardAndCollective.ts";
 import Migration0085 from "./Migrations/085_PublishedResponseActivityIndex.ts";
@@ -245,6 +270,32 @@ export const migrationEntries = [
   [130, "WorktreePathKeyIndex", UpstreamMigration0106],
   [131, "DeferredSlashCommandIndex", UpstreamMigration0107],
   [132, "AgentFeedback", UpstreamMigration0108],
+  // Upstream 109 through 133 keep their source order after fork 132 (constant +24 offset).
+  [133, "IssueTrackerAccounts", UpstreamMigration0109],
+  [134, "Workflows", UpstreamMigration0110],
+  [135, "SupersededRunAttemptIndex", UpstreamMigration0111],
+  [136, "LayoutCommandApprovals", UpstreamMigration0112],
+  [137, "WorkflowSkippedRuns", UpstreamMigration0113],
+  [138, "WorkflowRunIndexes", UpstreamMigration0114],
+  [139, "WorkflowRunTags", UpstreamMigration0115],
+  [140, "ForkHistoryMembership", UpstreamMigration0116],
+  [141, "WorkflowMailSender", UpstreamMigration0117],
+  [142, "WorkflowPools", UpstreamMigration0118],
+  [143, "WorkflowRunSubject", UpstreamMigration0119],
+  [144, "PeerLinkReachabilityErrors", UpstreamMigration0120],
+  [145, "AgentFeedbackErrorCode", UpstreamMigration0121],
+  [146, "WorkflowOpenedRunReceipts", UpstreamMigration0122],
+  [147, "WorkflowRunTagIndex", UpstreamMigration0123],
+  [148, "PullRequestThreadIndex", UpstreamMigration0124],
+  [149, "WorkflowRunReferenceLookup", UpstreamMigration0125],
+  [150, "ScheduledTaskPendingOutcome", UpstreamMigration0126],
+  [151, "ScheduledRunPromptIndex", UpstreamMigration0127],
+  [152, "RunRestartContinuationIndex", UpstreamMigration0128],
+  [153, "PendingSettleScripts", UpstreamMigration0129],
+  [154, "CleanMessageSearchIndex", UpstreamMigration0130],
+  [155, "WorkflowRunResultPreviews", UpstreamMigration0131],
+  [156, "DropCommandReceiptSequenceIndex", UpstreamMigration0132],
+  [157, "StripStoredToolOutputImageBytes", UpstreamMigration0133],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

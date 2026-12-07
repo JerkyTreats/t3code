@@ -19,6 +19,7 @@ import {
   rollbackClosedPreviewTab,
   beginPreviewSessionClose,
   cancelPreviewSessionClose,
+  markPreviewSessionClosing,
 } from "~/previewStateStore";
 
 interface ClosePreviewSessionInput<E> {
@@ -47,7 +48,11 @@ export async function closePreviewSession<E>(
           current.desktopByTabId[input.tabId] ?? null,
         )
       : null;
-  beginPreviewSessionClose(input.threadRef, input.tabId);
+  // Unmounting a webview destroys its page, so a server tab this window renders stays mounted
+  // until the server has unloaded it.
+  const keepMounted = native && snapshot?.runtime === "server";
+  if (keepMounted) markPreviewSessionClosing(input.threadRef, input.tabId);
+  else beginPreviewSessionClose(input.threadRef, input.tabId);
   const rollback = () => {
     if (!isCurrent()) return;
     if (reservation) rollbackClosedPreviewTab(input.threadRef, reservation.reservationId);
@@ -68,6 +73,7 @@ export async function closePreviewSession<E>(
     });
     if (result._tag === "Failure") rollback();
     else if (isCurrent()) {
+      if (keepMounted) beginPreviewSessionClose(input.threadRef, input.tabId);
       if (reservation) commitClosedPreviewTab(input.threadRef, reservation.reservationId);
       else if (!native && canRemember && snapshot) {
         useClosedViewStore

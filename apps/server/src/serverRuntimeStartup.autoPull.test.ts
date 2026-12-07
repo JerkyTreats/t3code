@@ -12,6 +12,7 @@ import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -122,6 +123,7 @@ it.effect("parks automatic pull until activation without delaying command readin
         Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({
           publish: (event) => Effect.succeed({ ...event, sequence: 1 }),
         }),
+        Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
         Layer.mock(ServerSettings.ServerSettingsService)({
           start: Effect.void,
           getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, defaultAutoPull: true }),
@@ -144,7 +146,7 @@ it.effect("parks automatic pull until activation without delaying command readin
         }),
         Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
         Layer.mock(GitVcsDriver.GitVcsDriver)({
-          statusDetails: (root) =>
+          statusDetailsRemote: (root) =>
             Deferred.succeed(statusCalled, root).pipe(
               Effect.andThen(Effect.never),
               Effect.onInterrupt(() => Deferred.succeed(statusInterrupted, undefined)),

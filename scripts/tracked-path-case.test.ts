@@ -5,6 +5,8 @@ import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const MODULE_EXTENSION = /\.(?:[cm]?[jt]sx?)$/;
+// Upstream's mobile-nitro imports name the extension, so its `foo.ts`/`Foo.tsx` pairs resolve exactly.
+const EXPLICIT_EXTENSION_ROOT = "apps/mobile-nitro/";
 
 // macOS and Windows checkouts resolve paths case-insensitively. Two tracked paths that
 // differ only by case, or modules such as `foo.ts` and `Foo.tsx` that an extensionless
@@ -23,7 +25,10 @@ it.layer(NodeServices.layer)("tracked path case", (it) => {
 
       const spellingsByFoldedKey = new Map<string, Set<string>>();
       for (const tracked of listing.split("\0").filter((entry) => entry.length > 0)) {
-        for (const key of new Set([tracked, tracked.replace(MODULE_EXTENSION, "")])) {
+        const specifier = tracked.startsWith(EXPLICIT_EXTENSION_ROOT)
+          ? tracked
+          : tracked.replace(MODULE_EXTENSION, "");
+        for (const key of new Set([tracked, specifier])) {
           const folded = key.toLowerCase();
           spellingsByFoldedKey.set(
             folded,

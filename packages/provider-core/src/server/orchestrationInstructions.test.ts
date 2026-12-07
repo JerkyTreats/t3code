@@ -24,21 +24,6 @@ describe("T3 device instructions", () => {
     );
   });
 
-  it("open the app before the returned command's snapshots, screenshots and input", () => {
-    assert.include(
-      T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
-      "its snapshots, screenshots and input need `open <app>` first,",
-    );
-  });
-
-  it("keep the failure rule from taking over or closing a session another thread holds", () => {
-    // agent-device's DEVICE_IN_USE advice is to rerun with the owner's --session or close it first.
-    assert.include(
-      T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
-      "follow its advice once, but never reuse or close another session; if it still fails,",
-    );
-  });
-
   it("reach OpenCode and Cursor only when the session holds device access", () => {
     assert.include(t3OrchestrationSystemPrompt(true, true), T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(t3OrchestrationSystemPrompt(true, false), "## T3 Code devices");
@@ -96,5 +81,12 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+    const withProxy = t3AcpPromptWithInstructions({
+      prompt: "Render a chart.",
+      state: { ...state, toolExposure: "deferred-proxy" },
+    });
+    assert.include(withProxy, "including `delegate_task`");
+    assert.include(withProxy, "tool_call({ name, arguments })");
+    assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 });

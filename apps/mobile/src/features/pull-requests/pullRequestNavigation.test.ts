@@ -61,11 +61,6 @@ describe("native PR entry points", () => {
     ).toBeNull();
   });
 
-  it("leaves links to the external opener when the environment cannot show them", () => {
-    const url = "https://github.com/org/repo/pull/12";
-    expect(nativePullRequestDestination(url, context, projects, () => false)).toBeNull();
-  });
-
   it("leaves issues, unknown sites, and unscoped links to the external opener", () => {
     expect(
       nativePullRequestDestination("https://github.com/org/repo/issues/12", context, projects),

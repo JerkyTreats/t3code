@@ -174,10 +174,7 @@ export function BoardActivityStrip(props: {
               <button
                 type="button"
                 className="flex size-5 cursor-pointer items-center justify-center rounded-full hover:bg-accent"
-                aria-label={gt("Show {title}: {status}", {
-                  title: chat.title,
-                  status: chatActivityLabel(chat.activity),
-                })}
+                aria-label={gt`Show ${{ title: chat.title }}: ${{ status: chatActivityLabel(chat.activity) }}`}
                 onClick={() => props.onShowChat(chat.threadId)}
               />
             }

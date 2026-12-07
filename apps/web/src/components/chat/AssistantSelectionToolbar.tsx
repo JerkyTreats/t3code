@@ -5,7 +5,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { PinIcon, QuoteIcon } from "lucide-react";
+import { PinIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -25,17 +25,22 @@ import {
 } from "../../fork/canvasSurfaceCards";
 import { captureFileTextSelection } from "../../fork/fileTextSelection";
 import { Button } from "../ui/button";
-import { Group } from "../ui/group";
 import { BackgroundThreadContext } from "./backgroundThread";
 
 export function AssistantSelectionToolbar({
   viewport,
   threadRef,
   onCite,
+  readFromHere,
 }: {
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
-  onCite: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
+  onCite?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
+  /** Reads a reply aloud from the start of the selection. */
+  readFromHere?: {
+    readonly canRead: (messageId: MessageId) => boolean;
+    readonly read: (messageId: MessageId, node: Node, offset: number) => void;
+  };
 }) {
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
@@ -202,7 +207,7 @@ export function AssistantSelectionToolbar({
     setSelection(null);
   };
   const cite = () => {
-    if (tooLong || !onCite(selection.citation, selection.sourceAnchor)) return false;
+    if (tooLong || !onCite?.(selection.citation, selection.sourceAnchor)) return false;
     window.getSelection()?.removeAllRanges();
     dismiss();
     return true;
@@ -214,10 +219,22 @@ export function AssistantSelectionToolbar({
     window.getSelection()?.removeAllRanges();
     dismiss();
   };
+  const { messageId } = selection.citation;
+  const readable = readFromHere?.canRead(messageId) === true;
+  const read = () => {
+    const { range } = selection.sourceAnchor;
+    readFromHere?.read(messageId, range.startContainer, range.startOffset);
+    window.getSelection()?.removeAllRanges();
+    dismiss();
+  };
+  const placeable = canvasBoardMounted(threadRef);
+  if (!onCite && !readable && !placeable) return null;
   return createPortal(
     <div
       ref={toolbarRef}
-      className="fixed z-50 max-w-[calc(100vw-1rem)]"
+      role="toolbar"
+      aria-label={gt`Selection actions`}
+      className="fixed z-50 flex max-w-[calc(100vw-1rem)] gap-1"
       style={{ left: selection.position.x, top: selection.position.y }}
       onPointerDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
@@ -228,29 +245,33 @@ export function AssistantSelectionToolbar({
         }
       }}
     >
-      <Group aria-label={gt("Selection actions")}>
+      {onCite ? (
         <Button
           type="button"
           size="xs"
           variant="glass"
           disabled={tooLong}
-          aria-label={
-            tooLong ? gt("Selection is too long to cite") : gt("Cite selection in composer")
-          }
+          aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
           onClick={cite}
         >
           <QuoteIcon aria-hidden="true" className="size-3.5" />
           {tooLong
-            ? gt("Shorten selection")
-            : gt("Cite", { $context: "verb, button that quotes the selected text" })}
+            ? gt`Shorten selection`
+            : gt({ context: "verb, button that quotes the selected text" })`Cite`}
         </Button>
-        {canvasBoardMounted(threadRef) ? (
-          <Button type="button" size="xs" variant="glass" disabled={tooLong} onClick={place}>
-            <PinIcon aria-hidden="true" className="size-3.5" />
-            {gt("Place on canvas")}
-          </Button>
-        ) : null}
-      </Group>
+      ) : null}
+      {placeable ? (
+        <Button type="button" size="xs" variant="glass" disabled={tooLong} onClick={place}>
+          <PinIcon aria-hidden="true" className="size-3.5" />
+          {gt`Place on canvas`}
+        </Button>
+      ) : null}
+      {readable ? (
+        <Button type="button" size="xs" variant="glass" onClick={read}>
+          <Volume2Icon aria-hidden="true" className="size-3.5" />
+          {gt`Read from here`}
+        </Button>
+      ) : null}
     </div>,
     document.body,
   );

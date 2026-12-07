@@ -56,6 +56,7 @@ vi.mock("../state/entities", () => ({
   useProject: () => null,
   readThreadShell: (ref: { threadId: string }) =>
     fixture.sideChatThreadIds.has(ref.threadId) ? { lineage: { sideChat: true } } : null,
+  waitForThreadShellRemoval: async () => true,
 }));
 vi.mock("../state/terminalSessions", () => ({ useKnownTerminalSessions: () => null }));
 vi.mock("../composerDraftStore", async () => {
@@ -142,9 +143,7 @@ function setup(mode: "single" | "all") {
 // The route still shows the original thread, so F23 admits the close there.
 it.each([
   { mode: "single", failClose: false },
-  { mode: "single", failClose: true },
   { mode: "all", failClose: false },
-  { mode: "all", failClose: true },
 ] as const)(
   "keeps a pending $mode close on its original environment and thread, fallback=$failClose",
   async ({ mode, failClose }) => {

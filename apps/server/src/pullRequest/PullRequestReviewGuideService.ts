@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   PullRequestOperationError,
@@ -23,6 +24,7 @@ import {
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import type { ReviewGuideStackLayer } from "@t3tools/provider-core/server/textGeneration";
+import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
@@ -80,8 +82,8 @@ const make = Effect.gen(function* () {
     yield* OriginRepositoryMutationAuthority.OriginRepositoryMutationAuthority;
   const config = yield* ServerConfig.ServerConfig;
   const serviceScope = yield* Effect.scope;
+  const random = yield* SecureRandom.SecureRandom;
   const runs = yield* Ref.make<ReadonlyMap<string, PullRequestReviewGuideRun>>(new Map());
-  let runCounter = 0;
   // Serialize claims and guide writes so a newer claim cannot steal ownership between checking and storing.
   const ownership = yield* Semaphore.make(1);
 
@@ -167,7 +169,7 @@ const make = Effect.gen(function* () {
     stack: PullRequestStack | null,
     runId: string,
   ) {
-    // Identity names can be stale; match effective fetch URLs, including insteadOf rewrites.
+    // Identity names can be stale; the identity keeps a remote's URL before or after insteadOf.
     const names = yield* git
       .execute({
         operation: "PullRequestReviewGuideService.listRemotes",
@@ -180,16 +182,28 @@ const make = Effect.gen(function* () {
     const remote = yield* Effect.findFirst(
       names.filter((name) => name === ORIGIN_REMOTE_NAME && isOriginRemoteName(locator.remoteName)),
       (name) =>
-        git
-          .execute({
-            operation: "PullRequestReviewGuideService.remoteUrl",
-            cwd: workspaceRoot,
-            args: ["remote", "get-url", "--", name],
-          })
-          .pipe(
-            Effect.map((result) => result.stdout.trim() === locator.remoteUrl),
-            Effect.orElseSucceed(() => false),
-          ),
+        Effect.forEach(
+          [
+            ["remote", "get-url", "--", name],
+            ["config", "--get-all", `remote.${name}.url`],
+          ],
+          (args) =>
+            git
+              .execute({
+                operation: "PullRequestReviewGuideService.remoteUrl",
+                cwd: workspaceRoot,
+                args,
+              })
+              .pipe(
+                Effect.map(
+                  (result) =>
+                    withoutRemoteUrlCredentials(result.stdout.split("\n")[0]?.trim() ?? "") ===
+                    locator.remoteUrl,
+                ),
+                Effect.orElseSucceed(() => false),
+              ),
+          { concurrency: "unbounded" },
+        ).pipe(Effect.map((matches) => matches.includes(true))),
     ).pipe(Effect.map(Option.getOrUndefined));
     if (remote === undefined) {
       return yield* new PullRequestOperationError({
@@ -223,7 +237,7 @@ const make = Effect.gen(function* () {
       );
     // FETCH_HEAD is workspace-global; isolate this run's base from concurrent fetches.
     const baseRef = `refs/t3/review-guide/${runId}/base`;
-    yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
+    // Registered before the fetch: git can write the ref before an interrupt reaches the fetch.
     yield* Effect.addFinalizer(() =>
       git
         .execute({
@@ -233,6 +247,7 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.ignore({ log: true })),
     );
+    yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
     const baseTip = yield* git.resolveCommit({ cwd: workspaceRoot, revision: baseRef });
     const fetchHead = Effect.fn("PullRequestReviewGuideService.fetchHead")(function* (
       number: number,
@@ -412,6 +427,7 @@ const make = Effect.gen(function* () {
             generated: textGeneration.generateReviewGuide({
               ...reviewGuideInputFromPullRequest(detail, activity, checkout.baseCommit),
               cwd: checkout.path,
+              projectCwd: workspaceRoot,
               modelSelection,
               projectId: input.projectId,
               instructions: projectSettings.reviewGuideInstructions,
@@ -528,7 +544,8 @@ const make = Effect.gen(function* () {
         else updated.set(runKey, next);
         return updated;
       });
-    const runId = `${runCounter++}`;
+    // Servers sharing this repository's refs (linked worktrees) must not name the same base ref.
+    const runId = yield* random.uuidV4();
     yield* write(input, key, workspaceRoot, locator, detail, currentHeadSha, runId, owns).pipe(
       Effect.andThen(finish(null)),
       Effect.catchCause((cause) =>

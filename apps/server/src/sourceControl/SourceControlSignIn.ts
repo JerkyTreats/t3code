@@ -32,9 +32,11 @@ export class SourceControlSignIn extends Context.Service<
 const make = Effect.gen(function* () {
   const drivers = yield* SourceControlBuiltInDrivers.SourceControlDrivers;
 
-  const signInFor = (input: SourceControlSignInInput) => {
-    const signIn = drivers.find(({ driver }) => driver.kind === input.provider)?.instance.signIn;
-    return signIn === undefined
+  const signInFor = Effect.fn("SourceControlSignIn.signInFor")(function* (
+    input: SourceControlSignInInput,
+  ) {
+    const signIn = (yield* drivers.get(input.provider))?.signIn;
+    return yield* signIn === undefined
       ? Effect.fail(
           new SourceControlSignInError({
             provider: input.provider,
@@ -44,7 +46,7 @@ const make = Effect.gen(function* () {
           }),
         )
       : Effect.succeed(signIn);
-  };
+  });
 
   return SourceControlSignIn.of({
     start: Effect.fn("SourceControlSignIn.start")(function* (input) {
@@ -57,7 +59,7 @@ const make = Effect.gen(function* () {
       return yield* (yield* signInFor(input)).cancel(input.host);
     }),
     access: Effect.fn("SourceControlSignIn.access")(function* (input) {
-      const signIn = drivers.find(({ driver }) => driver.kind === input.provider)?.instance.signIn;
+      const signIn = (yield* drivers.get(input.provider))?.signIn;
       return {
         status:
           signIn === undefined ? "signed-out" : yield* signIn.access(input.host, input.repository),

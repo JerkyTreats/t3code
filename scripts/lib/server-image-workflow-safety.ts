@@ -16,9 +16,9 @@ export const SETUP_BUILDX_ACTION =
 export const LOGIN_ACTION = "docker/login-action@dbcb813823bdd20940b903addbd779551569679f";
 // The workflow and the Dockerfile acquire the same checksum-pinned pnpm executable. Node 26 ships
 // no Corepack, and registry launchers such as npx would run unverified bytes in the package-write job.
-const PNPM_VERSION = "12.14.0";
+const PNPM_VERSION = "12.26.0";
 const PNPM_EXE_URL = `https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-${PNPM_VERSION}.tgz`;
-const PNPM_EXE_SHA256 = "1de98ed2e9621113b0887b06322b461efb9df73d913fc1d151039b10b7117a41";
+const PNPM_EXE_SHA256 = "672f6842cc67f2141b1d452f456d8dcb262d091e4671afaa3c612667806e54ce";
 export const SCANNER_DEPENDENCY_BOOTSTRAP = `set -euo pipefail
 
 pnpm_archive="$RUNNER_TEMP/pnpm.tgz"
@@ -33,7 +33,7 @@ test "$("$pnpm_bin/pnpm" --version)" = "${PNPM_VERSION}"
 const REGISTRY_LAUNCHER_PATTERN = /\b(?:npx|pnpx|bunx)\b|\b(?:pnpm|npm|yarn)\s+(?:dlx|exec)\b/u;
 
 const NODE_BASE =
-  "node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe";
+  "node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c";
 const EXPECTED_JOB_GUARD = [
   "github.repository == 'JerkyTreats/t3code'",
   "github.ref == 'refs/heads/main'",

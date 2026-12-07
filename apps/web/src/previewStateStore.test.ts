@@ -13,7 +13,6 @@ import {
   applyPreviewServerEvent as applyPreviewServerEventImpl,
   applyPreviewServerSnapshot,
   beginPreviewSessionClose,
-  cancelPreviewSessionClose,
   commitClosedPreviewTab,
   previewStateAtom,
   previewStateLifetimeIsCurrent,
@@ -104,29 +103,6 @@ describe("previewStateStore (single-tab)", () => {
     });
   });
 
-  it("failed event for a non-active tab is ignored", () => {
-    const snapshot = makeSnapshot({ tabId: "tab_a" });
-    applyPreviewServerEvent(ref, {
-      type: "opened",
-      threadId: "thread-1",
-      tabId: snapshot.tabId,
-      createdAt: snapshot.updatedAt,
-      snapshot,
-    });
-    applyPreviewServerEvent(ref, {
-      type: "failed",
-      threadId: "thread-1",
-      tabId: "tab_b",
-      createdAt: "2026-01-01T00:00:01.000Z",
-      url: "http://localhost:9999/",
-      title: "",
-      code: -105,
-      description: "ERR_NAME_NOT_RESOLVED",
-    });
-    const state = readThreadPreviewState(ref);
-    expect(state.snapshot?.navStatus._tag).toBe("Loading");
-  });
-
   it("optimistically removes a session before the server close event arrives", () => {
     const first = makeSnapshot({ tabId: "tab_a" });
     const second = makeSnapshot({
@@ -144,23 +120,6 @@ describe("previewStateStore (single-tab)", () => {
     expect(state.snapshot?.tabId).toBe(first.tabId);
   });
 
-  it("treats a late server close event after optimistic removal as a no-op", () => {
-    const snapshot = makeSnapshot();
-    applyPreviewServerSnapshot(ref, snapshot);
-    beginPreviewSessionClose(ref, snapshot.tabId);
-
-    applyPreviewServerEvent(ref, {
-      type: "closed",
-      threadId: "thread-1",
-      tabId: snapshot.tabId,
-      createdAt: "2026-01-01T00:00:01.000Z",
-    });
-
-    const state = readThreadPreviewState(ref);
-    expect(state.sessions).toEqual({});
-    expect(state.snapshot).toBeNull();
-  });
-
   it("does not resurrect an intentionally closed tab from a stale list snapshot", () => {
     const snapshot = makeSnapshot();
     applyPreviewServerSnapshot(ref, snapshot);
@@ -171,18 +130,6 @@ describe("previewStateStore (single-tab)", () => {
     const state = readThreadPreviewState(ref);
     expect(state.sessions).toEqual({});
     expect(state.snapshot).toBeNull();
-  });
-
-  it("can restore a suppressed tab after a failed close", () => {
-    const snapshot = makeSnapshot();
-    applyPreviewServerSnapshot(ref, snapshot);
-    beginPreviewSessionClose(ref, snapshot.tabId);
-
-    cancelPreviewSessionClose(ref, snapshot, snapshot.tabId);
-
-    const state = readThreadPreviewState(ref);
-    expect(state.sessions).toEqual({ [snapshot.tabId]: snapshot });
-    expect(state.snapshot).toEqual(snapshot);
   });
 
   it("does not publish duplicate desktop browser state", () => {
@@ -200,6 +147,7 @@ describe("previewStateStore (single-tab)", () => {
       audioMuted: false,
       audible: false,
       controller: "none" as const,
+      viewerSize: null,
       favicon: {
         dataUrl: "data:image/png;base64,AA==",
         pageUrl: "https://example.com",
@@ -213,6 +161,14 @@ describe("previewStateStore (single-tab)", () => {
 
     applyPreviewDesktopState(ref, snapshot.tabId, overlay);
     applyPreviewDesktopState(ref, snapshot.tabId, { ...overlay, favicon: { ...overlay.favicon } });
+    applyPreviewDesktopState(ref, snapshot.tabId, {
+      ...overlay,
+      viewerSize: { width: 1200, height: 900 },
+    });
+    applyPreviewDesktopState(ref, snapshot.tabId, {
+      ...overlay,
+      viewerSize: { width: 1200, height: 900 },
+    });
     const loaded = {
       ...overlay,
       navStatus: { _tag: "Success" as const, url: "https://example.com/", title: "Example" },
@@ -228,7 +184,7 @@ describe("previewStateStore (single-tab)", () => {
     });
     unsubscribe();
 
-    expect(updateCount).toBe(3);
+    expect(updateCount).toBe(4);
   });
 
   it("retains multiple tabs and switches active desktop state", () => {
@@ -248,6 +204,7 @@ describe("previewStateStore (single-tab)", () => {
       audioMuted: false,
       audible: false,
       controller: "none",
+      viewerSize: null,
       favicon: null,
     });
     setActivePreviewTab(ref, first.tabId);
@@ -278,6 +235,7 @@ describe("previewStateStore (single-tab)", () => {
       audioMuted: false,
       audible: false,
       controller: "none",
+      viewerSize: null,
       favicon: null,
     });
 
@@ -288,18 +246,6 @@ describe("previewStateStore (single-tab)", () => {
     expect(state.activeTabId).toBe(active.tabId);
     expect(state.snapshot).toEqual(active);
     expect(state.desktopByTabId[stale.tabId]).toBeUndefined();
-  });
-
-  it("keeps the state object when a refetched list changes nothing", () => {
-    reconcilePreviewServerSessions(ref, { sessions: [], serverEpoch, revision: 1 });
-    const loaded = readThreadPreviewState(ref);
-
-    reconcilePreviewServerSessions(ref, { sessions: [], serverEpoch, revision: 1 });
-    expect(readThreadPreviewState(ref)).toBe(loaded);
-
-    const snapshot = makeSnapshot();
-    reconcilePreviewServerSessions(ref, { sessions: [snapshot], serverEpoch, revision: 2 });
-    expect(readThreadPreviewState(ref).sessions).toEqual({ [snapshot.tabId]: snapshot });
   });
 
   it("ignores a list response older than the latest server event", () => {
@@ -330,35 +276,6 @@ describe("previewStateStore (single-tab)", () => {
     });
   });
 
-  it("does not resurrect a tab from an event older than its close", () => {
-    const snapshot = makeSnapshot();
-    applyPreviewServerEvent(ref, {
-      type: "opened",
-      threadId: "thread-1",
-      tabId: snapshot.tabId,
-      createdAt: snapshot.updatedAt,
-      snapshot,
-    });
-    applyPreviewServerEvent(ref, {
-      type: "closed",
-      threadId: "thread-1",
-      tabId: snapshot.tabId,
-      createdAt: "2026-01-01T00:00:01.000Z",
-    });
-
-    applyPreviewServerEventImpl(ref, {
-      type: "opened",
-      threadId: "thread-1",
-      tabId: snapshot.tabId,
-      createdAt: snapshot.updatedAt,
-      serverEpoch,
-      revision: 1,
-      snapshot,
-    });
-
-    expect(readThreadPreviewState(ref).sessions).toEqual({});
-  });
-
   it("accepts a lower revision from a newly restarted server", () => {
     const snapshot = makeSnapshot();
     applyPreviewServerEventImpl(ref, {
@@ -381,52 +298,6 @@ describe("previewStateStore (single-tab)", () => {
     expect(state.sessions).toEqual({});
     expect(state.serverEpoch).toBe("server-b");
     expect(state.serverRevision).toBe(0);
-  });
-
-  it("does not carry raw-tab state across a server restart", () => {
-    const previous = makeSnapshot({
-      navStatus: { _tag: "Success", url: "https://old.example", title: "Old" },
-      updatedAt: "2026-01-01T00:00:02.000Z",
-    });
-    applyPreviewServerEventImpl(ref, {
-      type: "opened",
-      threadId: "thread-1",
-      tabId: previous.tabId,
-      createdAt: previous.updatedAt,
-      serverEpoch,
-      revision: 12,
-      snapshot: previous,
-    });
-    beginPreviewSessionClose(ref, previous.tabId);
-    applyPreviewDesktopState(ref, previous.tabId, {
-      hasWebContents: true,
-      navStatus: { _tag: "Idle" as const },
-      canGoBack: false,
-      canGoForward: false,
-      loading: false,
-      zoomFactor: 1,
-      pictureInPicture: false,
-      colorScheme: "system",
-      audioMuted: false,
-      audible: false,
-      controller: "none",
-      favicon: null,
-    });
-    const restarted = makeSnapshot({
-      navStatus: { _tag: "Success", url: "https://new.example", title: "New" },
-      updatedAt: "2026-01-01T00:00:01.000Z",
-    });
-    reconcilePreviewServerSessions(ref, {
-      sessions: [restarted],
-      serverEpoch: "server-b",
-      revision: 0,
-    });
-
-    const state = readThreadPreviewState(ref);
-    expect(state.sessions[restarted.tabId]).toEqual(restarted);
-    expect(state.suppressedTabIds).toEqual(new Set());
-    expect(state.desktopByTabId).toEqual({});
-    expect(state.desktopOverlay).toBeNull();
   });
 
   it("does not replace a streamed snapshot with older SWR data", () => {

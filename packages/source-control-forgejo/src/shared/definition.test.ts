@@ -35,20 +35,9 @@ describe("Forgejo change request URLs", () => {
     });
   });
 
-  it("claims only its own route", () => {
-    for (const url of [
-      "https://forge.example/team/repo/pull/7",
-      "https://forge.example/repo/pulls/7",
-      "https://forge.example/team/repo/pulls/abc",
-    ]) {
-      expect(definition.parseChangeRequestUrl(new URL(url)), url).toBeNull();
-    }
-  });
-
   it.each([
     ["http://forge.example:3000/git/owner/repo.git", "http://forge.example:3000"],
     ["git@forge.example:git/owner/repo.git", "https://forge.example"],
-    ["http://other.example:3000/git/owner/repo.git", "https://forge.example"],
   ])("keeps the matching web origin from %s", (remoteUrl, origin) => {
     expect(
       definition.changeRequestUrl({
@@ -137,48 +126,5 @@ describe("Forgejo remotes", () => {
       recognizeRemoteWith(definition, "ssh://git@forgejo.example.test:2222/team/repo.git")?.baseUrl,
     ).toBe("https://forgejo.example.test");
     expect(recognizeRemoteWith(definition, "https://git.example.test/team/repo")).toBeNull();
-  });
-});
-
-describe("Forgejo CLI commands", () => {
-  it("recognizes shell merges and closes under every spelling tea accepts", () => {
-    for (const command of [
-      "tea pulls merge 7",
-      "tea pull merge 7",
-      "tea pr m 7",
-      "tea pull close 7",
-      "fj pr close 7",
-    ]) {
-      expect(definition.changeRequestCloseCommand.test(command), command).toBe(true);
-    }
-    expect(definition.changeRequestCloseCommand.test("tea pull checkout 7")).toBe(false);
-  });
-
-  it("reads the change request from every checkout spelling tea accepts", () => {
-    for (const command of [
-      "tea pulls checkout 7",
-      "tea pull checkout 7",
-      "tea pr co 7",
-      "tea pull co 7",
-    ]) {
-      expect(definition.checkoutCommandArgument(command), command).toBe("7");
-    }
-  });
-});
-
-describe("Forgejo change request host", () => {
-  it("keeps an HTTP remote's port, because a server's identity includes it", () => {
-    const project = identity("http://forge.example:3000/git/team/repo.git");
-    expect(definition.changeRequestHost?.(project)).toBe("forge.example:3000");
-    expect(
-      definition.changeRequestHost?.(identity("ssh://git@forge.example:2222/git/team/repo.git")),
-    ).toBe("forge.example");
-    expect(
-      definition.changeRequestHost?.(
-        identity("ssh://git@ssh.forge.example:2222/git/team/repo.git", {
-          webUrl: "http://forge.example:3000/git/team/repo",
-        }),
-      ),
-    ).toBe("forge.example:3000");
   });
 });

@@ -601,9 +601,12 @@ export async function runServerImageSmoke(
     try {
       await NodeFSP.unlink(archivePath);
     } catch (error) {
-      if (
-        !(typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")
-      ) {
+      if (!(
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "ENOENT"
+      )) {
         cleanupErrors.push(error);
       }
     }

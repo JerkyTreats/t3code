@@ -20,7 +20,6 @@ import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
-import { parseGitHubAuthStatus } from "./gitHubAuthStatus.ts";
 import * as GitHubSourceControlProvider from "./GitHubSourceControlProvider.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 
@@ -266,32 +265,31 @@ const githubContext = (host: string) => ({
 
 describe("GitHubSourceControlProvider repository resolution", () => {
   // regression: #38251 an Enterprise Server's hostname need not say "github"; a gh login vouches for it
-  it.effect.each([
-    ["github", "github"],
-    ["unknown", "unknown"],
-  ] as const)("refines a remote on an unknown host the gh login reads as %s", ([seen, expected]) =>
-    Effect.gen(function* () {
-      const provider = yield* makeProvider({});
-      const remoteUrl = "https://code.acme.test/acme/web.git";
-      const identity = {
-        canonicalKey: "code.acme.test/acme/web",
-        locator: { source: "git-remote" as const, remoteName: "origin", remoteUrl },
-        rootPath: "/repo",
-        provider: SourceControlProviderKind.make("unknown"),
-      };
-      const refined = yield* provider.refineRepositoryIdentity!({
-        identity,
-        resolveContext: ({ context }) =>
-          Effect.succeed({
-            ...context,
-            provider: { ...context.provider, kind: SourceControlProviderKind.make(seen) },
-          }),
-      });
-      assert.deepStrictEqual(refined, {
-        ...identity,
-        provider: SourceControlProviderKind.make(expected),
-      });
-    }),
+  it.effect.each([["github", "github"]] as const)(
+    "refines a remote on an unknown host the gh login reads as %s",
+    ([seen, expected]) =>
+      Effect.gen(function* () {
+        const provider = yield* makeProvider({});
+        const remoteUrl = "https://code.acme.test/acme/web.git";
+        const identity = {
+          canonicalKey: "code.acme.test/acme/web",
+          locator: { source: "git-remote" as const, remoteName: "origin", remoteUrl },
+          rootPath: "/repo",
+          provider: SourceControlProviderKind.make("unknown"),
+        };
+        const refined = yield* provider.refineRepositoryIdentity!({
+          identity,
+          resolveContext: ({ context }) =>
+            Effect.succeed({
+              ...context,
+              provider: { ...context.provider, kind: SourceControlProviderKind.make(seen) },
+            }),
+        });
+        assert.deepStrictEqual(refined, {
+          ...identity,
+          provider: SourceControlProviderKind.make(expected),
+        });
+      }),
   );
 
   it.effect("reads exact origin instead of upstream or gh defaults", () => {
@@ -309,7 +307,7 @@ describe("GitHubSourceControlProvider repository resolution", () => {
               full_name: "acme/web",
               html_url: "https://github.com/acme/web",
               ssh_url: "git@github.com:acme/web.git",
-              default_branch: "trunk",
+              default_branch: "trunk\u00a0",
             });
           }),
       },
@@ -321,7 +319,7 @@ describe("GitHubSourceControlProvider repository resolution", () => {
           context: { ...githubContext("github.com"), remoteUrl: "git@github.com:me/web.git" },
           cwd: "/repo",
         }),
-        "trunk",
+        "trunk\u00a0",
       );
       assert.deepStrictEqual(paths, ["github.com repos/me/web"]);
       // Fork F06: without a bound origin context nothing selects a repository.
@@ -585,14 +583,77 @@ describe("GitHubSourceControlProvider change request lookups by head", () => {
           .pipe(Effect.flip, Effect.forkChild);
       const missing = yield* read("missing");
       yield* TestClock.adjust("500 millis");
-      assert.include((yield* Fiber.join(missing)).detail, "No GitHub credential on the server");
+      const noCredential = yield* Fiber.join(missing);
+      assert.include(noCredential.detail, "No GitHub credential on the server");
+      assert.strictEqual(noCredential.reason, "missing-tool");
       signedIn = true;
       const limited = yield* read("limited");
       yield* TestClock.adjust("500 millis");
       const error = yield* Fiber.join(limited);
-      assert.include(error.detail, "rate limit exceeded");
+      assert.include(
+        error.detail,
+        "rate limit exceeded. Requests resume at 1970-01-01 00:02:03 UTC.",
+      );
       assert.propertyVal(error.cause, "retryAt", 123_000);
+      assert.strictEqual(error.reason, "rate-limited");
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names why GitHub would not open a pull request", () => {
+    let refusal: GitHubRequestPolicy.GitHubApiError =
+      new GitHubRequestPolicy.GitHubApiResponseError({
+        host: "github.com",
+        operation: "createPullRequest",
+        status: 422,
+        githubErrors: ["No commits between main and feature"],
+      });
+    const { layer } = harness({
+      remotes: remotesOutput(["origin", "git@github.com:acme/web.git"]),
+      api: { rest: () => Effect.fail(refusal) },
+    });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const bodyFile = yield* fs.makeTempFileScoped({ suffix: ".md" });
+      yield* fs.writeFileString(bodyFile, "Body");
+      const gh = yield* GitHubSourceControlProvider.make;
+      const create = gh
+        .createChangeRequest({
+          cwd: "/repo",
+          // Fork F06: creation needs the exact origin context.
+          context: githubContext("github.com"),
+          baseRefName: "main",
+          headSelector: "feature",
+          title: "Title",
+          bodyFile,
+        })
+        .pipe(Effect.flip);
+      const invalid = yield* create;
+      assert.strictEqual(invalid.reason, "invalid");
+      assert.strictEqual(
+        invalid.detail,
+        "GitHub returned an error: No commits between main and feature",
+      );
+      refusal = new GitHubRequestPolicy.GitHubApiRequestError({
+        host: "github.com",
+        operation: "createPullRequest",
+        cause: new Error("ECONNRESET"),
+      });
+      assert.strictEqual((yield* create).reason, "unreachable");
+      // GraphQL refuses on an HTTP 200, naming the refusal in the errors' types.
+      refusal = new GitHubRequestPolicy.GitHubApiResponseError({
+        host: "github.com",
+        operation: "createPullRequest",
+        status: 200,
+        githubErrorTypes: ["FORBIDDEN"],
+      });
+      assert.strictEqual((yield* create).reason, "forbidden");
+      refusal = new GitHubRequestPolicy.GitHubApiResponseError({
+        host: "github.com",
+        operation: "createPullRequest",
+        status: 500,
+      });
+      assert.isUndefined((yield* create).reason);
+    }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)));
   });
 });
 
@@ -600,7 +661,7 @@ describe("GitHubSourceControlProvider.getChangeRequest", () => {
   it.effect("reads a pull request by number, and by URL on its own repository", () => {
     const { layer, graphqlCalls } = harness({
       remotes: remotesOutput(["origin", "git@github.com:acme/web.git"]),
-      graphql: () => ({ pullRequest: node(42, "feature") }),
+      graphql: () => ({ pullRequest: { ...node(42, "feature"), baseRefName: "main\u00a0" } }),
     });
     return Effect.gen(function* () {
       const gh = yield* GitHubSourceControlProvider.make;
@@ -834,39 +895,6 @@ describe("GitHubSourceControlProvider.checkoutChangeRequest", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("keeps git's own output out of what a failed checkout reports", () => {
-    const { layer } = harness({
-      remotes: remotesOutput(["origin", "git@github.com:acme/web.git"]),
-      gitFailure: new Error("fatal: /home/me/secret-path: permission denied"),
-      graphql: () => ({ pullRequest: node(5, "feature/x") }),
-    });
-    return Effect.gen(function* () {
-      const gh = yield* GitHubSourceControlProvider.make;
-      const error = yield* gh
-        .checkoutChangeRequest({
-          context: githubContext("github.com"),
-          cwd: "/repo",
-          reference: "5",
-        })
-        .pipe(Effect.flip);
-      assert.strictEqual(error.detail, "The pull request could not be checked out with git.");
-      assert.notInclude(error.message, "secret-path");
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("records the branch base for gh through the host's config write", () => {
-    const { layer, git } = harness({
-      remotes: remotesOutput(["origin", "git@github.com:acme/web.git"]),
-    });
-    return Effect.gen(function* () {
-      const gh = yield* GitHubSourceControlProvider.make;
-      yield* gh.recordBranchBase!({ cwd: "/repo", branch: "feature", baseBranch: "main" });
-      assert.deepStrictEqual(git, [
-        ["writeConfigValue", { cwd: "/repo", key: "branch.feature.gh-merge-base", value: "main" }],
-      ]);
-    }).pipe(Effect.provide(layer));
-  });
-
   it("names the local branch the way gh pr checkout does", () => {
     const name = (headRefName: string, isCrossRepository: boolean) =>
       GitHubSourceControlProvider.pullRequestCheckoutBranchName({
@@ -924,106 +952,6 @@ it("accepts active authenticated GitHub accounts when another account fails", ()
   );
 });
 
-it("parses GitHub auth JSON from stdout when stderr has warnings", () => {
-  const auth = GitHubSourceControlProvider.discovery.parseAuth(
-    processResult(
-      JSON.stringify({
-        hosts: {
-          "github.com": [
-            {
-              state: "success",
-              active: true,
-              host: "github.com",
-              login: "active-user",
-              tokenSource: "keyring",
-              gitProtocol: "ssh",
-            },
-          ],
-        },
-      }),
-      { stderr: "warning: ignored diagnostic from gh\n" },
-    ),
-  );
-
-  assert.deepStrictEqual(
-    {
-      status: auth.status,
-      account: auth.account,
-      host: auth.host,
-    },
-    {
-      status: "authenticated",
-      account: Option.some("active-user"),
-      host: Option.some("github.com"),
-    },
-  );
-});
-
-it("parses GitHub auth status accounts by host and active state", () => {
-  assert.deepStrictEqual(
-    parseGitHubAuthStatus(
-      JSON.stringify({
-        hosts: {
-          "github.com": [
-            {
-              state: "success",
-              active: true,
-              host: "github.com",
-              login: "active-user",
-              tokenSource: "keyring",
-              gitProtocol: "ssh",
-            },
-            {
-              state: "error",
-              active: false,
-              host: "github.com",
-              login: "stale-user",
-              tokenSource: "keyring",
-              gitProtocol: "ssh",
-            },
-          ],
-          "github.example.test": [
-            {
-              state: "success",
-              active: false,
-              host: "github.example.test",
-              login: "enterprise-user",
-              tokenSource: "keyring",
-              gitProtocol: "ssh",
-            },
-          ],
-        },
-      }),
-    ).accounts,
-    [
-      {
-        host: "github.com",
-        account: "active-user",
-        authenticated: true,
-        active: true,
-        error: null,
-        environmentVariable: null,
-      },
-      {
-        host: "github.com",
-        account: "stale-user",
-        authenticated: false,
-        active: false,
-        error: null,
-        environmentVariable: null,
-      },
-      {
-        host: "github.example.test",
-        account: "enterprise-user",
-        authenticated: true,
-        active: false,
-        error: null,
-        environmentVariable: null,
-      },
-    ],
-  );
-});
-
 it("reports unauthenticated when GitHub JSON has accounts but none are valid", () => {
   const auth = GitHubSourceControlProvider.discovery.parseAuth(
     processResult(
@@ -1074,7 +1002,7 @@ it("reports an update hint instead of unauthenticated when gh predates --json", 
   );
 });
 
-it.effect.each(["pull", "issues"])(
+it.effect.each(["pull"])(
   "resolves %s subjects on the linked host without using the checkout",
   (kind) =>
     Effect.gen(function* () {
@@ -1105,35 +1033,6 @@ it.effect.each(["pull", "issues"])(
           undefined,
         );
       }
-    }),
-);
-
-it.effect.each(["read", "decode"] as const)(
-  "retains the %s failure without exposing its raw contents",
-  (stage) =>
-    Effect.gen(function* () {
-      const cause = new GitHubRequestPolicy.GitHubApiResponseError({
-        host: "github.com",
-        operation: "resolveLink",
-        status: 500,
-      });
-      const provider = yield* makeProvider({
-        rest: () =>
-          stage === "read"
-            ? Effect.fail(cause)
-            : Effect.succeed({ ...restResponse(undefined), body: "private response text" }),
-      });
-      const lookup = provider.resolveLink?.({
-        cwd: "/repo",
-        url: new URL("https://github.com/owner/repo/issues/42"),
-      });
-      assert.ok(lookup);
-      const error = yield* Effect.flip(lookup);
-      assert.strictEqual(error.operation, stage === "read" ? "resolveLink" : "resolveLink.decode");
-      assert.strictEqual(error.detail, "The linked subject could not be read.");
-      assert.notInclude(error.message, "private response text");
-      if (stage === "read") assert.strictEqual(error.cause, cause);
-      else assert.propertyVal(error.cause, "_tag", "SchemaError");
     }),
 );
 

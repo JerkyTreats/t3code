@@ -126,7 +126,7 @@ it("requires the exact lifecycle-free scanner dependency bootstrap", () => {
     "--filter @t3tools/scripts",
   );
   assertWorkflowMutationRejected(
-    "1de98ed2e9621113b0887b06322b461efb9df73d913fc1d151039b10b7117a41  $pnpm_archive",
+    "672f6842cc67f2141b1d452f456d8dcb262d091e4671afaa3c612667806e54ce  $pnpm_archive",
     `${"0".repeat(64)}  $pnpm_archive`,
   );
   assertWorkflowMutationRejected("node-version-file: package.json", "node-version: latest");
@@ -135,9 +135,9 @@ it("requires the exact lifecycle-free scanner dependency bootstrap", () => {
 it("rejects registry launchers in place of the checksum-pinned pnpm", () => {
   assert.include(SCANNER_DEPENDENCY_BOOTSTRAP, "sha256sum --check --strict");
   for (const launcher of [
-    "npx --yes pnpm@12.14.0 install --frozen-lockfile --ignore-scripts --filter @t3tools/scripts",
-    "npm exec --yes pnpm@12.14.0 -- install --frozen-lockfile --ignore-scripts",
-    "pnpm dlx pnpm@12.14.0 install --frozen-lockfile --ignore-scripts",
+    "npx --yes pnpm@12.26.0 install --frozen-lockfile --ignore-scripts --filter @t3tools/scripts",
+    "npm exec --yes pnpm@12.26.0 -- install --frozen-lockfile --ignore-scripts",
+    "pnpm dlx pnpm@12.26.0 install --frozen-lockfile --ignore-scripts",
   ]) {
     withFixture((fixtureRoot) => {
       replaceFixtureSource(
@@ -213,8 +213,8 @@ it("parses Dockerfile instructions so comments cannot satisfy the contract", () 
     replaceFixtureSource(
       fixtureRoot,
       SERVER_IMAGE_DOCKERFILE_PATH,
-      "FROM node:26.12.1-bookworm-slim@sha256:",
-      "# FROM node:26.12.1-bookworm-slim@sha256:",
+      "FROM node:26.14.0-bookworm-slim@sha256:",
+      "# FROM node:26.14.0-bookworm-slim@sha256:",
     );
     assert.throws(
       () => assertServerImagePublicationSafety(fixtureRoot),
@@ -228,8 +228,8 @@ it("rejects mutable base images and unpinned package inputs", () => {
     replaceFixtureSource(
       fixtureRoot,
       SERVER_IMAGE_DOCKERFILE_PATH,
-      "node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe",
-      "node:26.12.1-bookworm-slim",
+      "node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c",
+      "node:26.14.0-bookworm-slim",
     );
     assert.throws(() => assertServerImagePublicationSafety(fixtureRoot));
   });

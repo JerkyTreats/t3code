@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe AS build
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS build
 
 ARG T3CODE_BUILD_COMMIT
 
@@ -10,7 +10,7 @@ ENV PATH="${PNPM_HOME}:${PATH}"
 WORKDIR /app
 
 # Node 26 ships no Corepack. pnpm 12 runs as its checksum-pinned native executable.
-ADD --checksum=sha256:1de98ed2e9621113b0887b06322b461efb9df73d913fc1d151039b10b7117a41 https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.14.0.tgz /tmp/pnpm.tgz
+ADD --checksum=sha256:672f6842cc67f2141b1d452f456d8dcb262d091e4671afaa3c612667806e54ce https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.26.0.tgz /tmp/pnpm.tgz
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
@@ -22,7 +22,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && tar -xzf /tmp/pnpm.tgz --strip-components=1 -C /usr/local/bin package/pnpm \
   && rm /tmp/pnpm.tgz \
-  && test "$(pnpm --version)" = "12.14.0"
+  && test "$(pnpm --version)" = "12.26.0"
 
 COPY . .
 
@@ -34,7 +34,7 @@ RUN test -n "$T3CODE_BUILD_COMMIT" && pnpm exec vp run --filter t3 build
 RUN pnpm deploy --filter t3 --prod --legacy /out \
   && cp -R apps/server/dist /out/dist
 
-FROM node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe AS runtime
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
 
 ENV NODE_ENV=production
 ENV T3CODE_HOST=0.0.0.0

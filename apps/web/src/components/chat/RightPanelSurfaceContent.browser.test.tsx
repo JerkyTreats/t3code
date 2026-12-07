@@ -70,7 +70,7 @@ function renderSurface(
       visible
       composerDraftTarget={threadRef}
       keybindings={[]}
-      configuredPreviewUrls={[]}
+      previewScripts={undefined}
       workspaceMutationId={null}
       workspaceRevision={null}
       issuesSupported={false}

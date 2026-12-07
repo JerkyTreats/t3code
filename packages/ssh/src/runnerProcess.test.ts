@@ -214,6 +214,7 @@ server.listen(0, "127.0.0.1", () => {
               username: null,
               port: null,
             }),
+            null,
           );
           // Redirect only the state directory. Never use the developer's SSH state.
           const isolatedScript = script.replace(

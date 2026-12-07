@@ -12,6 +12,7 @@ import {
   confirmPreviewHostClose,
   isPreviewHostRouteCurrent,
 } from "../components/preview/previewHostActions";
+import { useClosedViewStore } from "../closedViewStore";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
 import { m } from "../i18n/messages";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
@@ -24,7 +25,7 @@ import {
   useRightPanelStore,
   type RightPanelSurface,
 } from "../rightPanelStore";
-import { readThreadShell } from "../state/entities";
+import { readThreadShell, waitForThreadShellRemoval } from "../state/entities";
 import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { threadEnvironment } from "../state/threads";
@@ -82,10 +83,15 @@ export function useRightPanelSurfaceClose(input: {
         true &&
       readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
     ) {
-      // The server keeps a side chat with a run or message. Reopen skips one it deleted.
+      const sideChatRef = scopeThreadRef(ref.environmentId, surface.threadId);
+      // The server keeps a side chat with a run or message. Reopen cannot tell one it deleted from
+      // an idle subagent the shell leaves out, so forget the tab once the server has removed it.
       void deleteThread({
         environmentId: ref.environmentId,
         input: { threadId: surface.threadId, onlyIfUnused: true },
+      }).then(async (result) => {
+        if (result._tag !== "Success" || !(await waitForThreadShellRemoval(sideChatRef))) return;
+        useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: ref, surface });
       });
     }
     return true;
@@ -111,18 +117,23 @@ export function useRightPanelSurfaceClose(input: {
     if (!threadRef || !isCurrentHost()) return false;
     const sameLifetime = previewStateLifetimeIsCurrent(threadRef);
     const store = useRightPanelStore.getState();
-    const activeId = selectThreadRightPanelState(store.byThreadKey, threadRef).activeSurfaceId;
-    const ordered = toClose.toSorted(
-      (left, right) => Number(left.id === activeId) - Number(right.id === activeId),
-    );
+    const { activeSurfaceId, surfaces } = selectThreadRightPanelState(store.byThreadKey, threadRef);
+    const openIds = new Set(surfaces.map((surface) => surface.id));
+    const ordered = toClose
+      .filter((surface) => openIds.has(surface.id))
+      .toSorted(
+        (left, right) => Number(left.id === activeSurfaceId) - Number(right.id === activeSurfaceId),
+      );
+    if (ordered.length === 0) return true;
     // Browser surfaces leave the panel before their server close settles.
     const released = await Promise.all(
       ordered.map((surface) => releaseSurfaceResources(threadRef, surface)),
     );
     if (!sameLifetime() || !isCurrentHost()) return false;
-    ordered.forEach((surface, index) => {
-      if (released[index]) store.closeSurface(threadRef, surface.id);
-    });
+    store.closeSurfaces(
+      threadRef,
+      ordered.filter((_, index) => released[index]).map((surface) => surface.id),
+    );
     const nextActiveSurface = selectActiveRightPanelSurface(
       useRightPanelStore.getState().byThreadKey,
       threadRef,
@@ -130,7 +141,7 @@ export function useRightPanelSurfaceClose(input: {
     if (nextActiveSurface?.kind === "preview" && nextActiveSurface.resourceId) {
       setActivePreviewTab(threadRef, nextActiveSurface.resourceId);
     }
-    focusPanelTerminalAfterClose(threadRef, activeId);
+    focusPanelTerminalAfterClose(threadRef, activeSurfaceId);
     return released.every(Boolean);
   };
   const labelFor = (terminalId: string) =>
@@ -181,6 +192,13 @@ export function useRightPanelSurfaceClose(input: {
   const closeAllSurfaces = useStableCallback(() => {
     void closeSurfaces(surfaces);
   });
+  const closeSelectedSurfaces = useStableCallback(closeSurfaces);
 
-  return { closeSurface, closeOtherSurfaces, closeSurfacesToRight, closeAllSurfaces };
+  return {
+    closeSurface,
+    closeSelectedSurfaces,
+    closeOtherSurfaces,
+    closeSurfacesToRight,
+    closeAllSurfaces,
+  };
 }

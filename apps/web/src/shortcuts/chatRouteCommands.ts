@@ -30,9 +30,9 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { isBrowserSurfaceFocused, isPreviewFocused } from "../lib/previewFocus";
+import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
-import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
+import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
@@ -133,11 +133,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     });
   };
 
-  const isPreviewZoomCommand = (command: KeybindingCommand) =>
-    command === "preview.zoomIn" ||
-    command === "preview.zoomOut" ||
-    command === "preview.resetZoom";
-  // F23: browser commands act only on a focused preview; tab lifecycle needs a focused native guest.
+  // F23: browser commands act only on a focused browser surface, Find on a panel that answers it,
+  // and tab lifecycle on a focused native guest. Unclaimed keys reach the app or the browser.
   const previewCommand =
     (command: KeybindingCommand): CommandHandler =>
     (event) => {
@@ -146,10 +143,9 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         command,
         isNativePreviewTabCommand(command)
           ? readFocusedPreviewHost(threadRef) !== null
-          : // Unclaimed, zoom keys reach the desktop menu accelerators or the browser's own zoom.
-            isPreviewZoomCommand(command)
-            ? isBrowserSurfaceFocused()
-            : isPreviewFocused(),
+          : command === "preview.find"
+            ? isPanelFindAvailable()
+            : isBrowserSurfaceFocused(),
       );
       if (!action) return false;
       claim(event);
@@ -239,6 +235,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
                 threadRef,
               ).terminalOpen
             : false,
+          rightPanelOpen: isRightPanelOpen(threadRef),
           previewOpen: readPreviewOpen(),
         };
       },

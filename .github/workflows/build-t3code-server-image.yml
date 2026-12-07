@@ -62,11 +62,11 @@ jobs:
 
           pnpm_archive="$RUNNER_TEMP/pnpm.tgz"
           pnpm_bin="$RUNNER_TEMP/pnpm-bin"
-          curl --fail --silent --show-error --proto '=https' --output "$pnpm_archive" https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.14.0.tgz
-          echo "1de98ed2e9621113b0887b06322b461efb9df73d913fc1d151039b10b7117a41  $pnpm_archive" | sha256sum --check --strict -
+          curl --fail --silent --show-error --proto '=https' --output "$pnpm_archive" https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.26.0.tgz
+          echo "672f6842cc67f2141b1d452f456d8dcb262d091e4671afaa3c612667806e54ce  $pnpm_archive" | sha256sum --check --strict -
           mkdir -p "$pnpm_bin"
           tar -xzf "$pnpm_archive" --strip-components=1 -C "$pnpm_bin" package/pnpm
-          test "$("$pnpm_bin/pnpm" --version)" = "12.14.0"
+          test "$("$pnpm_bin/pnpm" --version)" = "12.26.0"
           "$pnpm_bin/pnpm" install --frozen-lockfile --ignore-scripts --filter @t3tools/scripts
 
       - name: Verify global release authority

@@ -1,4 +1,5 @@
-// Upstream migrations 81 through 108 execute as fork identities 105 through 132 (PERSIST.D1, D3, D5).
+// Upstream migrations 81 through 108 execute as fork identities 105 through 132, and 109 through
+// 133 as 133 through 157 (PERSIST.D1, D3, D5).
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -72,6 +73,35 @@ const appended = [
   [132, "AgentFeedback"],
 ] as const;
 
+// Upstream 109 through 133 continue at fork 133 through 157 in both lineages.
+const continued = [
+  [133, "IssueTrackerAccounts"],
+  [134, "Workflows"],
+  [135, "SupersededRunAttemptIndex"],
+  [136, "LayoutCommandApprovals"],
+  [137, "WorkflowSkippedRuns"],
+  [138, "WorkflowRunIndexes"],
+  [139, "WorkflowRunTags"],
+  [140, "ForkHistoryMembership"],
+  [141, "WorkflowMailSender"],
+  [142, "WorkflowPools"],
+  [143, "WorkflowRunSubject"],
+  [144, "PeerLinkReachabilityErrors"],
+  [145, "AgentFeedbackErrorCode"],
+  [146, "WorkflowOpenedRunReceipts"],
+  [147, "WorkflowRunTagIndex"],
+  [148, "PullRequestThreadIndex"],
+  [149, "WorkflowRunReferenceLookup"],
+  [150, "ScheduledTaskPendingOutcome"],
+  [151, "ScheduledRunPromptIndex"],
+  [152, "RunRestartContinuationIndex"],
+  [153, "PendingSettleScripts"],
+  [154, "CleanMessageSearchIndex"],
+  [155, "WorkflowRunResultPreviews"],
+  [156, "DropCommandReceiptSequenceIndex"],
+  [157, "StripStoredToolOutputImageBytes"],
+] as const;
+
 const seedRetainedData = Effect.fn("seedUpstream81To108RetainedData")(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO projection_projects (
@@ -130,15 +160,15 @@ const schemaNames = Effect.fn("readSchemaNames")(function* () {
   return new Set(rows.map((row) => row.name));
 });
 
-it("appends upstream 81 through 108 in source order after fork 104 as the fork head", () => {
+it("appends upstream 81 through 133 in source order after fork 104 as the fork head", () => {
   const ids = migrationManifest.map(([id]) => id);
   const start = ids.indexOf(105);
-  assert.deepStrictEqual(migrationManifest.slice(start), [...appended]);
+  assert.deepStrictEqual(migrationManifest.slice(start), [...appended, ...continued]);
   assert.equal(ids.indexOf(104) + 1, start);
-  assert.equal(Math.max(...ids), 132);
+  assert.equal(Math.max(...ids), 157);
 });
 
-it.effect("continues fork 104 through 132, retains data, and reopens without new migrations", () =>
+it.effect("continues fork 104 through 157, retains data, and reopens without new migrations", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -155,7 +185,7 @@ it.effect("continues fork 104 through 132, retains data, and reopens without new
     const messages: string[] = [];
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      assert.deepStrictEqual(yield* runMigrations(), [...appended]);
+      assert.deepStrictEqual(yield* runMigrations(), [...appended, ...continued]);
       assert.deepStrictEqual(yield* readRetainedData(), before);
       const names = yield* schemaNames();
       for (const added of [
@@ -166,6 +196,7 @@ it.effect("continues fork 104 through 132, retains data, and reopens without new
         "orchestration_v2_projection_thread_item_counts",
         "task_folders",
         "agent_feedback",
+        "issue_tracker_accounts",
       ]) {
         assert.isTrue(names.has(added), added);
       }
@@ -195,8 +226,8 @@ it.effect("continues fork 104 through 132, retains data, and reopens without new
     // Desktop readiness reads these lines: started, one progress line per migration, finished.
     assert.equal(messages[0], DATABASE_MIGRATIONS_STARTED_MESSAGE);
     assert.equal(
-      messages.filter((message) => message === DATABASE_MIGRATION_PROGRESS_MESSAGE).length,
-      appended.length,
+      messages.filter((message) => message.startsWith(DATABASE_MIGRATION_PROGRESS_MESSAGE)).length,
+      appended.length + continued.length,
     );
     assert.include(messages, DATABASE_MIGRATIONS_FINISHED_MESSAGE);
 
@@ -208,11 +239,14 @@ it.effect("continues fork 104 through 132, retains data, and reopens without new
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("carries 105 through 132 through a replacement migration runner", () =>
+it.effect("carries 105 through 157 through a replacement migration runner", () =>
   Effect.gen(function* () {
     const independentRunner = Migrator.make({});
     yield* independentRunner({ loader: makeMigrationLoader(104) });
-    assert.deepStrictEqual(yield* independentRunner({ loader: makeMigrationLoader() }), appended);
+    assert.deepStrictEqual(yield* independentRunner({ loader: makeMigrationLoader() }), [
+      ...appended,
+      ...continued,
+    ]);
     assert.deepStrictEqual(yield* independentRunner({ loader: makeMigrationLoader() }), []);
     assert.deepStrictEqual(yield* runMigrations(), []);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
@@ -255,6 +289,7 @@ it.effect.each([114, 120, 121])(
             .filter(([id]) => id > throughId)
             .map(([id, name]) => [id, name] as const),
           ...appended.filter(([id]) => id >= 123),
+          ...continued,
         ]);
         assert.deepStrictEqual(yield* readRetainedData(), before.retained);
         assert.deepStrictEqual(
@@ -329,7 +364,7 @@ it.effect.each([
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect("rolls back only the failing migration in 105 through 132 and resumes after it", () =>
+it.effect("rolls back only the failing migration in 105 through 157 and resumes after it", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -368,10 +403,10 @@ it.effect("rolls back only the failing migration in 105 through 132 and resumes 
     }).pipe(Effect.provide(rawLayer));
 
     yield* Effect.gen(function* () {
-      assert.deepStrictEqual(
-        yield* runMigrations(),
-        appended.filter(([id]) => id > 108),
-      );
+      assert.deepStrictEqual(yield* runMigrations(), [
+        ...appended.filter(([id]) => id > 108),
+        ...continued,
+      ]);
       assert.deepStrictEqual(yield* readRetainedData(), before);
     }).pipe(Effect.provide(rawLayer));
 

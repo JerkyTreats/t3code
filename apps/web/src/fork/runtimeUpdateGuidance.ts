@@ -11,9 +11,7 @@ export function supportedRuntimeUpdateCapability(
 }
 
 export function manualRuntimeUpdateGuidance(targetVersion: string): string {
-  return m(
-    msg("Update this server to {targetVersion} through its deployment manager.", { targetVersion }),
-  );
+  return m(msg`Update this server to ${{ targetVersion }} through its deployment manager.`);
 }
 
 /** Infer a lost update only for a runtime that can perform a desktop update. */

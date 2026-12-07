@@ -12,11 +12,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import {
+  GitRefName,
   NonNegativeInt,
   requireSettingsSecretLiteral,
   SettingsSecretUnresolvedError,
   SourceControlProviderKind,
   TrimmedNonEmptyString,
+  trimAsciiWhitespace,
   type ServerSettings,
   type SourceControlProviderAuth,
   type SourceControlProviderInfo,
@@ -127,6 +129,7 @@ export class BitbucketResponseError extends Schema.TaggedError<BitbucketResponse
     status: Schema.Int,
     responseBodyLength: NonNegativeInt,
     retryAt: Schema.optional(Schema.Number),
+    userFacingDetail: Schema.optional(Schema.String),
   },
 ) {
   get detail(): string {
@@ -330,7 +333,7 @@ const RawBitbucketRepositorySchema = Schema.Struct({
   mainbranch: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
-        name: TrimmedNonEmptyString,
+        name: GitRefName,
       }),
     ),
   ),
@@ -342,7 +345,7 @@ const RawBitbucketBranchingModelSchema = Schema.Struct({
       branch: Schema.optional(
         Schema.NullOr(
           Schema.Struct({
-            name: Schema.optional(TrimmedNonEmptyString),
+            name: Schema.optional(GitRefName),
           }),
         ),
       ),
@@ -498,7 +501,7 @@ function requireRepositoryLocator(
 
 function parseBitbucketRemoteUrl(remoteUrl: string): BitbucketRepositoryLocator | null {
   const trimmed = remoteUrl.trim();
-  const scpMatch = /^[a-zA-Z0-9._-]+@[^:/]+:(.+)$/.exec(trimmed);
+  const scpMatch = /^[^-@/\\:\s][^/\\:\s]*@[^@:/]+:(.+)$/.exec(trimmed);
   if (scpMatch?.[1]) {
     return parseBitbucketRepositorySlug(scpMatch[1]);
   }
@@ -535,7 +538,7 @@ function defaultChangeRequestTargetBranch(input: {
     return repositoryMainBranch;
   }
 
-  const developmentBranch = development.branch?.name?.trim() ?? development.name?.trim() ?? "";
+  const developmentBranch = trimAsciiWhitespace(development.branch?.name ?? development.name ?? "");
   if (developmentBranch.length === 0 || developmentBranch === "null") {
     return repositoryMainBranch;
   }
@@ -1192,8 +1195,20 @@ export const make = Effect.gen(function* () {
     getPullRequest: Effect.fn("BitbucketApi.getPullRequest")(function (input) {
       return getRawPullRequest(input).pipe(Effect.map(normalizeBitbucketPullRequestRecord));
     }),
-    getRepositoryCloneUrls: Effect.fn("BitbucketApi.getRepositoryCloneUrls")(function (input) {
-      return getRepository(input).pipe(Effect.map(normalizeRepositoryCloneUrls));
+    getRepositoryCloneUrls: Effect.fn("BitbucketApi.getRepositoryCloneUrls")(function* (input) {
+      const locator = yield* resolveRepository(input);
+      return yield* getRepositoryFromLocator(locator).pipe(
+        Effect.mapError((error) => {
+          if (error._tag !== "BitbucketResponseError" || error.status !== 404) return error;
+          return new BitbucketResponseError({
+            ...error,
+            userFacingDetail: SourceControlProvider.repositoryNotFoundDetail(
+              `${locator.workspace}/${locator.repoSlug}`,
+            ),
+          });
+        }),
+        Effect.map(normalizeRepositoryCloneUrls),
+      );
     }),
     createRepository: Effect.fn("BitbucketApi.createRepository")(function (input) {
       // Fork F06: publication names its endpoint, which must be the configured API host.

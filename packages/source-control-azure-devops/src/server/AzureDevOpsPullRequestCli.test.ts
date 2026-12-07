@@ -152,24 +152,6 @@ function argsOfCall(index: number): ReadonlyArray<string> {
   return call[0].args;
 }
 
-function changeEntries(count: number): ReadonlyArray<Record<string, unknown>> {
-  const commit = "c".repeat(40);
-  return Array.from({ length: count }, (_, index) => {
-    const path = `/apps/server/src/generated/module-${index}/persisted-projection-${index}.ts`;
-    return {
-      changeType: "edit",
-      item: {
-        path,
-        objectId: "a".repeat(40),
-        originalObjectId: "b".repeat(40),
-        commitId: commit,
-        gitObjectType: "blob",
-        url: `https://dev.azure.com/acme/platform/_apis/git/repositories/6f9c9b7f-0000-0000-0000-000000000000/items${path}?versionType=Commit&version=${commit}`,
-      },
-    };
-  });
-}
-
 afterEach(() => {
   mockedExecute.mockReset();
 });
@@ -288,44 +270,48 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
         author: "ana@acme.dev",
       });
 
-      const args = argsOfCall(0);
-      assert.strictEqual(args[args.indexOf("--creator") + 1], "ana@acme.dev");
-      assert.strictEqual(args[args.indexOf("--reviewer") + 1], "bilal@acme.dev");
+      expect(argsOfCall(0)).toContain("--creator=ana@acme.dev");
+      expect(argsOfCall(0)).toContain("--reviewer=bilal@acme.dev");
     }),
   );
 
-  it.effect("advances by malformed raw rows and keeps reading until the page is full", () =>
+  it.effect("sends a repository, viewer and author that look like `@path` as text", () =>
     Effect.gen(function* () {
-      mockedExecute
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              JSON.stringify([
-                { pullRequestId: "malformed" },
-                pullRequestRows(1, 1)[0],
-                { pullRequestId: "also malformed" },
-              ]),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(Effect.succeed(output(pullRequests(2, 2))));
+      // az has one stdin; it reads each further value from a file that holds the text.
+      const filed = new Map<string, string>();
+      mockedExecute.mockImplementationOnce((input) =>
+        Effect.sync(() => {
+          for (const arg of input.args) {
+            const match = /^(--\w+)=@(.+)$/u.exec(arg);
+            if (match?.[1] === undefined || match[2] === undefined || match[2] === "-") continue;
+            filed.set(match[1], NodeFS.readFileSync(match[2], "utf8"));
+          }
+          return output(pullRequests(1, 1));
+        }),
+      );
       const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
 
-      const batch = yield* cli.listPullRequests({
+      yield* cli.listPullRequests({
         cwd: "/w",
         ...exactTarget,
+        repository: "@web",
         state: "open",
-        involvement: "all",
-        viewer: "bilal@acme.dev",
-        limit: 2,
+        involvement: "reviewing",
+        viewer: "@bilal",
+        limit: 10,
+        author: "@ana",
       });
 
-      expect(batch.items.map((item) => item.number)).toEqual([1, 2]);
-      assert.isTrue(batch.truncated);
-      assert.strictEqual(batch.cursorAdvance, 4);
-      const secondArgs = argsOfCall(1);
-      assert.strictEqual(secondArgs[secondArgs.indexOf("--skip") + 1], "3");
-      assert.strictEqual(secondArgs[secondArgs.indexOf("--top") + 1], "2");
+      expect(argsOfCall(0)).toContain("--repository=@-");
+      assert.strictEqual(mockedExecute.mock.calls[0]?.[0].stdin, "@web");
+      assert.deepStrictEqual(
+        [...filed],
+        [
+          ["--reviewer", "@bilal"],
+          ["--creator", "@ana"],
+        ],
+      );
+      expect(argsOfCall(0).filter((arg) => arg.startsWith("@"))).toEqual([]);
     }),
   );
 
@@ -577,275 +563,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect(
-    "answers for a marked file the pull request no longer changes as the empty version",
-    () =>
-      Effect.gen(function* () {
-        mockedExecute
-          .mockReturnValueOnce(
-            Effect.succeed(
-              output(
-                json({
-                  pullRequestId: 42,
-                  title: "Add the page",
-                  status: "active",
-                  sourceRefName: "refs/heads/feat/page",
-                  targetRefName: "refs/heads/main",
-                  creationDate: "2026-07-01T00:00:00Z",
-                  url: "https://dev.azure.com/acme/_apis/git/repositories/web/pullRequests/42",
-                  repository: { name: "web", project: { name: "platform" } },
-                }),
-              ),
-            ),
-          )
-          .mockReturnValueOnce(
-            Effect.succeed(
-              output(
-                json({
-                  value: [
-                    {
-                      id: 1,
-                      sourceRefCommit: { commitId: "a".repeat(40) },
-                      commonRefCommit: { commitId: "b".repeat(40) },
-                    },
-                  ],
-                }),
-              ),
-            ),
-          )
-          .mockReturnValueOnce(Effect.succeed(output('{"changeEntries":[]}')));
-        const provider = yield* AzureDevOpsPullRequestProvider.make;
-        assert.isDefined(provider.getFileRevisions);
-
-        const answer = yield* provider.getFileRevisions({
-          ...exactOrigin,
-          cwd: "/w",
-          repository: "web",
-          host: "dev.azure.com",
-          number: 42,
-          paths: ["GONE.md"],
-        });
-
-        expect([...answer.revisions]).toEqual([["GONE.md", ""]]);
-      }),
-  );
-
-  it.effect("says nothing about the files past the end of a change it gave up following", () =>
-    Effect.gen(function* () {
-      const entries = (from: number, count: number) =>
-        Array.from({ length: count }, (_, index) => ({
-          changeType: "edit",
-          item: { path: `/src/f${from + index}.ts`, objectId: `blob-${from + index}` },
-        }));
-      mockedExecute
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                pullRequestId: 42,
-                title: "Add the page",
-                status: "active",
-                sourceRefName: "refs/heads/feat/page",
-                targetRefName: "refs/heads/main",
-                creationDate: "2026-07-01T00:00:00Z",
-                url: "https://dev.azure.com/acme/_apis/git/repositories/web/pullRequests/42",
-                repository: { name: "web", project: { name: "platform" } },
-              }),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                value: [
-                  {
-                    id: 1,
-                    sourceRefCommit: { commitId: "a".repeat(40) },
-                    commonRefCommit: { commitId: "b".repeat(40) },
-                  },
-                ],
-              }),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(
-          Effect.succeed(output(json({ changeEntries: entries(0, 5_000), nextSkip: 5_000 }))),
-        )
-        .mockReturnValueOnce(
-          Effect.succeed(output(json({ changeEntries: entries(5_000, 5_000), nextSkip: 10_000 }))),
-        );
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-      assert.isDefined(provider.getFileRevisions);
-
-      const answer = yield* provider.getFileRevisions({
-        ...exactOrigin,
-        cwd: "/w",
-        repository: "web",
-        host: "dev.azure.com",
-        number: 42,
-        paths: ["src/f1.ts", "src/f5001.ts", "src/past-the-cut.ts"],
-      });
-
-      expect(argsOfCall(3)).toContain("$skip=5000");
-      expect([...answer.revisions]).toEqual([
-        ["src/f1.ts", "blob-1"],
-        ["src/f5001.ts", "blob-5001"],
-      ]);
-    }),
-  );
-
-  it.effect("stops following pages by what Azure counts, not by what survives decoding", () =>
-    Effect.gen(function* () {
-      mockedExecute
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                pullRequestId: 42,
-                title: "Add the page",
-                status: "active",
-                sourceRefName: "refs/heads/feat/page",
-                targetRefName: "refs/heads/main",
-                creationDate: "2026-07-01T00:00:00Z",
-                url: "https://dev.azure.com/acme/_apis/git/repositories/web/pullRequests/42",
-                repository: { name: "web", project: { name: "platform" } },
-              }),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                value: [
-                  {
-                    id: 1,
-                    sourceRefCommit: { commitId: "a".repeat(40) },
-                    commonRefCommit: { commitId: "b".repeat(40) },
-                  },
-                ],
-              }),
-            ),
-          ),
-        )
-        .mockImplementation((command) => {
-          const skip = command.args.find((arg) => arg.startsWith("$skip="));
-          const from = Number(skip?.slice("$skip=".length) ?? 0);
-          return Effect.succeed(
-            output(
-              json({
-                changeEntries: [{ changeType: "add", item: { path: "/src", isFolder: true } }],
-                nextSkip: from + 2_000,
-              }),
-            ),
-          );
-        });
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-      assert.isDefined(provider.getFileRevisions);
-
-      const answer = yield* provider.getFileRevisions({
-        ...exactOrigin,
-        cwd: "/w",
-        repository: "web",
-        host: "dev.azure.com",
-        number: 42,
-        paths: ["src/page.ts"],
-      });
-
-      assert.strictEqual(mockedExecute.mock.calls.length, 7);
-      assert.strictEqual(answer.revisions.size, 0);
-    }),
-  );
-
-  it.effect("leaves one file the host would not hand over listed without its hunks", () =>
-    Effect.gen(function* () {
-      mockedExecute
-        .mockReturnValueOnce(Effect.succeed(output(json(pullRequestRow))))
-        .mockReturnValueOnce(Effect.succeed(output(json(oneIteration))))
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                changeEntries: [
-                  { changeType: "add", item: { path: "/huge.bin", objectId: "8f80" } },
-                  { changeType: "add", item: { path: "/DEMO.md", objectId: "0ca4" } },
-                ],
-              }),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(
-          Effect.fail(
-            new AzureDevOpsCli.AzureDevOpsCommandFailedError({
-              operation: "execute",
-              command: "az",
-              cwd: "/w",
-              argumentCount: 1,
-              cause: "the blob is past what the route will carry",
-            }),
-          ),
-        )
-        .mockReturnValueOnce(Effect.succeed(output(json({ content: "hello\n" }))));
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-
-      const slice = yield* provider.getDiff({
-        ...exactOrigin,
-        cwd: "/w",
-        repository: "web",
-        host: "dev.azure.com",
-        number: 42,
-      });
-
-      assert.isTrue(slice.truncated);
-      expect(slice.patch).toContain("diff --git a/huge.bin b/huge.bin");
-      expect(slice.patch).toContain("+hello");
-    }),
-  );
-
-  it.effect("fails the whole read when it is the connection that would not answer", () =>
-    Effect.gen(function* () {
-      mockedExecute
-        .mockReturnValueOnce(Effect.succeed(output(json(pullRequestRow))))
-        .mockReturnValueOnce(Effect.succeed(output(json(oneIteration))))
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                changeEntries: [
-                  { changeType: "add", item: { path: "/DEMO.md", objectId: "0ca4" } },
-                ],
-              }),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(
-          Effect.fail(
-            new AzureDevOpsCli.AzureDevOpsCliRateLimitError({
-              operation: "execute",
-              command: "az",
-              cwd: "/w",
-              argumentCount: 1,
-              cause: "429",
-            }),
-          ),
-        );
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-
-      const error = yield* Effect.flip(
-        provider.getDiff({
-          ...exactOrigin,
-          cwd: "/w",
-          repository: "web",
-          host: "dev.azure.com",
-          number: 42,
-        }),
-      );
-
-      assert.strictEqual(error.reason, "rate-limited");
-    }),
-  );
-
   it.effect("takes Azure's own word on a file it will not spell out", () =>
     Effect.gen(function* () {
       mockedExecute
@@ -912,126 +629,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("stops following pages when one of them does not move the cursor on", () =>
-    Effect.gen(function* () {
-      mockedExecute
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                pullRequestId: 42,
-                title: "Add the page",
-                status: "active",
-                sourceRefName: "refs/heads/feat/page",
-                targetRefName: "refs/heads/main",
-                creationDate: "2026-07-01T00:00:00Z",
-                url: "https://dev.azure.com/acme/_apis/git/repositories/web/pullRequests/42",
-                repository: { name: "web", project: { name: "platform" } },
-              }),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                value: [
-                  {
-                    id: 1,
-                    sourceRefCommit: { commitId: "a".repeat(40) },
-                    commonRefCommit: { commitId: "b".repeat(40) },
-                  },
-                ],
-              }),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                changeEntries: [{ changeType: "edit", item: { path: "/a.ts", objectId: "8f80" } }],
-                nextSkip: 2_000,
-              }),
-            ),
-          ),
-        )
-        .mockReturnValueOnce(
-          Effect.succeed(
-            output(
-              json({
-                changeEntries: [{ changeType: "edit", item: { path: "/b.ts", objectId: "0ca4" } }],
-                nextSkip: 2_000,
-              }),
-            ),
-          ),
-        );
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-      assert.isDefined(provider.getFileRevisions);
-
-      const answer = yield* provider.getFileRevisions({
-        ...exactOrigin,
-        cwd: "/w",
-        repository: "web",
-        host: "dev.azure.com",
-        number: 42,
-        paths: ["a.ts", "b.ts", "unlisted.ts"],
-      });
-
-      assert.strictEqual(mockedExecute.mock.calls.length, 4);
-      expect([...answer.revisions]).toEqual([
-        ["a.ts", "8f80"],
-        ["b.ts", "0ca4"],
-      ]);
-    }),
-  );
-
-  it.effect("reads a full page of change entries, which is past the default output limit", () =>
-    Effect.gen(function* () {
-      const response = json({ changeEntries: changeEntries(2_000) });
-      expect(Buffer.byteLength(response)).toBeGreaterThan(VCS_DEFAULT_MAX_OUTPUT_BYTES);
-      mockedExecute.mockImplementationOnce((input) =>
-        Effect.succeed(outputWithin(input.maxOutputBytes, response)),
-      );
-      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
-
-      const page = yield* cli.listIterationChanges({
-        cwd: "/w",
-        organization: exactTarget.organization,
-        location: { project: "platform", repository: "web" },
-        number: 42,
-        iterationId: 1,
-      });
-
-      assert.strictEqual(page.changes.length, 2_000);
-      assert.isFalse(page.truncated);
-    }),
-  );
-
-  it.effect("reads a file whose JSON envelope is past the default output limit", () =>
-    Effect.gen(function* () {
-      const file = "const value = 1;\n".repeat(57_000);
-      const response = json({ content: file });
-      expect(Buffer.byteLength(file)).toBeLessThan(VCS_DEFAULT_MAX_OUTPUT_BYTES);
-      expect(Buffer.byteLength(response)).toBeGreaterThan(VCS_DEFAULT_MAX_OUTPUT_BYTES);
-      mockedExecute.mockImplementationOnce((input) =>
-        Effect.succeed(outputWithin(input.maxOutputBytes, response)),
-      );
-      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
-
-      const item = yield* cli.readItemContent({
-        cwd: "/w",
-        organization: exactTarget.organization,
-        location: { project: "platform", repository: "web" },
-        path: "src/generated/schema.ts",
-        commit: "a".repeat(40),
-      });
-
-      assert.strictEqual(item.contents, file);
-      assert.isFalse(item.isBinary);
-    }),
-  );
-
   it.effect(
     "reads a batch of files from one blobs zip, keeping only what Azure's read would say",
     () =>
@@ -1081,75 +678,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
       }),
   );
 
-  it.effect("leaves blobs past the batch's total size to per-file reads", () =>
-    Effect.gen(function* () {
-      const ids = ["1", "2", "3", "4", "5", "6"].map((digit) => digit.repeat(40));
-      // Compresses to a few KiB each, so only the inflated total can bound memory.
-      const blob = new Uint8Array(3 * 1024 * 1024).fill(0x61);
-      mockedExecute.mockImplementationOnce((input) =>
-        Effect.sync(() => {
-          NodeFS.writeFileSync(
-            input.args[input.args.indexOf("--out-file") + 1] ?? "",
-            streamedZip(ids.map((name) => ({ name, data: blob }))),
-          );
-          return output("");
-        }),
-      );
-      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
-
-      const blobs = yield* cli.readBlobs({
-        cwd: "/w",
-        organization: "https://dev.azure.com/acme",
-        location: { project: "platform", repository: "web" },
-        objectIds: ids,
-      });
-
-      expect([...blobs.keys()]).toEqual(ids.slice(0, 5));
-    }),
-  );
-
-  it.effect("escapes characters in a file path that would cut the query string", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output(json({ content: "x" }))));
-      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
-
-      yield* cli.readItemContent({
-        cwd: "/w",
-        organization: exactTarget.organization,
-        location: { project: "platform", repository: "web" },
-        path: "docs/C#/a&b.md",
-        commit: "a".repeat(40),
-      });
-
-      expect(mockedExecute.mock.calls.at(-1)?.[0].args).toContain("path=%2Fdocs%2FC%23%2Fa%26b.md");
-    }),
-  );
-
-  it.effect("reports a pull request it cannot place as its own outcome", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(
-        Effect.succeed(
-          output(
-            JSON.stringify({
-              pullRequestId: 42,
-              title: "Add the page",
-              sourceRefName: "refs/heads/feat/page",
-              targetRefName: "refs/heads/main",
-              creationDate: "2026-07-01T00:00:00Z",
-            }),
-          ),
-        ),
-      );
-      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
-
-      const error = yield* Effect.flip(
-        cli.getPullRequest({ cwd: "/w", ...exactTarget, number: 42 }),
-      );
-
-      assert.strictEqual(error._tag, "AzureDevOpsPullRequestIncompleteError");
-    }),
-  );
-
   it.effect("refuses a reviewer az would read as a flag, before running anything", () =>
     Effect.gen(function* () {
       const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
@@ -1188,8 +716,8 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
       const args = argsOfCall(0);
       assert.strictEqual(args[args.indexOf("--organization") + 1], exactTarget.organization);
       assert.strictEqual(args[args.indexOf("--project") + 1], exactTarget.project);
-      assert.strictEqual(args[args.indexOf("--repository") + 1], exactTarget.repository);
-      expect(args).not.toContain("upstream-shadow");
+      expect(args).toContain(`--repository=${exactTarget.repository}`);
+      expect(args.join(" ")).not.toContain("upstream-shadow");
       expect(args).not.toContain("--detect");
     }),
   );

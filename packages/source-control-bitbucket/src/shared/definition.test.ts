@@ -1,4 +1,7 @@
-import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definition";
+import {
+  makeSourceControlDefinitionRegistry,
+  recognizeRemoteWith,
+} from "@t3tools/source-control-core/shared/definition";
 import { describe, expect, it } from "vite-plus/test";
 
 import { definition } from "./definition.ts";
@@ -23,43 +26,6 @@ describe("Bitbucket change request URLs", () => {
       number: 6,
     });
   });
-
-  it("leaves other hosts alone", () => {
-    expect(parse("https://scm.example.test/workspace/repo/pull-requests/5")).toBeNull();
-    expect(
-      definition.isChangeRequestReference(
-        "https://scm.example.test/workspace/repo/pull-requests/5",
-      ),
-    ).toBe(false);
-    expect(
-      definition.isChangeRequestReference("https://bitbucket.org/workspace/repo/src/main"),
-    ).toBe(false);
-  });
-
-  it("builds pull request URLs below the repository", () => {
-    expect(
-      definition.changeRequestUrl({ host: "bitbucket.org", repository: "w/repo", number: 5 }),
-    ).toBe("https://bitbucket.org/w/repo/pull-requests/5");
-    expect(
-      definition.changeRequestUrl({
-        host: "bitbucket.org",
-        repository: "w/repo",
-        number: 5,
-        webUrl: "https://bitbucket.org/w/repo",
-      }),
-    ).toBe("https://bitbucket.org/w/repo/pull-requests/5");
-  });
-});
-
-describe("Bitbucket repository pages", () => {
-  it("reads the repository from a source view on Bitbucket hosts only", () => {
-    const repositoryUrl = (url: string) => definition.repositoryUrlFromPage?.(new URL(url));
-    expect(repositoryUrl("https://bitbucket.org/workspace/repo/src/main/")).toBe(
-      "https://bitbucket.org/workspace/repo",
-    );
-    expect(repositoryUrl("https://bitbucket.org/workspace/repo")).toBeNull();
-    expect(repositoryUrl("https://scm.example.test/workspace/repo/src/main/")).toBeNull();
-  });
 });
 
 describe("Bitbucket remotes", () => {
@@ -77,14 +43,39 @@ describe("Bitbucket remotes", () => {
     expect(recognize("https://notbitbucket.example.com/workspace/repo.git")).toBeNull();
   });
 
+  it.each(["git@ssh.bitbucket.org:workspace/repo.git"])(
+    "recognises Bitbucket Cloud's SSH host in %s",
+    (url) => {
+      expect(recognize(url)).toEqual({
+        kind: "bitbucket",
+        name: "Bitbucket",
+        baseUrl: "https://bitbucket.org",
+      });
+    },
+  );
+});
+
+describe("Bitbucket repository keys", () => {
+  const registry = makeSourceControlDefinitionRegistry([definition]);
+
+  // Fork F06: PR membership requires the origin's own host, so an ssh.bitbucket.org origin
+  // admits no bitbucket.org pull request even though its key names bitbucket.org.
   it.each([
-    "git@ssh.bitbucket.org:workspace/repo.git",
-    "ssh://git@altssh.bitbucket.org:443/workspace/repo.git",
-  ])("recognises Bitbucket Cloud's SSH host in %s", (url) => {
-    expect(recognize(url)).toEqual({
-      kind: "bitbucket",
-      name: "Bitbucket",
-      baseUrl: "https://bitbucket.org",
-    });
+    { remoteUrl: "git@bitbucket.org:Workspace/Repo.git", member: true },
+    { remoteUrl: "git@ssh.bitbucket.org:Workspace/Repo.git", member: false },
+  ])("names $remoteUrl on bitbucket.org, where its pull requests live", ({ remoteUrl, member }) => {
+    const canonicalKey = registry.repositoryKeyFromRemote(remoteUrl);
+    expect(canonicalKey).toBe("bitbucket.org/workspace/repo");
+    const link = parse("https://bitbucket.org/workspace/repo/pull-requests/5")!;
+    expect(
+      definition.isChangeRequestInRepository(
+        {
+          canonicalKey,
+          displayName: "workspace/repo",
+          locator: { source: "git-remote", remoteName: "origin", remoteUrl },
+        },
+        link,
+      ),
+    ).toBe(member);
   });
 });

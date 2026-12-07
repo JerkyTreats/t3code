@@ -87,7 +87,7 @@ describe.each(["startup", "broadcaster"] as const)(
               invalidateLocalStatus: () => Effect.void,
               invalidateRemoteStatus: () => Effect.void,
               invalidateStatus: () => Effect.void,
-              readLocalStatusRefSnapshot: driver.readLocalStatusRefSnapshot,
+              readStatusRefreshRefs: driver.readStatusRefreshRefs,
               pullCurrentBranch: driver.pullCurrentBranch,
             });
             yield* Effect.gen(function* () {

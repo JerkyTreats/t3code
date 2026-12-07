@@ -11,6 +11,7 @@ import {
   defineSourceControl,
   parseChangeRequestPath,
   parseCommitPath,
+  parseIssuePath,
   repositoryUrlFromPagePath,
 } from "@t3tools/source-control-core/shared/definition";
 import { exactOriginContainsChangeRequest } from "@t3tools/source-control-core/shared/fork/originRepositoryPolicy";
@@ -22,7 +23,9 @@ const GITCAFE_HOSTS = new Set(["git.cafe", "staging.git.cafe"]);
 /** GitCafe serves pull requests at `/pull/<n>` and redirects the older `/pulls/<n>` there. */
 const CHANGE_REQUEST_PATH = /^\/([^/]+\/[^/]+)\/pulls?\/(\d+)(?:\/|$)/u;
 const COMMIT_PATH = /^\/([^/]+\/[^/]+)\/commit\/([0-9a-f]+)\/?$/iu;
+const ISSUE_PATH = /^\/([^/]+\/[^/]+)\/issues\/(\d+)(?:\/|$)/u;
 const REPOSITORY_PAGE_PATH = /^\/([^/]+\/[^/]+)\/(?:tree|blob)\/[^/]/u;
+const CHECKOUT_COMMAND = /^cafe\s+pr\s+checkout\s+(\S.*)$/iu;
 
 function parseChangeRequestUrl(url: URL) {
   return GITCAFE_HOSTS.has(url.hostname.toLowerCase())
@@ -31,6 +34,15 @@ function parseChangeRequestUrl(url: URL) {
 }
 
 const KIND = SourceControlProviderKind.make("gitcafe");
+
+export function decodeGitCafePath(path: string): string | null {
+  try {
+    const segments = path.split("/").map(decodeURIComponent);
+    return segments.some((segment) => /[\s/]/u.test(segment)) ? null : segments.join("/");
+  } catch {
+    return null;
+  }
+}
 
 export const settings = makeProviderSettingsSchema({
   token: SettingsSecretValue.pipe(
@@ -57,6 +69,11 @@ export const definition = defineSourceControl({
     plural: "pull requests",
   },
   repositoryPathHint: "owner/repo",
+  // Escaped and plain spellings of one remote must select, and list, the same repository.
+  repositorySelector: ({ displayName, owner, name }) => {
+    const path = displayName || (owner && name ? `${owner}/${name}` : "");
+    return decodeGitCafePath(path)?.replace(/\.git$/u, "") || null;
+  },
   publicHost: "git.cafe",
   publishDescription: "git.cafe",
   publishHost: () => "git.cafe",
@@ -69,6 +86,13 @@ export const definition = defineSourceControl({
   // `/pull/` and `/pulls/` are GitHub's and Forgejo's shapes too, so only GitCafe's own hosts
   // claim them.
   parseChangeRequestUrl,
+  parseIssueUrl: (url) => {
+    const link = GITCAFE_HOSTS.has(url.hostname.toLowerCase())
+      ? parseIssuePath(url, ISSUE_PATH)
+      : null;
+    const scope = link && decodeGitCafePath(link.scope)?.toLowerCase();
+    return link && scope ? { ...link, scope } : null;
+  },
   commitUrl: (input) => buildCommitUrl(input, "commit"),
   parseCommitUrl: (url) =>
     GITCAFE_HOSTS.has(url.hostname.toLowerCase()) ? parseCommitPath(url, COMMIT_PATH) : null,
@@ -89,7 +113,7 @@ export const definition = defineSourceControl({
   changeRequestCloseCommand: /\bcafe\s+(?:pr|stack)\s+(?:merge|close)\b/u,
   authorProfileUrl: () => null,
   reviewSummaryRequired: () => false,
-  checkoutCommandArgument: () => null,
+  checkoutCommandArgument: (input) => CHECKOUT_COMMAND.exec(input)?.[1]?.trim() ?? null,
   isChangeRequestReference: (url) => parsePullRequestUrl(url) !== null,
   checkoutChangeRequestHost: () => null,
   recognizeRemote: ({ hostname }) =>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
+import type { DatabaseMigrationProgress } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -63,6 +64,7 @@ const hostContext = Effect.fn("test.hostContext")(function* (
     primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({
       _tag: "Starting",
     }),
+    databaseMigrationProgress: yield* Ref.make<DatabaseMigrationProgress | null>(null),
   }).pipe(
     Context.add(DesktopEnvironment.DesktopEnvironment, environment),
     Context.add(DesktopWindow.DesktopWindow, {

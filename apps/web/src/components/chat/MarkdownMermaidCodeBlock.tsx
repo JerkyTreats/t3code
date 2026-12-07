@@ -4,11 +4,11 @@ import { Suspense, use, useState, type ReactNode } from "react";
 
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { findRevealRef, MarkdownFindContext } from "./markdownFindContext";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { MermaidVisibleDiagram } from "../../features/mermaid/MermaidVisibleDiagram";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function MarkdownMermaidCodeBlock({
   code,
@@ -31,7 +31,7 @@ export function MarkdownMermaidCodeBlock({
   const revealSource = () => setShowCode(true);
   const sourceRevealRef = findRevealRef(revealSource);
   const showDiagram = !showCode && !isStreaming && code.trim().length > 0;
-  const toggleLabel = showCode ? gt("Show diagram") : gt("Show code");
+  const toggleLabel = showCode ? gt`Show diagram` : gt`Show code`;
   const sourcePlaceholder = (
     <pre className="invisible" aria-hidden>
       {code}
@@ -48,22 +48,20 @@ export function MarkdownMermaidCodeBlock({
       diagram={showDiagram}
       viewToggle={
         isStreaming ? null : (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost-muted"
-                  size="icon-xs"
-                  onClick={() => setShowCode((value) => !value)}
-                  aria-label={toggleLabel}
-                />
-              }
-            >
-              {showCode ? <WorkflowIcon className="size-3" /> : <CodeIcon className="size-3" />}
-            </TooltipTrigger>
-            <TooltipPopup side="top">{toggleLabel}</TooltipPopup>
-          </Tooltip>
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="icon-xs"
+                onClick={() => setShowCode((value) => !value)}
+                aria-label={toggleLabel}
+              />
+            }
+            label={toggleLabel}
+          >
+            {showCode ? <WorkflowIcon className="size-3" /> : <CodeIcon className="size-3" />}
+          </SharedTooltipTrigger>
         )
       }
     >

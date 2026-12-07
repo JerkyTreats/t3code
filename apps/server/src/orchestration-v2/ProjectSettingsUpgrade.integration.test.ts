@@ -22,6 +22,7 @@ import { runMigrations } from "../persistence/Migrations.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -174,6 +175,7 @@ const layerRuntime = (dbPath: string) => {
         pruneWorktrees: () => Effect.void,
       }),
     ),
+    Layer.provide(Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({})),
     Layer.provide(layerNoTaskFolders),
     Layer.provide(layerPlatform),
   );
@@ -248,6 +250,31 @@ it.live("keeps project settings through the V2 migrations and the first V2 boot"
           [130, "WorktreePathKeyIndex"],
           [131, "DeferredSlashCommandIndex"],
           [132, "AgentFeedback"],
+          [133, "IssueTrackerAccounts"],
+          [134, "Workflows"],
+          [135, "SupersededRunAttemptIndex"],
+          [136, "LayoutCommandApprovals"],
+          [137, "WorkflowSkippedRuns"],
+          [138, "WorkflowRunIndexes"],
+          [139, "WorkflowRunTags"],
+          [140, "ForkHistoryMembership"],
+          [141, "WorkflowMailSender"],
+          [142, "WorkflowPools"],
+          [143, "WorkflowRunSubject"],
+          [144, "PeerLinkReachabilityErrors"],
+          [145, "AgentFeedbackErrorCode"],
+          [146, "WorkflowOpenedRunReceipts"],
+          [147, "WorkflowRunTagIndex"],
+          [148, "PullRequestThreadIndex"],
+          [149, "WorkflowRunReferenceLookup"],
+          [150, "ScheduledTaskPendingOutcome"],
+          [151, "ScheduledRunPromptIndex"],
+          [152, "RunRestartContinuationIndex"],
+          [153, "PendingSettleScripts"],
+          [154, "CleanMessageSearchIndex"],
+          [155, "WorkflowRunResultPreviews"],
+          [156, "DropCommandReceiptSequenceIndex"],
+          [157, "StripStoredToolOutputImageBytes"],
         ]);
         assert.deepEqual(yield* readSettings, expectedSettings);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));

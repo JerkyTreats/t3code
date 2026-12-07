@@ -314,7 +314,7 @@ export function selectBitbucketOrigin(input: {
 
 function bitbucketRemoteHost(remoteUrl: string): string | null {
   const trimmed = remoteUrl.trim();
-  const scpMatch = /^[a-zA-Z0-9._-]+@([^:/\s]+):/.exec(trimmed);
+  const scpMatch = /^[^@\s/:]+@([^:/\s]+):/.exec(trimmed);
   if (scpMatch?.[1]) return scpMatch[1].toLowerCase();
   try {
     return new URL(trimmed).host.toLowerCase();

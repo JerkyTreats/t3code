@@ -15,7 +15,7 @@ export function threadModelIdentifierPresentation(input: {
   return {
     title,
     label: `${title}${input.selectedModel?.isUnavailable ? " (Unavailable)" : ""}`,
-    ariaLabel: m(msg("Model: {title}", { title })),
+    ariaLabel: m(msg`Model: ${{ title }}`),
   };
 }
 

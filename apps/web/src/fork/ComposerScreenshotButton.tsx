@@ -25,7 +25,7 @@ export function ComposerScreenshotButton({
             disabled={capturing || disabled}
             onPointerDown={(event) => event.preventDefault()}
             onClick={onCapture}
-            aria-label={gt("Capture screenshot")}
+            aria-label={gt`Capture screenshot`}
           />
         }
       >

@@ -72,7 +72,6 @@ const ExcalidrawBoard = lazy(() => import("./ExcalidrawBoard"));
 
 const EMPTY_PULL_REQUESTS: ReadonlyArray<ThreadPullRequestLink> = [];
 const EMPTY_PENDING_FILES: ReadonlySet<string> = new Set();
-const EMPTY_PREVIEW_URLS: ReadonlyArray<string> = [];
 
 /**
  * One chat's composer handle, shared by the cards that show the chat. Only one of them is live at
@@ -217,8 +216,8 @@ function WorkspaceCanvasBoard(props: {
       if (config === null) {
         toastManager.add({
           type: "error",
-          title: gt("No AI provider configured"),
-          description: gt("Configure a provider in Settings before creating a chat pin."),
+          title: gt`No AI provider configured`,
+          description: gt`Configure a provider in Settings before creating a chat pin.`,
         });
         return;
       }
@@ -248,8 +247,8 @@ function WorkspaceCanvasBoard(props: {
             const error = squashAtomCommandFailure(result);
             toastManager.add({
               type: "error",
-              title: gt("Could not create chat pin"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+              title: gt`Could not create chat pin`,
+              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
             });
           }
           return;
@@ -300,8 +299,8 @@ function WorkspaceCanvasBoard(props: {
       if (activeChatThreadId === null) {
         toastManager.add({
           type: "info",
-          title: gt("No chat pin on this canvas"),
-          description: gt("Create or pin a chat on this canvas to cite into it."),
+          title: gt`No chat pin on this canvas`,
+          description: gt`Create or pin a chat on this canvas to cite into it.`,
         });
         return false;
       }
@@ -309,8 +308,8 @@ function WorkspaceCanvasBoard(props: {
       if (!handle) {
         toastManager.add({
           type: "info",
-          title: gt("Focus a chat pin first"),
-          description: gt("Click a chat pin so its composer is live, then cite again."),
+          title: gt`Focus a chat pin first`,
+          description: gt`Click a chat pin so its composer is live, then cite again.`,
         });
         return false;
       }
@@ -337,8 +336,8 @@ function WorkspaceCanvasBoard(props: {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt("Could not rename canvas"),
-        description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+        title: gt`Could not rename canvas`,
+        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
       });
     }
   };
@@ -389,33 +388,33 @@ function WorkspaceCanvasBoard(props: {
 
   const newSurfaces = [
     {
-      label: gt("New chat"),
+      label: gt`New chat`,
       available: canOperate && projectId !== null,
       place: (at: { readonly x: number; readonly y: number }) => {
         void createAndPlaceChatPin(at);
       },
     },
     {
-      label: gt("New frame"),
+      label: gt`New frame`,
       available: true,
       place: (at: { readonly x: number; readonly y: number }) => {
         boardActionsRef.current?.addFrame(at);
       },
     },
     {
-      label: gt("Files"),
+      label: gt`Files`,
       available: project !== null,
       place: (at: { readonly x: number; readonly y: number }) => {
         placeSurfaceOnCanvas(boardThreadRef, canvasSurfaceCardOfRef({ kind: "files" }), { at });
       },
     },
     {
-      label: gt("New terminal"),
+      label: gt`New terminal`,
       available: project !== null && canOperateTerminal,
       place: launchTerminalAt,
     },
     {
-      label: gt("New browser"),
+      label: gt`New browser`,
       available: canOperatePreview,
       place: launchBrowserAt,
     },
@@ -441,7 +440,7 @@ function WorkspaceCanvasBoard(props: {
             : boardThreadRef
         }
         keybindings={keybindings}
-        configuredPreviewUrls={EMPTY_PREVIEW_URLS}
+        previewScripts={undefined}
         workspaceMutationId={null}
         workspaceRevision={null}
         getShortcutContext={() => ({
@@ -589,7 +588,7 @@ function WorkspaceCanvasBoard(props: {
                   setEditingTitle(false);
                 }
               }}
-              aria-label={gt("Canvas title")}
+              aria-label={gt`Canvas title`}
               className="h-7 w-56 rounded-md border border-border bg-background/95 px-2 text-sm font-medium outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
             />
           ) : (
@@ -602,9 +601,7 @@ function WorkspaceCanvasBoard(props: {
                     disabled={!canOperate || !canvasRecord}
                     className="group inline-flex min-w-0 items-center gap-1.5 rounded-md bg-background/85 px-2 py-1 text-sm font-medium text-foreground backdrop-blur-xs transition-colors hover:bg-accent/70 disabled:cursor-default"
                   >
-                    <span className="truncate">
-                      {canvasRecord?.title ?? gt("Workspace canvas")}
-                    </span>
+                    <span className="truncate">{canvasRecord?.title ?? gt`Workspace canvas`}</span>
                     {canOperate && canvasRecord ? (
                       <PencilIcon className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-60" />
                     ) : null}
@@ -672,7 +669,7 @@ function WorkspaceCanvasBoard(props: {
                   type="button"
                   size="icon-xs"
                   variant="glass"
-                  aria-label={gt("Zoom to fit")}
+                  aria-label={gt`Zoom to fit`}
                   onClick={() => boardActionsRef.current?.zoomToFit()}
                 >
                   <Maximize2Icon className="size-3.5" />

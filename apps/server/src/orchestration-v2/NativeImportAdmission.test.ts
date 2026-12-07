@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -62,5 +63,5 @@ it.effect("imports native conversations with registered and unavailable provider
       });
       assert.equal((yield* projections.getThreadShell(threadId))?.title, "Allowed native import");
     }
-  }).pipe(Effect.provide(layerTest)),
+  }).pipe(Effect.provide(Layer.provideMerge(layerTest, NodeCrypto.layerDigest))),
 );

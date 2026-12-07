@@ -57,9 +57,7 @@ export function ThreadClientStatus({
       <span role="status">
         {connectionLabel}
         {connectionLabel && isWorking ? " · " : null}
-        {isWorking
-          ? gt("Working · {model}", { model: modelLabel || gt("Model unavailable") })
-          : null}
+        {isWorking ? gt`Working · ${{ model: modelLabel || gt`Model unavailable` }}` : null}
       </span>
       {isWorking && startedAt ? <ElapsedTime label="" startedAt={startedAt} /> : null}
     </div>

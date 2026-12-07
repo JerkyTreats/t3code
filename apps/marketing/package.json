@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
     "preview": "astro preview",
     "test": "vp test run"
   },
@@ -17,6 +16,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
+    "@t3tools/docs": "workspace:*",
     "@vercel/config": "^0.3.0",
     "typescript": "~6.0.3"
   }

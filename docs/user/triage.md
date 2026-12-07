@@ -38,7 +38,4 @@ t3 triage --agent antigravity
 t3 triage --agent codex
 ```
 
-Antigravity needs Google's standalone `agy` CLI on your `PATH` and its own sign-in.
-The ACP runtime installed through T3 Code does not include this terminal CLI.
-Install it using [Google's CLI setup guide](https://antigravity.google/docs/cli-getting-started).
-Pass `--model <model-id>` to choose a model, or leave it out to use the CLI's default.
+Supports Claude Code, Codex, and standalone Antigravity (`agy` on `PATH` with its own sign-in; T3's managed ACP runtime does not include the standalone terminal CLI).

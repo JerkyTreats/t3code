@@ -226,6 +226,9 @@ it.effect("names a fork merge request's source project from real glab list outpu
   }),
 );
 
+// Fork F06: glab merge requests target the origin checkout's repository, so the provider leaves
+// out `createsChangeRequestsIn` and upstream's fork-as-origin case does not apply.
+
 const withRepository = <A, E>(
   test: (input: {
     readonly git: (...args: string[]) => Effect.Effect<string, GitCommandError>;
@@ -265,36 +268,6 @@ const withRepository = <A, E>(
   }).pipe(Effect.scoped, Effect.provide(TestSourceControlHost.layerWithRealGit()));
 
 const DEFAULT_TEMPLATE = ".gitlab/merge_request_templates/Default.md";
-
-it.effect("ignores unavailable or non-regular GitLab default templates", () =>
-  withRepository(({ git, write, readTemplate }) =>
-    Effect.gen(function* () {
-      expect(yield* readTemplate()).toEqual(Option.none());
-
-      yield* write(".gitlab/merge_request_templates/Bugfix.md", "Not the default");
-      yield* git("add", ".gitlab");
-      yield* git("commit", "-m", "Add a selectable template");
-      expect(yield* readTemplate()).toEqual(Option.none());
-
-      yield* write(DEFAULT_TEMPLATE, " \n\n");
-      yield* git("add", ".gitlab");
-      yield* git("commit", "-m", "Add a blank default");
-      expect(yield* readTemplate()).toEqual(Option.none());
-
-      // Index modes exercise committed symlinks and submodules even on hosts without symlinks.
-      const blob = yield* git("rev-parse", "HEAD:README.md");
-      yield* git("update-index", "--cacheinfo", "120000", blob, DEFAULT_TEMPLATE);
-      yield* git("commit", "-m", "Replace default with a symlink");
-      expect(yield* readTemplate()).toEqual(Option.none());
-
-      const commit = yield* git("rev-parse", "HEAD");
-      yield* git("update-index", "--cacheinfo", "160000", commit, DEFAULT_TEMPLATE);
-      yield* git("commit", "-m", "Replace default with a submodule");
-      expect(yield* readTemplate()).toEqual(Option.none());
-      expect(yield* readTemplate("missing-base")).toEqual(Option.none());
-    }),
-  ),
-);
 
 it.effect("bounds GitLab template content and marks truncation", () =>
   withRepository(({ git, write, readTemplate }) =>

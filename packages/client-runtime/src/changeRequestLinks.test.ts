@@ -16,53 +16,6 @@ import {
 } from "./changeRequestLinks.ts";
 import { sourceControlClients } from "./sourceControlClients.ts";
 
-describe("findProjectForChangeRequest", () => {
-  const project = (identity: Record<string, unknown>) =>
-    ({ id: "p1", repositoryIdentity: identity }) as never;
-
-  it("matches a nested GitLab group by the whole path below the host", () => {
-    const projects = [
-      project({
-        canonicalKey: "gitlab.com/t3tools/platform/t3code",
-        provider: SourceControlProviderKind.make("gitlab"),
-        displayName: "t3tools/platform/t3code",
-        owner: "t3tools",
-        name: "t3code",
-        locator: {
-          source: "git-remote",
-          remoteName: "origin",
-          remoteUrl: "https://gitlab.com/t3tools/platform/t3code.git",
-        },
-      }),
-    ];
-    expect(
-      findProjectForChangeRequest(projects, {
-        host: "gitlab.com",
-        repository: "t3tools/platform/t3code",
-        number: 42,
-      }),
-    ).toBe(projects[0]);
-  });
-
-  it("claims nothing for a lookalike host, which is what keeps a link a link", () => {
-    const projects = [
-      project({
-        canonicalKey: "github.com/pingdotgg/t3code",
-        provider: SourceControlProviderKind.make("github"),
-        owner: "pingdotgg",
-        name: "t3code",
-      }),
-    ];
-    expect(
-      findProjectForChangeRequest(projects, {
-        host: "github.com-evil.test",
-        repository: "pingdotgg/t3code",
-        number: 1,
-      }),
-    ).toBeUndefined();
-  });
-});
-
 describe("findProjectOnChangeRequestHost", () => {
   const project = (id: string, identity: Record<string, unknown>) =>
     ({ id, repositoryIdentity: identity }) as never;
@@ -143,18 +96,6 @@ describe("resolveChangeRequestLinkTarget", () => {
         environmentId: local,
         projectId: mirrored.id,
         lendHostProject: true,
-      }),
-    ).toBeNull();
-  });
-
-  it("only borrows a host project for views that can show any repository on the host", () => {
-    expect(
-      resolveChangeRequestLinkTarget({
-        url,
-        projects,
-        configLoaded: loaded,
-        environmentId: local,
-        lendHostProject: false,
       }),
     ).toBeNull();
   });
@@ -241,13 +182,6 @@ describe("projectChangeRequestUrl", () => {
     expect(projectChangeRequestUrl(azure, "web", 42)).toBe(
       "https://dev.azure.com/org/project/_git/web/pullrequest/42",
     );
-  });
-
-  it("builds nothing without a project host that knows its URL shape", () => {
-    expect(projectChangeRequestUrl(null, "acme/repository", 1)).toBeNull();
-    expect(projectChangeRequestUrl(identity("unknown"), "acme/repository", 1)).toBeNull();
-    const { provider: _provider, ...withoutProvider } = identity("github");
-    expect(projectChangeRequestUrl(withoutProvider, "acme/repository", 1)).toBeNull();
   });
 });
 

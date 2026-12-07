@@ -13,7 +13,7 @@ layer("055_OrchestrationV2", (it) => {
     Effect.sync(() => {
       assert.deepStrictEqual(
         migrationEntries.map(([id]) => id),
-        Array.from({ length: 132 }, (_, index) => index + 1).filter(
+        Array.from({ length: 157 }, (_, index) => index + 1).filter(
           (id) => (id < 43 || id > 49) && (id < 70 || id > 78),
         ),
       );
@@ -83,6 +83,31 @@ layer("055_OrchestrationV2", (it) => {
         [130, "WorktreePathKeyIndex"],
         [131, "DeferredSlashCommandIndex"],
         [132, "AgentFeedback"],
+        [133, "IssueTrackerAccounts"],
+        [134, "Workflows"],
+        [135, "SupersededRunAttemptIndex"],
+        [136, "LayoutCommandApprovals"],
+        [137, "WorkflowSkippedRuns"],
+        [138, "WorkflowRunIndexes"],
+        [139, "WorkflowRunTags"],
+        [140, "ForkHistoryMembership"],
+        [141, "WorkflowMailSender"],
+        [142, "WorkflowPools"],
+        [143, "WorkflowRunSubject"],
+        [144, "PeerLinkReachabilityErrors"],
+        [145, "AgentFeedbackErrorCode"],
+        [146, "WorkflowOpenedRunReceipts"],
+        [147, "WorkflowRunTagIndex"],
+        [148, "PullRequestThreadIndex"],
+        [149, "WorkflowRunReferenceLookup"],
+        [150, "ScheduledTaskPendingOutcome"],
+        [151, "ScheduledRunPromptIndex"],
+        [152, "RunRestartContinuationIndex"],
+        [153, "PendingSettleScripts"],
+        [154, "CleanMessageSearchIndex"],
+        [155, "WorkflowRunResultPreviews"],
+        [156, "DropCommandReceiptSequenceIndex"],
+        [157, "StripStoredToolOutputImageBytes"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
 
@@ -160,6 +185,31 @@ layer("055_OrchestrationV2", (it) => {
         { migration_id: 130, name: "WorktreePathKeyIndex" },
         { migration_id: 131, name: "DeferredSlashCommandIndex" },
         { migration_id: 132, name: "AgentFeedback" },
+        { migration_id: 133, name: "IssueTrackerAccounts" },
+        { migration_id: 134, name: "Workflows" },
+        { migration_id: 135, name: "SupersededRunAttemptIndex" },
+        { migration_id: 136, name: "LayoutCommandApprovals" },
+        { migration_id: 137, name: "WorkflowSkippedRuns" },
+        { migration_id: 138, name: "WorkflowRunIndexes" },
+        { migration_id: 139, name: "WorkflowRunTags" },
+        { migration_id: 140, name: "ForkHistoryMembership" },
+        { migration_id: 141, name: "WorkflowMailSender" },
+        { migration_id: 142, name: "WorkflowPools" },
+        { migration_id: 143, name: "WorkflowRunSubject" },
+        { migration_id: 144, name: "PeerLinkReachabilityErrors" },
+        { migration_id: 145, name: "AgentFeedbackErrorCode" },
+        { migration_id: 146, name: "WorkflowOpenedRunReceipts" },
+        { migration_id: 147, name: "WorkflowRunTagIndex" },
+        { migration_id: 148, name: "PullRequestThreadIndex" },
+        { migration_id: 149, name: "WorkflowRunReferenceLookup" },
+        { migration_id: 150, name: "ScheduledTaskPendingOutcome" },
+        { migration_id: 151, name: "ScheduledRunPromptIndex" },
+        { migration_id: 152, name: "RunRestartContinuationIndex" },
+        { migration_id: 153, name: "PendingSettleScripts" },
+        { migration_id: 154, name: "CleanMessageSearchIndex" },
+        { migration_id: 155, name: "WorkflowRunResultPreviews" },
+        { migration_id: 156, name: "DropCommandReceiptSequenceIndex" },
+        { migration_id: 157, name: "StripStoredToolOutputImageBytes" },
       ]);
 
       const tables = yield* sql<{ readonly name: string }>`

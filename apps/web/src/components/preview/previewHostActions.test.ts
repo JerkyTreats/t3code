@@ -60,6 +60,7 @@ function controlWithAgent() {
   applyPreviewDesktopState(ref, "tab", {
     hasWebContents: true,
     navStatus: { _tag: "Idle" as const },
+    viewerSize: null,
     canGoBack: false,
     canGoForward: false,
     loading: false,

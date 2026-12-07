@@ -87,7 +87,7 @@ const handlers = {
         htmlOf: (attachmentId) => pages.get(attachmentId) ?? null,
       });
       const shot = yield* htmlRender
-        .preview({ html: page.html, width: page.width, ownPage: true })
+        .preview({ html: page.html, width: page.width, ownPage: true, localImages: false })
         .pipe(Effect.mapError(previewFailure));
       const report = shot.consoleMessages.find((message) =>
         message.text.startsWith(CANVAS_PREVIEW_MEASURE_PREFIX),

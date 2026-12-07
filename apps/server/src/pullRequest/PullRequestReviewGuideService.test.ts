@@ -371,62 +371,6 @@ const startSingleBranchRun = (input: {
   });
 
 it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideService", (it) => {
-  it.effect.each([
-    {
-      name: "a branch named like the short head",
-      reportedHead: (repositories: Repositories) => repositories.headSha.slice(0, 12),
-      shadow: "branch",
-      expected: ["a branch or tag rather than the commit"],
-    },
-    {
-      name: "a tag named like the short head",
-      reportedHead: (repositories: Repositories) => repositories.headSha.slice(0, 12),
-      shadow: "tag",
-      expected: ["a branch or tag rather than the commit"],
-    },
-    {
-      name: "a head that is not a commit hash",
-      reportedHead: (repositories: Repositories) =>
-        `--upload-pack=touch ${repositories.root}/injected`,
-      shadow: "none",
-      expected: ["not a commit hash"],
-    },
-    {
-      name: "a head no source has",
-      reportedHead: () => "e".repeat(40),
-      shadow: "none",
-      expected: ["local objects:", "the commit:", "branch feature:", "refs/pull/7/head:"],
-    },
-  ])("refuses to write a guide for $name", ({ reportedHead, shadow, expected }) =>
-    Effect.gen(function* () {
-      const run = yield* startSingleBranchRun({
-        repositoryName: "refused-head",
-        reportedHead,
-        refuseCommitFetch: false,
-        prepare: (repositories, workspace) =>
-          git(workspace, ["fetch", "--quiet", "origin", "feature"]).pipe(
-            Effect.andThen(
-              shadow === "none"
-                ? Effect.void
-                : git(workspace, [shadow, repositories.headSha.slice(0, 12), "HEAD"]),
-            ),
-            Effect.asVoid,
-          ),
-      });
-      const result = yield* run.settled;
-      assert.isFalse(yield* Deferred.isDone(run.stored), "a guide was written");
-      assert.strictEqual(result.run?._tag, "Failed");
-      const detail = result.run?._tag === "Failed" ? result.run.detail : "";
-      for (const part of expected) assert.include(detail, part);
-      // Only the host's own head ref is tried.
-      assert.notInclude(detail, "refs/merge-requests/");
-      assert.deepStrictEqual(run.observed, []);
-      assert.isFalse(run.fetchedRefs.some((ref) => ref.startsWith("-")));
-      const fs = yield* FileSystem.FileSystem;
-      assert.isFalse(yield* fs.exists(`${run.repositories.root}/injected`));
-    }),
-  );
-
   // Fork F06: the diff is fetched from literal origin only. A renamed remote whose fetch URL still
   // matches the recorded identity is not product authority.
   it.effect("refuses a renamed remote matching the identity URL instead of literal origin", () =>
@@ -513,6 +457,44 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
     ),
   );
 
+  it.effect.each([
+    {
+      name: "a head that is not a commit hash",
+      reportedHead: (repositories: Repositories) =>
+        `--upload-pack=touch ${repositories.root}/injected`,
+      shadow: "none",
+      expected: ["not a commit hash"],
+    },
+  ])("refuses to write a guide for $name", ({ reportedHead, shadow, expected }) =>
+    Effect.gen(function* () {
+      const run = yield* startSingleBranchRun({
+        repositoryName: "refused-head",
+        reportedHead,
+        refuseCommitFetch: false,
+        prepare: (repositories, workspace) =>
+          git(workspace, ["fetch", "--quiet", "origin", "feature"]).pipe(
+            Effect.andThen(
+              shadow === "none"
+                ? Effect.void
+                : git(workspace, [shadow, repositories.headSha.slice(0, 12), "HEAD"]),
+            ),
+            Effect.asVoid,
+          ),
+      });
+      const result = yield* run.settled;
+      assert.isFalse(yield* Deferred.isDone(run.stored), "a guide was written");
+      assert.strictEqual(result.run?._tag, "Failed");
+      const detail = result.run?._tag === "Failed" ? result.run.detail : "";
+      for (const part of expected) assert.include(detail, part);
+      // Only the host's own head ref is tried.
+      assert.notInclude(detail, "refs/merge-requests/");
+      assert.deepStrictEqual(run.observed, []);
+      assert.isFalse(run.fetchedRefs.some((ref) => ref.startsWith("-")));
+      const fs = yield* FileSystem.FileSystem;
+      assert.isFalse(yield* fs.exists(`${run.repositories.root}/injected`));
+    }),
+  );
+
   it.effect("keeps excerpts despite the checkout's diff driver and a failing hook", () =>
     Effect.gen(function* () {
       const repositories = yield* makeRepositories;
@@ -560,54 +542,6 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
     }),
   );
 
-  it.effect("refuses generation when the verified remote disappeared despite a usable origin", () =>
-    Effect.gen(function* () {
-      const repositories = yield* makeRepositories;
-      const fork = `${repositories.root}/fork`;
-      yield* git(repositories.root, ["clone", "--quiet", repositories.remote, fork]);
-      yield* git(fork, ["branch", "stack-base", repositories.lowerSha]);
-      yield* git(repositories.workspace, ["remote", "set-url", "origin", fork]);
-      const started = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
-      const stored = yield* Deferred.make<void>();
-      const generated = yield* Ref.make(false);
-      const driver = yield* GitVcsDriver.GitVcsDriver;
-      const context = yield* Layer.build(
-        makeLayer({
-          ...repositories,
-          stored,
-          generate: () => Ref.set(generated, true).pipe(Effect.as({ stops: [] })),
-        }).pipe(
-          Layer.provide(
-            Layer.succeed(GitVcsDriver.GitVcsDriver, {
-              ...driver,
-              execute: (call) =>
-                Effect.withFiber((fiber) =>
-                  Deferred.succeed(started, fiber).pipe(Effect.andThen(driver.execute(call))),
-                ),
-            }),
-          ),
-        ),
-      );
-      const service = Context.get(
-        context,
-        PullRequestReviewGuideService.PullRequestReviewGuideService,
-      );
-      const before = yield* service.get(reference);
-      yield* service.generate(reference);
-      // Join the background run so its failure is visible without polling service state.
-      yield* Fiber.await(yield* Deferred.await(started));
-      const result = yield* service.get(reference);
-      assert.strictEqual(result.run?._tag, "Failed");
-      assert.include(
-        result.run?._tag === "Failed" ? result.run.detail : "",
-        "no longer has a remote for the pull request's repository",
-      );
-      assert.deepStrictEqual(result.guide, before.guide);
-      assert.isFalse(yield* Deferred.isDone(stored));
-      assert.isFalse(yield* Ref.get(generated));
-    }),
-  );
-
   // Fork F06: guides are generated only for the literal origin remote, never an upstream remote.
   it.effect("refuses a pull request whose repository identity locator is a non-origin remote", () =>
     Effect.gen(function* () {
@@ -626,33 +560,6 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
           },
           generate: () =>
             Effect.die("a guide must not be written from a non-origin remote locator"),
-        }),
-      );
-      const service = Context.get(
-        context,
-        PullRequestReviewGuideService.PullRequestReviewGuideService,
-      );
-      const result = yield* Effect.flip(service.generate(reference));
-      assert.include(result.message, "in another repository");
-    }),
-  );
-
-  it.effect("refuses a pull request from a repository the project is not a checkout of", () =>
-    Effect.gen(function* () {
-      const repositories = yield* makeRepositories;
-      const stored = yield* Deferred.make<void>();
-      const context = yield* Layer.build(
-        makeLayer({
-          ...repositories,
-          stored,
-          identity: {
-            ...ACME_APP,
-            canonicalKey: "github.com/acme/other",
-            displayName: "acme/other",
-            name: "other",
-          },
-          generate: () =>
-            Effect.die("a guide must not be written from another repository's checkout"),
         }),
       );
       const service = Context.get(

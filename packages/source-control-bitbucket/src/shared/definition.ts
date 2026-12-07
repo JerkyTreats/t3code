@@ -27,6 +27,18 @@ const REPOSITORY_PAGE_PATH = /^\/([^/]+\/[^/]+)\/src\/[^/]/u;
 
 const KIND = SourceControlProviderKind.make("bitbucket");
 
+// Bitbucket Cloud clones over SSH from these hosts but names every repository on `bitbucket.org`.
+const CLOUD_SSH_HOST_KEY = /^(?:alt)?ssh\.bitbucket\.org\/([^/]+\/[^/]+)$/u;
+
+function canonicalRepositoryKey(key: string): string | null {
+  const repository = CLOUD_SSH_HOST_KEY.exec(key)?.[1];
+  return repository === undefined ? null : `bitbucket.org/${repository}`;
+}
+
+function repositoryKeyFromRemote(key: string): string | null {
+  return canonicalRepositoryKey(key)?.replace(/\.git$/u, "") ?? null;
+}
+
 function isBitbucketHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return (
@@ -129,6 +141,8 @@ export const definition = defineSourceControl({
       : hostname.split(".").includes("bitbucket")
         ? { kind: KIND, name: "Bitbucket Self-Hosted", baseUrl: `https://${host}` }
         : null,
+  repositoryKeyFromRemote,
+  canonicalRepositoryKey,
   // Fork F06: membership admission requires the exact origin locator.
   isChangeRequestInRepository: exactOriginContainsChangeRequest,
   canReadChangeRequestOnHost: exactOriginContainsChangeRequest,

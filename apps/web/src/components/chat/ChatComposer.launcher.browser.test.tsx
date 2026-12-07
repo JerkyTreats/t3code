@@ -54,7 +54,11 @@ function setup() {
   mocks.capture.mockReset();
   mocks.prepare.mockReset();
   mocks.prepare.mockImplementation(async (file: File) => ({ ok: true, file }));
-  bridgeWindow.desktopBridge = { captureDesktopScreenshot: mocks.capture };
+  bridgeWindow.desktopBridge = {
+    captureDesktopScreenshot: mocks.capture,
+    getLocalEnvironmentEnabled: () => true,
+    getLocalEnvironmentBootstraps: () => [],
+  };
   return {
     [Symbol.dispose]() {
       delete bridgeWindow.desktopBridge;

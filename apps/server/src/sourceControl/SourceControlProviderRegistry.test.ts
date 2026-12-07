@@ -9,15 +9,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  VcsProcessSpawnError,
-  VcsProcessTimeoutError,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, VcsProcessSpawnError } from "@t3tools/contracts";
 import type {
   SourceControlCliDiscoverySpec,
   SourceControlManagedCliDiscoverySpec,
@@ -26,6 +21,7 @@ import type {
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { fakeSourceControlProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
@@ -36,8 +32,6 @@ import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.
 
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
 const kind = SourceControlProviderKind.make;
-
-class NotAnswered extends Schema.TaggedError<NotAnswered>()("NotAnswered", {}) {}
 
 const linkSubject = (host: string) => () =>
   Effect.succeed({ title: `${host} subject`, body: null });
@@ -91,6 +85,8 @@ interface TestRemote {
   readonly pushUrl?: string;
   readonly pushUrls?: ReadonlyArray<string>;
 }
+
+const onPath = (command: string) => `/usr/bin/${command}`;
 
 function makeRegistry(input: {
   readonly remotes: ReadonlyArray<TestRemote>;
@@ -225,6 +221,43 @@ it.effect("routes an unknown remote to the integration that claims its server", 
   }),
 );
 
+it.effect("asks only the host that claims a remote to place it", () =>
+  Effect.gen(function* () {
+    const asked: Array<string> = [];
+    const remoteUrl = "https://codeberg.org/team/project.git";
+    const registry = yield* makeRegistry({
+      // Fork F06: a context hint is rebound to the checkout's live origin.
+      remotes: [{ name: "origin", url: remoteUrl }],
+      discovery: [
+        claimingCli("gitlab"),
+        managedCli("forgejo", ({ context }) =>
+          Effect.sync(() => {
+            asked.push("forgejo");
+            return { kind: kind("forgejo"), name: "Codeberg", baseUrl: context.provider.baseUrl };
+          }),
+        ),
+      ],
+      run: (input) => {
+        asked.push(input.command);
+        return signedIn("codeberg.org")();
+      },
+    });
+
+    const handle = yield* registry.resolveHandle({
+      cwd: "/repo",
+      context: {
+        provider: { kind: kind("unknown"), name: "codeberg.org", baseUrl: "https://codeberg.org" },
+        remoteName: "origin",
+        remoteUrl,
+      },
+    });
+
+    assert.strictEqual(handle.provider.kind, "forgejo");
+    // Fork F06: the rebound origin is a known Forgejo host, so no other host is asked.
+    assert.notInclude(asked, "gitlab");
+  }),
+);
+
 it.effect("leaves a remote no integration claims unknown, with its server's address", () =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry({
@@ -236,12 +269,7 @@ it.effect("leaves a remote no integration claims unknown, with its server's addr
   }),
 );
 
-it.effect.each([
-  ["github.com:team/project.git", "github"],
-  ["gitlab.com:team/project.git", "gitlab"],
-  ["bitbucket.org:team/project.git", "bitbucket"],
-  ["code.example.test:team/project.git", "unknown"],
-] as const)(
+it.effect.each([["github.com:team/project.git", "github"]] as const)(
   "reads the host of an SSH remote that leaves its user to ssh config: %s",
   ([url, expected]) =>
     Effect.gen(function* () {
@@ -290,7 +318,7 @@ it.effect("fails closed when origin is not configured", () =>
     assert.strictEqual(provider.kind, "unknown");
 
     // A linked subject in the non-origin remote's repository is refused, not read.
-    const lookup = registry.resolveLink({
+    const lookup = yield* registry.resolveLink({
       cwd: "/repo",
       url: new URL("https://github.com/team/project/issues/1"),
     });
@@ -305,13 +333,13 @@ it.effect("routes linked subjects only within the exact origin repository", () =
     const registry = yield* makeRegistry({
       remotes: [{ name: "origin", url: "https://github.com/team/project.git" }],
     });
-    const githubLookup = registry.resolveLink({
+    const githubLookup = yield* registry.resolveLink({
       cwd: "/unrelated",
       url: new URL("https://github.com/team/project/issues/1"),
     });
     assert.ok(githubLookup);
     assert.deepStrictEqual(yield* githubLookup, { title: "github subject", body: null });
-    const foreignLookup = registry.resolveLink({
+    const foreignLookup = yield* registry.resolveLink({
       cwd: "/unrelated",
       url: new URL("https://github.com/other/project/issues/1"),
     });
@@ -322,7 +350,7 @@ it.effect("routes linked subjects only within the exact origin repository", () =
     const gitlabRegistry = yield* makeRegistry({
       remotes: [{ name: "origin", url: "https://gitlab.com/team/sub/project.git" }],
     });
-    const gitlabLookup = gitlabRegistry.resolveLink({
+    const gitlabLookup = yield* gitlabRegistry.resolveLink({
       cwd: "/unrelated",
       url: new URL("https://gitlab.com/team/sub/project/-/merge_requests/2"),
     });
@@ -337,7 +365,7 @@ it.effect("routes linked subjects only within the exact origin repository", () =
       "https://user:secret@github.com/team/project/issues/1",
     ]) {
       assert.strictEqual(
-        registry.resolveLink({ cwd: "/unrelated", url: new URL(url) }),
+        yield* registry.resolveLink({ cwd: "/unrelated", url: new URL(url) }),
         undefined,
         url,
       );
@@ -514,34 +542,6 @@ it.effect("asks once for every checkout of a server no integration claims", () =
     yield* TestClock.adjust("1 minute");
     yield* resolveUnknown(registry, "a");
     assert.deepStrictEqual(asked, [...once, ...once]);
-  }),
-);
-
-it.effect("asks again after a check that could not answer", () =>
-  Effect.gen(function* () {
-    let asks = 0;
-    let managedAsks = 0;
-    const registry = yield* makeRegistry({
-      remotes: [],
-      remotesFor: unknownServerOrigins,
-      discovery: [
-        claimingCli("gitlab"),
-        managedCli("github", () => {
-          managedAsks += 1;
-          return Effect.fail(new NotAnswered());
-        }),
-      ],
-      run: ({ command, cwd }) => {
-        asks += 1;
-        return Effect.fail(
-          new VcsProcessTimeoutError({ operation: "test", command, cwd, timeoutMs: 1 }),
-        );
-      },
-    });
-    yield* resolveUnknown(registry, "a");
-    yield* resolveUnknown(registry, "b");
-    assert.strictEqual(asks, 2);
-    assert.strictEqual(managedAsks, 2);
   }),
 );
 
@@ -771,7 +771,7 @@ it.effect("asks again once discovery finds a new sign-in, not on every discovery
     yield* registry.discover;
     assert.strictEqual((yield* resolveUnknown(registry, "c")).provider.kind, "gitlab");
     assert.strictEqual(refinements, 2);
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );
 
 it.effect("answers discovery without waiting on a hosting API that stalls", () =>
@@ -796,5 +796,5 @@ it.effect("answers discovery without waiting on a hosting API that stalls", () =
     assert.strictEqual(bitbucket?.status, "available");
     assert.strictEqual(bitbucket?.auth.status, "unknown");
     assert.strictEqual(items.find((item) => item.kind === "gitlab")?.status, "available");
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );

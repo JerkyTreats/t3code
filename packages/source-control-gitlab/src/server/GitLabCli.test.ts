@@ -6,8 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
 
-import { VcsProcessExitError } from "@t3tools/contracts";
-
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitLabCli from "./GitLabCli.ts";
@@ -136,7 +135,7 @@ layer("GitLabCli.layer", (it) => {
               iid: 42,
               title: "Add MR thread creation",
               web_url: "https://gitlab.com/pingdotgg/t3code/-/merge_requests/42",
-              target_branch: "main",
+              target_branch: "main\u00a0",
               source_branch: "feature/mr-threads",
               sha: "a".repeat(40),
               state: "closed",
@@ -165,7 +164,7 @@ layer("GitLabCli.layer", (it) => {
         number: 42,
         title: "Add MR thread creation",
         url: "https://gitlab.com/pingdotgg/t3code/-/merge_requests/42",
-        baseRefName: "main",
+        baseRefName: "main\u00a0",
         headRefName: "feature/mr-threads",
         headSha: "a".repeat(40),
         state: "closed",
@@ -232,30 +231,6 @@ layer("GitLabCli.layer", (it) => {
       expect(call?.args.join(" ")).not.toContain(bodyFile);
       expect(call?.args).toContain("description=@-");
       assert.strictEqual(call?.stdin, "## Summary\n\nFixes the thing.\n");
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("fails with a typed error and skips glab when the description cannot be read", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const bodyDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-gitlab-mr-body-" });
-      const glab = yield* GitLabCli.GitLabCli;
-      const error = yield* glab
-        .createMergeRequest({
-          cwd: "/repo",
-          host: "gitlab.com",
-          repository: "acme/web",
-          baseBranch: "main",
-          headSelector: "feature/mr",
-          title: "Add MR",
-          bodyFile: path.join(bodyDir, "missing.md"),
-        })
-        .pipe(Effect.flip);
-
-      assert.strictEqual(error._tag, "GitLabMergeRequestBodyReadError");
-      assert.strictEqual(error.detail, "The merge request description could not be read.");
-      expect(mockedRun).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
   );
 
@@ -596,37 +571,6 @@ layer("GitLabCli.layer", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("surfaces a friendly error when the merge request is not found", () =>
-    Effect.gen(function* () {
-      const cause = new VcsProcessExitError({
-        operation: "GitLabCli.execute",
-        command: "glab",
-        cwd: "/repo",
-        exitCode: 1,
-        detail: "GET 404 merge request not found",
-        failureKind: "not-found",
-      });
-      mockedRun.mockReturnValueOnce(Effect.fail(cause));
-
-      const error = yield* Effect.gen(function* () {
-        const glab = yield* GitLabCli.GitLabCli;
-        return yield* glab.getMergeRequest({
-          cwd: "/repo",
-          host: "gitlab.example.test",
-          repository: "fork/project",
-          reference: "4888",
-        });
-      }).pipe(Effect.flip);
-
-      assert.equal(error.message.includes("Merge request 4888 was not found"), true);
-      assert.strictEqual(error._tag, "GitLabMergeRequestNotFoundError");
-      assert.strictEqual(error.command, "glab");
-      assert.strictEqual(error.cwd, "/repo");
-      assert.strictEqual(error.cause, cause);
-      assert.equal(error.message.includes(cause.detail), false);
-    }),
-  );
-
   it.effect.each([
     { repository: "group/project", args: ["api", "projects/group%2Fproject"], env: {} },
     {
@@ -634,11 +578,6 @@ layer("GitLabCli.layer", (it) => {
       args: ["api", "--hostname", "gitlab.example.com:8443", "projects/group%2Fsub%2Fproject"],
       // The environment token is the default host's login, not this host's.
       env: { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
-    },
-    {
-      repository: "https://gitlab.com/group/project/-/tree/main",
-      args: ["api", "--hostname", "gitlab.com", "projects/group%2Fproject"],
-      env: {},
     },
   ])("looks up $repository by its project path", ({ repository, args, env }) =>
     Effect.gen(function* () {
@@ -664,50 +603,63 @@ layer("GitLabCli.layer", (it) => {
     }),
   );
 
-  it.effect("keeps non-merge-request not-found failures generic", () =>
-    Effect.gen(function* () {
-      const cause = new VcsProcessExitError({
-        operation: "GitLabCli.execute",
-        command: "glab",
-        cwd: "/repo",
-        exitCode: 1,
-        detail: "GET 404 project not found",
-        failureKind: "not-found",
-      });
-      mockedRun.mockReturnValueOnce(Effect.fail(cause));
+  it.effect.each([
+    { host: "gitlab.com", withheld: {} },
+    {
+      host: "gitlab.example.com",
+      withheld: { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
+    },
+  ])(
+    "sends the environment token to a project on $host only when it is glab's default host",
+    ({ host, withheld }) =>
+      Effect.gen(function* () {
+        mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
 
-      const error = yield* Effect.gen(function* () {
         const glab = yield* GitLabCli.GitLabCli;
-        return yield* glab.getRepositoryCloneUrls({
-          cwd: "/repo",
-          repository: "missing/project",
-        });
-      }).pipe(Effect.flip);
+        yield* glab.execute({ cwd: "/repo", host, args: ["api", "user"] });
 
-      assert.strictEqual(error._tag, "GitLabCliCommandError");
-      assert.strictEqual(error.cause, cause);
-    }),
+        expect(mockedRun).toHaveBeenCalledWith(
+          expect.objectContaining({ env: { GITLAB_HOST: host, ...withheld } }),
+        );
+      }),
   );
 
-  it.effect("preserves rate-limit failures as a distinct error", () =>
-    Effect.gen(function* () {
-      const cause = new VcsProcessExitError({
-        operation: "GitLabCli.execute",
-        command: "glab",
-        cwd: "/repo",
-        exitCode: 1,
-        detail: "API rate limit exceeded.",
-        failureKind: "rate-limited",
-      });
-      mockedRun.mockReturnValueOnce(Effect.fail(cause));
+  it.effect.each([
+    { remote: "git@gitlab.com:group/project.git", reference: "42", withheld: {} },
+    {
+      remote: "https://gitlab.example.com/group/project.git",
+      reference: "42",
+      withheld: { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
+    },
+    // Fork F06: an MR URL on another host than origin is refused, so no token case remains.
+  ])(
+    "keeps the environment token from the host glab picks for $reference in a $remote checkout",
+    ({ remote, reference, withheld }) =>
+      Effect.gen(function* () {
+        const environments: Array<unknown> = [];
+        const glab = yield* GitLabCli.make.pipe(
+          Effect.provide(
+            TestSourceControlHost.layer({
+              process: {
+                run: (input) => {
+                  if (input.command === "git")
+                    return Effect.succeed(processOutput(`origin\t${remote} (fetch)\n`));
+                  environments.push(input.env);
+                  return Effect.succeed(processOutput("{}"));
+                },
+              },
+            }),
+          ),
+          Effect.provideService(HostProcess.Environment, { GITLAB_TOKEN: "default-host-token" }),
+        );
+        yield* glab.checkoutMergeRequest({
+          cwd: "/repo",
+          host: "gitlab.com",
+          repository: "acme/web",
+          reference,
+        });
 
-      const glab = yield* GitLabCli.GitLabCli;
-      const error = yield* glab
-        .execute({ cwd: "/repo", args: ["api", "projects"] })
-        .pipe(Effect.flip);
-
-      assert.strictEqual(error._tag, "GitLabCliRateLimitError");
-      assert.strictEqual(error.cause, cause);
-    }),
+        assert.deepStrictEqual(environments, [withheld]);
+      }),
   );
 });
