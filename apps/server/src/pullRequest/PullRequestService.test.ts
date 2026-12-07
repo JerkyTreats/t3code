@@ -1046,7 +1046,11 @@ it.effect("refuses a merge or review whose head moved past expectedHeadSha and p
       projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
       providers: [
         fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-          getChangeRequest: () => Effect.succeed({ ...hostedChangeRequest("Body"), headSha: head }),
+          // Fork F06: GitLab, Azure and Bitbucket refuse a head read without the origin locator.
+          getChangeRequest: (input) =>
+            input.origin?.remoteUrl === "https://github.com/acme/web.git"
+              ? Effect.succeed({ ...hostedChangeRequest("Body"), headSha: head })
+              : Effect.die("origin locator missing"),
           getChangeRequestSummary: () => Effect.succeed(changeRequest(1, "2026-09-03T00:00:00Z")),
           runAction: (input) => Effect.sync(() => void pinned.push(input.expectedHeadSha)),
           submitReview: (input) => Effect.sync(() => void reviewed.push(input.expectedHeadSha)),

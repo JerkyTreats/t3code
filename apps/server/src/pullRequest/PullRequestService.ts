@@ -2594,12 +2594,7 @@ export const make = Effect.gen(function* () {
     return expected === undefined
       ? Effect.undefined
       : project.api
-          .getChangeRequest({
-            cwd: project.project.workspaceRoot,
-            repository: project.repository,
-            host: project.host,
-            number: input.number,
-          })
+          .getChangeRequest({ ...providerRepositoryRefOf(project), number: input.number })
           .pipe(
             Effect.mapError(toPullRequestError(operation)),
             Effect.flatMap((current) =>
