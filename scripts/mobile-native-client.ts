@@ -135,9 +135,9 @@ export const hashBundle = Effect.fn("hashBundle")(function* (root: string) {
 });
 type FileSystemError = import("effect/PlatformError").PlatformError;
 
-/** The two mobile clients differ in where they live, what they build, and how they find Metro. */
+/** Where the mobile client lives, what it builds, and how it is installed. */
 interface ClientApp {
-  readonly name: "expo" | "nitro";
+  readonly name: "expo";
   readonly directory: string;
   readonly packageName: string;
   readonly bundleId: Record<NativePlatform, string>;
@@ -158,16 +158,6 @@ const clientApps = {
     install: "vp run mobile:install",
     next: "start Metro with vp run dev:client",
   },
-  nitro: {
-    name: "nitro",
-    directory: "apps/mobile-nitro",
-    packageName: "@t3tools/mobile-nitro",
-    bundleId: { ios: "com.t3tools.nitrotrial.dev", android: "com.t3tools.nitrotrial" },
-    artifactNames: { ios: "ReactNitro.app", android: "app-debug.apk" },
-    variant: "nitro-development",
-    install: "vp run mobile:install --app nitro",
-    next: "run vp run start in apps/mobile-nitro and launch the app with -NitroUIDevServerURL http://localhost:8081 (Android: --es NitroUIDevServerURL)",
-  },
 } as const satisfies Record<string, ClientApp>;
 const ClientApp = Context.Reference<ClientApp>("nativeClient/App", {
   defaultValue: () => clientApps.expo,
@@ -178,9 +168,9 @@ const roots = Effect.gen(function* () {
   const repo = yield* path.fromFileUrl(new URL("../", import.meta.url));
   return { repo, app: path.join(repo, (yield* ClientApp).directory) };
 });
-/** The savings dashboard groups by task, so each app's clients report under their own name. */
-const telemetryTask = (app: ClientApp, platform: NativePlatform, abi: string | null) =>
-  `native-client:${app.name === "expo" ? "" : `${app.name}-`}${abi ? `android-${abi}` : platform}`;
+/** The savings dashboard groups by task. */
+const telemetryTask = (platform: NativePlatform, abi: string | null) =>
+  `native-client:${abi ? `android-${abi}` : platform}`;
 const clientKey = (app: ClientApp, platform: NativePlatform, abi: string | null, hash: string) =>
   `${platform}/${app.variant}${abi ? `-${abi}` : ""}/${hash}`;
 const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
@@ -294,17 +284,6 @@ const command = Effect.fn("nativeClient.command")(function* (
 }, Effect.scoped);
 
 const fingerprint = Effect.fn("nativeClient.fingerprint")(function* (platform: NativePlatform) {
-  if ((yield* ClientApp).name === "nitro") {
-    const hash = yield* command(yield* HostProcess.ExecutablePath, [
-      "scripts/native-fingerprint.ts",
-      platform,
-    ]);
-    if (!/^[a-f0-9]{64}$/.test(hash))
-      return yield* new NativeClientError({
-        message: "Nitro did not return a native fingerprint.",
-      });
-    return hash;
-  }
   const output = yield* command(yield* HostProcess.ExecutablePath, [
     "--eval",
     // Same hash on every machine: generated native projects and the config's `extra` (env-specific
@@ -827,60 +806,6 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
   ]);
 });
 
-/** The native projects are checked in, so there is no prebuild: prepare, then build what is there. */
-const buildNitro = Effect.fn("nativeClient.buildNitro")(function* (
-  platform: NativePlatform,
-  abi: string | null,
-  staging: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const { app } = yield* roots;
-  const { artifactNames } = yield* ClientApp;
-  if (platform === "ios" && !(yield* hasXcode))
-    return yield* new NativeClientError({
-      message: "The Nitro iOS client builds with Xcode 27 on an Apple silicon Mac.",
-    });
-  yield* command("vp", ["run", "prepare:native"], true);
-  if (platform === "android") {
-    const android = path.join(app, "android");
-    yield* command(
-      path.join(android, (yield* HostProcess.Platform) === "win32" ? "gradlew.bat" : "gradlew"),
-      [":app:assembleDebug", `-PnitroUIAbis=${abi}`],
-      true,
-      android,
-    );
-    return yield* fs.copyFile(
-      path.join(android, "app/build/outputs/apk/debug", artifactNames.android),
-      path.join(staging, artifactNames.android),
-    );
-  }
-  // The CLI's own DerivedData, so a rebuild after a native edit is incremental.
-  const output = path.join(app, ".nitro/build");
-  yield* command(
-    "xcrun",
-    [
-      "xcodebuild",
-      "-project",
-      path.join(app, "ios/ReactNitro.xcodeproj"),
-      "-scheme",
-      "ReactNitro",
-      ...simulatorBuild,
-      "-derivedDataPath",
-      output,
-      // Ad-hoc signing keeps the entitlements; without them Keychain reads fail with -34018.
-      "CODE_SIGN_IDENTITY=-",
-      "CODE_SIGNING_REQUIRED=NO",
-      "build",
-    ],
-    true,
-  );
-  yield* command("ditto", [
-    path.join(output, "Build/Products/Debug-iphonesimulator", artifactNames.ios),
-    path.join(staging, artifactNames.ios),
-  ]);
-});
-
 const build = Effect.fn("nativeClient.build")(function* (
   platform: NativePlatform,
   abi: string | null,
@@ -894,7 +819,7 @@ const build = Effect.fn("nativeClient.build")(function* (
     prefix: ".build-",
   });
   yield* Effect.gen(function* () {
-    yield* ((yield* ClientApp).name === "nitro" ? buildNitro : buildExpo)(platform, abi, staging);
+    yield* buildExpo(platform, abi, staging);
     // Native edits during the build would publish this binary under a fingerprint it doesn't match.
     if ((yield* fingerprint(platform)) !== expected)
       return yield* new NativeClientError({
@@ -978,13 +903,8 @@ const decodeWorkflowRuns = Schema.decodeUnknownEffect(
 );
 
 /** The workflow names each run after the client it builds, which is how a waiting machine finds it. */
-export const buildRunTitle = (
-  platform: NativePlatform,
-  abi: string | null,
-  fingerprint: string,
-  app: ClientApp["name"] = "expo",
-) =>
-  `Dev client ${app === "expo" ? "" : `${app} `}${platform}${abi ? ` ${abi}` : ""} ${fingerprint}`;
+export const buildRunTitle = (platform: NativePlatform, abi: string | null, fingerprint: string) =>
+  `Dev client ${platform}${abi ? ` ${abi}` : ""} ${fingerprint}`;
 
 export type RemoteBuildState = "none" | "running" | "failed" | "succeeded";
 
@@ -1048,8 +968,7 @@ const buildOnBlacksmith = Effect.fn("nativeClient.buildOnBlacksmith")(
       );
       return false;
     }
-    const app = (yield* ClientApp).name;
-    const title = buildRunTitle(platform, abi, fingerprint, app);
+    const title = buildRunTitle(platform, abi, fingerprint);
     const state = (sinceMs: number) =>
       command(
         "gh",
@@ -1096,8 +1015,6 @@ const buildOnBlacksmith = Effect.fn("nativeClient.buildOnBlacksmith")(
           `abi=${abi ?? "x86_64"}`,
           "-f",
           `fingerprint=${fingerprint}`,
-          // Omitted for the default so a main without this input still builds the Expo client.
-          ...(app === "expo" ? [] : ["-f", `app=${app}`]),
         ],
         false,
         repo,
@@ -1342,7 +1259,7 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
   const deviceAbi = platform === "android" ? abi : null;
   const current = yield* fingerprint(platform);
   const app = yield* ClientApp;
-  const task = telemetryTask(app, platform, deviceAbi);
+  const task = telemetryTask(platform, deviceAbi);
   const bundleId = app.bundleId[platform];
   const key = clientKey(app, platform, deviceAbi, current);
   const source = yield* sharedSource(home, key);
@@ -1385,20 +1302,13 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
       });
   if (metro) {
     const url = encodeURIComponent(metro);
-    // Nitro's dev launcher reads its server from a launch argument, not a link.
-    const server =
-      platform === "ios" ? ["-NitroUIDevServerURL", metro] : ["--es", "NitroUIDevServerURL", metro];
     yield* command(
       node,
       [
         agentDevice,
         "open",
         bundleId,
-        ...(app.name === "nitro"
-          ? ["--relaunch", ...server.flatMap((argument) => ["--launch-args", argument])]
-          : [
-              `t3code-dev://expo-development-client/?url=${url}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
-            ]),
+        `t3code-dev://expo-development-client/?url=${url}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
         ...target,
       ],
       true,
@@ -1464,10 +1374,6 @@ const main = Command.make(
         "With --prepare, fail before building unless the checkout's native fingerprint is this one.",
       ),
       Flag.optional,
-    ),
-    app: Flag.Literals("app", ["expo", "nitro"]).pipe(
-      Flag.withDescription("Which client: apps/mobile (expo) or apps/mobile-nitro (nitro)."),
-      Flag.withDefault("expo" as const),
     ),
   },
   Effect.fn("nativeClient.main")(function* ({
@@ -1541,8 +1447,7 @@ const main = Command.make(
       });
     const cache = path.join(home, ".cache/t3code/native-clients");
     const app = yield* ClientApp;
-    const records = app.name === "expo" ? platform : `${app.name}-${platform}`;
-    const recordPath = path.join(cache, records, `${yield* digest(device)}.json`);
+    const recordPath = path.join(cache, platform, `${yield* digest(device)}.json`);
     // An iOS simulator build is arm64 for every device; an APK carries only the device's own ABI.
     const abi = Effect.gen(function* () {
       if (platform === "ios") return null;
@@ -1551,7 +1456,7 @@ const main = Command.make(
         return yield* new NativeClientError({ message: `Unsupported Android ABI ${value}.` });
       return value;
     });
-    let task = telemetryTask(app, platform, null);
+    let task = telemetryTask(platform, null);
     let savedMs = 0;
     const operations = {
       fingerprint: fingerprint(platform),
@@ -1566,7 +1471,7 @@ const main = Command.make(
       ),
       install: Effect.fn(function* (fingerprint: string) {
         const deviceAbi = yield* abi;
-        task = telemetryTask(app, platform, deviceAbi);
+        task = telemetryTask(platform, deviceAbi);
         const artifact = yield* resolveArtifact(home, platform, deviceAbi, fingerprint);
         savedMs = artifact.buildMs;
         yield* Console.error(`Installing on ${target.label}...`);
@@ -1621,7 +1526,7 @@ const main = Command.make(
     );
     yield* Console.log(yield* encodeOutput({ ...result, device, seconds }));
   }),
-).pipe(Command.provideSync(ClientApp, ({ app }) => clientApps[app]));
+);
 
 if (import.meta.main) {
   Command.run(main, { version: "0.0.0" }).pipe(

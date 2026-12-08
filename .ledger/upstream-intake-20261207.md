@@ -28,13 +28,14 @@ The selected workflow is merge and repair.
 - Upstream migrations `109`-`133` append in source order at fork IDs `133`-`157` through `ForkMigrationPlan.ts`, in both the mainline and the released `114_QueuedTurnInputIndexJsonValid` lineage. `Migrations.ts` stays mechanical. `ForkMigrationContinuation.test.ts` proves continuation from a fork-132 database. A runtime built before fork migration 133 rejects 133-157, so binary rollback across this intake needs the pre-upgrade database.
 - `INCORPORATED_UPSTREAM_RELEASE` is `0.1.14`, so provider compatibility ranges read against the release this build lands.
 - Node `26.14.0` (upstream `43c58fae01`) and pnpm `12.26.0` follow upstream's `engines` and `packageManager`. The server Dockerfile digest, the [F20 spec](../fork/F20-origin-server-image.md) and the server image safety scripts are repinned to them.
-- T3 Connect is not supported. Upstream's headless-host approval (`370da66dec`), connect-to-every-machine (`6ae7dc6141`), new-device sign-in notice (`ece5f21b17`), device approval coordinators and Connect settings are not adopted; their client-runtime `connect-device-notices` export and server `runHostEnrollment` poller are removed. F17 external Admin stays the device authority, and Connect schema migrations are kept for parity only.
-- F06 exact-origin authority covers upstream's new source-control fixes, Workflows, moved threads and tracked folders. Linear and upstream's standalone Jira tracker (`5340fcfc5f`) are registered as upstream registers them; neither is bound to a git origin, so F06 does not apply to them. Cursor Origin stays deleted and TanStack Source stays out of the registered drivers.
+- T3 Connect is not supported. Upstream's headless-host approval (`370da66dec`), connect-to-every-machine (`6ae7dc6141`), new-device sign-in notice (`ece5f21b17`), device approval coordinators and Connect settings are not adopted; their client-runtime `connect-device-notices` export and server `runHostEnrollment` poller are removed. F17 external Admin stays the device authority, and Connect schema migrations are kept for parity only. `apps/mobile-nitro` is not carried, because it is a trial client that depends on T3 Connect.
+- F06 exact-origin authority covers upstream's new source-control fixes, Workflows, moved threads and tracked folders. Linear and upstream's standalone Jira tracker (`5340fcfc5f`) are registered as upstream registers them; neither is bound to a git origin, so F06 does not apply to them. Repository identity stays on origin's effective fetch URL, and multi-repository projects read and change PRs on each tracked folder's own origin. Cursor Origin stays deleted and TanStack Source stays out of the registered drivers.
 - Fork-deleted service, install, update, uninstall, boot service, pinned runtime, npm release, update track switch and install-script modules, `GitHubStarPrompt`, `Migrations.test.ts`, `reconcileV2PreviewMigration.test.ts` and the fork-deleted workflows stay deleted; upstream's new workflows are not adopted.
 - Agent feedback keeps its migrations, and reporting stays off (`FeedbackOffError`).
 - Upstream translations are accepted; fork strings stay English.
+- Upstream's deleted-thread purge (`91f0b32e2d`, #42119) is accepted: deleting a thread clears its conversation content, legacy v1 transcript and title, and a one-time sweep purges threads deleted before the upgrade.
 
-Accepted upstream lanes: Workflows workspace (`b338d3de25` and follow-ups); the numbered `docs/internals/` and `docs/operations/` restructure; thread moves between projects and missing-folder recovery (`cb1ea9a213`), indefinite snooze (`f875d2ab53`), history prefetch (`db11a56cfa`) and provider startup steps (`ff6b10e0a0`); the mobile nitro, mobile and web performance waves, search, read-aloud, voice, EPUB, terminal and preview fixes; the provider runtime wave (Cursor, OpenCode, Pi, Grok, ACP, Codex, Claude, Muse, Fx); source-control provider fixes for GitHub, GitLab, Azure DevOps, Forgejo, Bitbucket and GitCafe.
+Accepted upstream lanes: Workflows workspace (`b338d3de25` and follow-ups); the numbered `docs/internals/` and `docs/operations/` restructure; thread moves between projects and missing-folder recovery (`cb1ea9a213`), indefinite snooze (`f875d2ab53`), history prefetch (`db11a56cfa`) and provider startup steps (`ff6b10e0a0`); the mobile and web performance waves, search, read-aloud, voice, EPUB, terminal and preview fixes; the provider runtime wave (Cursor, OpenCode, Pi, Grok, ACP, Codex, Claude, Muse, Fx); source-control provider fixes for GitHub, GitLab, Azure DevOps, Forgejo, Bitbucket and GitCafe.
 
 | Feature                                             | Decision        | Treatment                                                                                                          |
 | --------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -66,10 +67,8 @@ Source repairs found by the gates:
 - Upstream's check-log and check-rerun tools called providers without the origin locator. GitLab binds every hosted call to it, so these tools always failed there, and a GitLab rerun invalidated cached reads under the caller's repository rather than the origin's. `PullRequestService` now passes the origin locator to check reads, logs and reruns, and GitLab's `getCheckLogs` and `rerunChecks` bind to the origin like its other hosted calls.
 - The `expectedHeadSha` head read before a merge or review (`pinnedHead`) now passes the origin locator; without it GitLab, Azure and Bitbucket refused, so in-app Merge and Submit review failed there.
 - Bitbucket origin host parsing accepts any scp user (`alice+ci@bitbucket.org:…`), as upstream's remote parsing now does; it had refused users outside `[a-zA-Z0-9._-]`.
-- `scripts/tracked-path-case.test.ts` skips the extensionless-specifier check under `apps/mobile-nitro/`, whose imports name the extension; upstream's `PullRequestTimeline.tsx`/`pullRequestTimeline.ts` and `ClaudeAccounts.tsx`/`claudeAccounts.ts` pairs resolve exactly there.
 - F23 preview shortcuts follow upstream's focus rules: refresh, focus URL and zoom act only on a focused browser surface, and Find only where a panel answers it (`isPanelFindAvailable`). The replay had claimed them for any focused right panel, which took Mod+R and Mod+L from the app on the pull request and Diff panels.
 - `RepositoryIdentityResolver` drops upstream's configured-URL preference (`insteadOf` shorthands), which the F06 call site never fed; identity keeps the fetch URL `git remote -v` reports, which exact-origin mutation checks also read.
-- Mobile nitro repository lookup and new-project publish bind to the discovered provider endpoint (`resolveAddProjectRepositoryLookupTarget`, `providerBaseUrl`), as the mobile and web add-project flows already do under F06.
 - Thread list settled rows use the shared `createMemoizedSettledThreadSorter`, which now sorts by conversation order (thread-conversation-order); the mobile copy of the memoizer is removed, and partitioned sections are no longer re-sorted.
 - The fork's Forgejo exact-origin refusals label their error with `fj`; upstream's command union replaced `tea` with `gt`.
 - HTML render and canvas preview call upstream's new `prepare(html, localImages)` and `preview({ localImages })` signatures; canvas preview keeps local images off.
@@ -77,7 +76,7 @@ Source repairs found by the gates:
 - Fork strings use GT tagged templates (`gt\`…\``, `msg\`…\``, `plural`/`part`), the form upstream's extractor reads.
 - Code orphaned by fork exclusions is removed or made local (knip):
   - The Connect host enrollment poller and `hostReported`, the `connect-device-notices` export and the update-everything `trackSwitch` field are deleted.
-  - `scripts/generate-release-notes.ts` and `apps/mobile-nitro/scripts/ios-release-identity.ts` are deleted; only upstream's `release.yml` and `mobile-nitro-cd.yml`, which the fork does not adopt, call them.
+  - `scripts/generate-release-notes.ts` is deleted; only upstream's `release.yml`, which the fork does not adopt, calls it.
   - `isPreviewEditingShortcut`, `isLinkedLocally`, `T3_CLI_COMMANDS` and `awaitDetachedSpawn` lose exports whose only importers are excluded upstream modules.
 - `release-workflow-safety.ts` carries the digests, allowed actions and run lines of the fork-kept workflows that upstream changed.
 - Unused imports and one over-long comment left by conflict resolution are removed (lint).
@@ -98,7 +97,7 @@ Test repairs, behavior unchanged:
 
 ## Gate evidence
 
-Every gate ran with `NODE_ENV`, `ELECTRON_RUN_AS_NODE` and every `T3CODE_*` variable unset, `TMPDIR=/tmp`, `umask 022`, and Node `26.14.0` first on `PATH`. Under the agent shell's `002` umask, the T3 Thread release script tests (`thread-prepared-release`, `thread-launcher`, `install-linux-thread`, `install-linux-production-topology`) fail because the release launcher refuses group-writable directories; they pass under `022`. Typecheck ran at concurrency 1; at concurrency 2 this host's memory limit killed it.
+Every gate ran with `NODE_ENV`, `ELECTRON_RUN_AS_NODE` and every `T3CODE_*` variable unset, `TMPDIR=/tmp`, `umask 022`, and Node `26.14.0` first on `PATH`. Under the agent shell's `002` umask, the T3 Thread release script tests (`thread-prepared-release`, `thread-launcher`, `install-linux-thread`, `install-linux-production-topology`) fail because the release launcher refuses group-writable directories; they pass under `022`. Typecheck ran at concurrency 1; at concurrency 2 this host's memory limit killed it. These gates ran before `apps/mobile-nitro` was removed, so their counts include it.
 
 | Gate                                                 | Result                                                                                                        |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -110,19 +109,18 @@ Every gate ran with `NODE_ENV`, `ELECTRON_RUN_AS_NODE` and every `T3CODE_*` vari
 | `pnpm test:release-safety`                           | pass (release and server image workflow safety)                                                               |
 | `pnpm lint:mobile`                                   | not run: `ktlint` and `detekt` are not installed on this host (exit 1 before analysis); SwiftLint also absent |
 
-Within the test gate, the server ran 592 files with 6,831 passed and 12 skipped, web 638 files with 4,899 passed, mobile 2,274, desktop 744 and mobile nitro 234.
+Within the test gate, the server ran 592 files with 6,831 passed and 12 skipped, web 638 files with 4,899 passed, mobile 2,274 and desktop 744.
 
 The one failure is `apps/server/src/provider/Drivers/AntigravityDriver.test.ts` "shows a missing Node.js runtime on the provider instead of asking for the API key". The test and driver are identical to upstream `a154aa7192`; it fails only because this host's `$HOME/.local/bin/node` symlink gives the driver a Node.js runtime the test expects to be missing.
 
-Two default-concurrency `pnpm test` runs failed only on load: with a load average near 30 on 16 cores, `apps/mobile-nitro/src/state/composerAttachments.test.ts` hit its 5-second timeout in the first run, and four web tests (`clientPersistenceStorage`, `fork/useThemeSystemTheme`, `main`, `KeybindingsSettings.browser`) hit the 15-second project timeout in the second. Each passed in the single-task run above, and the composer attachment test passed twice alone. `Sidebar.search.browser.test.tsx` "keeps the search query and results after opening a result" failed once in a workspace-by-workspace run with a 176 ms click timeout and passed alone and in the gate run.
+A default-concurrency `pnpm test` run failed only on load: with a load average near 30 on 16 cores, four web tests (`clientPersistenceStorage`, `fork/useThemeSystemTheme`, `main`, `KeybindingsSettings.browser`) hit the 15-second project timeout. Each passed in the single-task run above. `Sidebar.search.browser.test.tsx` "keeps the search query and results after opening a result" failed once in a workspace-by-workspace run with a 176 ms click timeout and passed alone and in the gate run.
 
 ## Validate
 
-- Validate: multi-repository projects read and change PRs on each tracked folder's own origin (`requireProject` change).
 - Validate: repositories cloned through a host alias (`altssh.gitlab.com`, `ssh.bitbucket.org`) or linked through `*.visualstudio.com` show no linked PRs under F06; leaning to keep that strict.
 - Validate: installed desktop and server image runtime acceptance; this intake ran source gates only.
 - Validate: `vp run i18n:check`, which CI runs and this intake did not; the 20261122 intake deferred its fork-string catalog differences.
-- Validate: `pnpm lint:mobile` on a host with `ktlint`, `detekt` and SwiftLint; this merge changes 143 native mobile Kotlin and Swift files.
+- Validate: `pnpm lint:mobile` on a host with `ktlint`, `detekt` and SwiftLint; this merge changes 30 native mobile Kotlin and Swift files.
 
 ## Commit Effects
 
