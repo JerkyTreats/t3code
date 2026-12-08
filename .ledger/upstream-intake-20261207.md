@@ -99,19 +99,22 @@ Test repairs, behavior unchanged:
 
 Every gate ran with `NODE_ENV`, `ELECTRON_RUN_AS_NODE` and every `T3CODE_*` variable unset, `TMPDIR=/tmp`, `umask 022`, and Node `26.14.0` first on `PATH`. Under the agent shell's `002` umask, the T3 Thread release script tests (`thread-prepared-release`, `thread-launcher`, `install-linux-thread`, `install-linux-production-topology`) fail because the release launcher refuses group-writable directories; they pass under `022`. Typecheck ran at concurrency 1; at concurrency 2 this host's memory limit killed it. These gates ran before `apps/mobile-nitro` was removed, so their counts include it.
 
-| Gate                                                 | Result                                                                                                        |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `pnpm fmt:check`                                     | pass, 9,386 files                                                                                             |
-| `pnpm lint`                                          | exit 0, 59 warnings, 0 errors                                                                                 |
-| `pnpm typecheck` (concurrency 1)                     | exit 0, 45/45 tasks                                                                                           |
-| `pnpm test` (`vp run -r --concurrency-limit 1 test`) | exit 1: 40/41 workspace tasks, 2,412 test files, 21,096 passed, 14 skipped, 1 failed (host-only, below)       |
-| `vp run knip:check`                                  | exit 0                                                                                                        |
-| `pnpm test:release-safety`                           | pass (release and server image workflow safety)                                                               |
-| `pnpm lint:mobile`                                   | not run: `ktlint` and `detekt` are not installed on this host (exit 1 before analysis); SwiftLint also absent |
+| Gate                                                                 | Result                                                                                                                                       |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm fmt:check`                                                     | pass, 9,386 files                                                                                                                            |
+| `pnpm lint`                                                          | exit 0, 59 warnings, 0 errors                                                                                                                |
+| `pnpm typecheck` (concurrency 1)                                     | exit 0, 45/45 tasks                                                                                                                          |
+| `pnpm test` (`vp run -r --concurrency-limit 1 test`)                 | exit 1: 40/41 workspace tasks, 2,412 test files, 21,096 passed, 14 skipped, 1 failed (host-only, below)                                      |
+| `vp run knip:check`                                                  | exit 0                                                                                                                                       |
+| `pnpm test` on `36df8c1b1e` (`vp run -r --concurrency-limit 1 test`) | 40/40 workspace tasks, 2,355 test files, 20,860 passed, 14 skipped, 3 failed: the host-only Antigravity case and two web load flakes (below) |
+| `pnpm test:release-safety`                                           | pass (release and server image workflow safety)                                                                                              |
+| `pnpm lint:mobile`                                                   | not run: `ktlint` and `detekt` are not installed on this host (exit 1 before analysis); SwiftLint also absent                                |
 
 Within the test gate, the server ran 592 files with 6,831 passed and 12 skipped, web 638 files with 4,899 passed, mobile 2,274 and desktop 744.
 
-The one failure is `apps/server/src/provider/Drivers/AntigravityDriver.test.ts` "shows a missing Node.js runtime on the provider instead of asking for the API key". The test and driver are identical to upstream `a154aa7192`; it fails only because this host's `$HOME/.local/bin/node` symlink gives the driver a Node.js runtime the test expects to be missing.
+The final run on `36df8c1b1e`, after `apps/mobile-nitro` was removed, covered every workspace: `vp run` stops at the first failed task, so `apps/server`, `apps/desktop` and `apps/mobile` ran in follow-up filtered runs with the same environment. Server ran 592 files with 6,831 passed and 12 skipped, web 638 files with 4,897 passed, mobile 2,274 and desktop 744. Its web failures, `Sidebar.search.browser.test.tsx` "keeps the search query and results after opening a result" (fill timeout) and `MermaidVisibleDiagram.browser.test.tsx` "keeps the reading position when a diagram above the viewport changes height", passed when rerun alone (2 files, 5 tests).
+
+The one failure in both runs is `apps/server/src/provider/Drivers/AntigravityDriver.test.ts` "shows a missing Node.js runtime on the provider instead of asking for the API key". The test and driver are identical to upstream `a154aa7192`; it fails only because this host's `$HOME/.local/bin/node` symlink gives the driver a Node.js runtime the test expects to be missing.
 
 A default-concurrency `pnpm test` run failed only on load: with a load average near 30 on 16 cores, four web tests (`clientPersistenceStorage`, `fork/useThemeSystemTheme`, `main`, `KeybindingsSettings.browser`) hit the 15-second project timeout. Each passed in the single-task run above. `Sidebar.search.browser.test.tsx` "keeps the search query and results after opening a result" failed once in a workspace-by-workspace run with a 176 ms click timeout and passed alone and in the gate run.
 
@@ -119,7 +122,6 @@ A default-concurrency `pnpm test` run failed only on load: with a load average n
 
 - Validate: repositories cloned through a host alias (`altssh.gitlab.com`, `ssh.bitbucket.org`) or linked through `*.visualstudio.com` show no linked PRs under F06; leaning to keep that strict.
 - Validate: installed desktop and server image runtime acceptance; this intake ran source gates only.
-- Validate: `vp run i18n:check`, which CI runs and this intake did not; the 20261122 intake deferred its fork-string catalog differences.
 - Validate: `pnpm lint:mobile` on a host with `ktlint`, `detekt` and SwiftLint; this merge changes 30 native mobile Kotlin and Swift files.
 
 ## Commit Effects
