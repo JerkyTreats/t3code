@@ -403,6 +403,13 @@ another team at any time to add it; uncheck every team to unbind the project. Ea
 issues appear in the Linear group of the issue list, sorted with the rest by last update, and
 each can be loaded further on its own. Agents file new issues in the first team picked unless you name another bound team.
 
+To list Jira Cloud issues, connect your site (`yourteam.atlassian.net`), account email, and an
+[API token](https://id.atlassian.com/manage-profile/security/api-tokens) under Settings → Source
+control & issues, then bind Jira projects (supports multiple Jira sites and accounts). Issues move
+along their workflow's transitions; reactions and linked pull requests are not available, and new
+issues are filed as a Task. On a Jira Service Management issue, a comment is an **Internal note**
+the customer never sees unless you switch it to **Reply to customer** before sending.
+
 Select an issue to open it beside the list: description, comments, state changes, linked pull
 requests, labels, assignees, and reactions. Linked pull requests open in the same panel. You can
 comment, edit the title and description, change labels and assignees, react, and close or

@@ -29,7 +29,7 @@ The selected workflow is merge and repair.
 - `INCORPORATED_UPSTREAM_RELEASE` is `0.1.14`, so provider compatibility ranges read against the release this build lands.
 - Node `26.14.0` (upstream `43c58fae01`) and pnpm `12.26.0` follow upstream's `engines` and `packageManager`. The server Dockerfile digest, the [F20 spec](../fork/F20-origin-server-image.md) and the server image safety scripts are repinned to them.
 - T3 Connect is not supported. Upstream's headless-host approval (`370da66dec`), connect-to-every-machine (`6ae7dc6141`), new-device sign-in notice (`ece5f21b17`), device approval coordinators and Connect settings are not adopted; their client-runtime `connect-device-notices` export and server `runHostEnrollment` poller are removed. F17 external Admin stays the device authority, and Connect schema migrations are kept for parity only.
-- F06 exact-origin authority covers upstream's new source-control fixes, Workflows, moved threads and tracked folders. Linear and upstream's standalone Jira tracker (`5340fcfc5f`) are not registered; their migrations are kept for schema parity. Cursor Origin stays deleted and TanStack Source stays out of the registered drivers.
+- F06 exact-origin authority covers upstream's new source-control fixes, Workflows, moved threads and tracked folders. Linear and upstream's standalone Jira tracker (`5340fcfc5f`) are registered as upstream registers them; neither is bound to a git origin, so F06 does not apply to them. Cursor Origin stays deleted and TanStack Source stays out of the registered drivers.
 - Fork-deleted service, install, update, uninstall, boot service, pinned runtime, npm release, update track switch and install-script modules, `GitHubStarPrompt`, `Migrations.test.ts`, `reconcileV2PreviewMigration.test.ts` and the fork-deleted workflows stay deleted; upstream's new workflows are not adopted.
 - Agent feedback keeps its migrations, and reporting stays off (`FeedbackOffError`).
 - Upstream translations are accepted; fork strings stay English.
@@ -41,7 +41,7 @@ Accepted upstream lanes: Workflows workspace (`b338d3de25` and follow-ups); the 
 | PERSIST                                             | override        | Upstream 109-133 at fork 133-157 in both lineages; `ddd3f0a00d` released-history selection kept                    |
 | F01                                                 | override        | Exact-origin release metadata; installers and npm launchers excluded                                               |
 | F02, F03, F04, F22, F23                             | replay          | Omarchy theme, screenshot capture, authored whitespace, Mermaid fences, preview new/close/reopen on upstream seams |
-| F06                                                 | override        | Exact origin for Git, PR, issue, CI, tracked folders and moved threads; standalone trackers unregistered           |
+| F06                                                 | override        | Exact origin for Git, PR, issue, CI, tracked folders and moved threads; Linear and Jira registered as upstream     |
 | F16                                                 | replay          | Standalone Code identity and launcher admission                                                                    |
 | F17                                                 | override        | External Admin authority; four MCP endpoints; Connect approval off; 30-second admission grace                      |
 | F18, F19                                            | accept + replay | Fork onboarding docs and ledgers                                                                                   |
@@ -54,7 +54,7 @@ Accepted upstream lanes: Workflows workspace (`b338d3de25` and follow-ups); the 
 ## Fork invariants verified on the final tree
 
 1. Upstream migrations `109`-`133` run at fork IDs `133`-`157`, and the settings upgrade journal lists them.
-2. `FeedbackOffError` keeps agent feedback off; Cursor Origin, TanStack Source, Linear and standalone Jira stay out of the registered drivers and trackers.
+2. `FeedbackOffError` keeps agent feedback off; Cursor Origin and TanStack Source stay out of the registered drivers; Linear and Jira are registered standalone trackers, as upstream registers them.
 3. `/mcp` admits only an orchestration-capable credential (F17).
 4. Pull request reads and mutations resolve the project's or tracked folder's exact origin (F06).
 
