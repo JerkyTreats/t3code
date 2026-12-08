@@ -3,51 +3,6 @@
 Connect a phone, browser, or another desktop app to T3 Code running on a
 different machine. That machine must stay running and reachable while you work.
 
-## T3 Connect
-
-T3 Connect makes an environment available to your other devices without setting
-up router forwarding. In the desktop app on the host, open **Settings →
-Sharing & access**, sign in, and enable **T3 Connect** for that environment.
-
-For a command-line host, use the authorized installed runtime:
-
-```bash
-t3 connect
-t3 serve
-```
-
-Follow the sign-in instructions, then keep the server running. Saving your
-sign-in alone does not make the machine reachable.
-
-On your other device, sign in to the same T3 Connect account and choose the
-environment. On the app.t3.codes home page with no computer added yet, signing
-in adds compatible computers linked to your account. Over SSH, the CLI prints a
-browser link and a short code. Open the link on any device, confirm the code
-matches, and approve. The CLI continues on its own, so you do not need to forward
-an OAuth callback port.
-
-T3 Connect renews access credentials when needed without disconnecting a
-healthy connection. Pull request diffs and provider settings keep working after
-the previous credential expires. A failed renewal affects that request. It does
-not disconnect an otherwise healthy conversation.
-
-### Scripts and agents
-
-`t3 connect` and `t3 pair` run without a terminal. T3 Connect sign-in then prints
-a URL and a code; approve it on any device.
-
-### More machines with T3 Chat
-
-Each T3 Connect account can link up to 3 machines. Phones and browsers do not
-count. A paid T3 Chat plan raises the limit to 10 machines with Pro, or 100 with
-Premier.
-
-To link T3 Chat, open your account menu on the web or desktop app, go to
-**T3 Chat**, and select **Link T3 Chat**. Sign in to T3 Chat in the window that
-opens and approve. The new limit applies the next time you add a machine. If you
-cancel or downgrade T3 Chat, machines you already linked stay linked, but you
-cannot add more until you are under the limit again.
-
 ## Pair over a LAN or private network
 
 Use direct pairing when the other device can reach the host's network address.
@@ -93,21 +48,24 @@ expires or has already been used, run `t3 pair` again to create another.
 A device stays signed in while you keep using it. One unused for 30 days, or
 paired with a host older than this release, has to pair again.
 
+### Name your environments
+
+Environments use their machine's name. To rename one on every device, choose **Rename…** from its menu in **Settings → Environments**, run `t3 environment name "Big Box"` on the host, or set `"environmentName"` in its `userdata/settings.json`. Connected devices show the new name right away.
+
 ### Reach one machine several ways
 
 A machine can have more than one route: LAN, Tailscale, another VPN, a public
-URL, SSH, or T3 Connect. Tailscale shares its `100.64.0.0/10` address range with
+URL, or SSH. Tailscale shares its carrier-grade NAT address range with
 other VPNs such as Cloudflare WARP, so an address in that range shows as VPN
 unless the machine confirms it is on Tailscale. To add a route, choose **Add
-route** in the machine's route list, or next to it in the T3 Connect list.
+route** in the machine's route list.
 A pairing link for a saved machine is refused when it comes from an address
 that machine does not have yet; add that address with **Add route** instead.
 Pairing again over an address the machine already has still works. A new route
 is placed by speed, in that order, and you can reorder routes at any time.
 
-While connected through T3 Connect or a paired address, T3 Code also learns the
-machine's current LAN and Tailscale addresses and adds them as routes, so
-pairing once through T3 Connect is enough to use the LAN at home. When the
+While connected through a paired address, T3 Code also learns the
+machine's current LAN and Tailscale addresses and adds them as routes. When the
 machine's LAN address changes, for example after it joins another Wi-Fi network,
 the learned route follows it. The machine must allow network access for its LAN
 address to be learned: **Network access** in the desktop app, or a reachable
@@ -127,15 +85,13 @@ refused**; pair that address again with **Add route** to use it.
 On web and desktop, select the route count under the machine's name in
 **Settings → Environments** to see its routes. Drag a route to change the order,
 or remove it. On mobile, open the machine under **Settings → Environments** and
-choose **Edit**. Signing out of T3 Connect removes only that route; a machine
-you can still reach another way stays saved.
+choose **Edit**.
 
 Open **Permissions** next to **Routes** in web or desktop, or **Your permissions**
 in the mobile route details, to see what your current connection can do on that
 environment. For a remote environment, this is in its route details. Permissions
 shown there apply only to the route marked **In use**; other routes are not
-checked. Direct pairing and T3 Connect have separate sessions and may grant
-different permissions.
+checked.
 
 ### Balance new threads across machines
 
@@ -154,6 +110,10 @@ a specific machine to override it. Choosing a branch or worktree also keeps the 
 on that machine. Existing threads stay where they started. If resource checks are
 unavailable or all eligible machines are full, choose a machine manually to continue.
 Mobile keeps its manual environment selection.
+
+### Machines that are often offline
+
+T3 Code learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
 ### Tailscale HTTPS
 
@@ -397,7 +357,7 @@ off, its result arrives once it is back on.
 
 On the machine you will work from, open **Settings → Environments → Linked environments**,
 choose **Link**, and pick the other machine or enter its address. The list
-holds the machines this app knows and those on your T3 Connect account. If this
+holds the machines this app knows. If this
 app has an address for that machine and is connected to it with a session that
 manages access there, it makes the pairing code itself; otherwise paste one
 from that machine's **Settings → Sharing & access**. An address you type always
@@ -524,15 +484,28 @@ any other thread on web and desktop, and a shorter read-only list on mobile.
   Linked environments must be on there. Both machines need a version of T3 Code
   that has this view.
 
+### Continue a thread on another machine
+
+A thread can move to a linked machine with its conversation and its code: commits you have not pushed, uncommitted edits and new files. Choose **Continue on another machine** from the thread's menu or the command palette (the thread's long-press menu on mobile), then pick the machine. The thread has to be idle.
+
+You can also tell the agent to move it, for example "I need to wrap up, move this to my VPS". The agent can only ask: a card in the thread lets you pick the machine and confirm, or decline. Once you accept, the agent finishes its reply, then the thread moves and picks up where it said it would. Sending a message before then cancels the move.
+
+If you choose a machine this app is connected to and it still needs a link, you can set up that link from the move card. If the project is missing, choose **Add project and move** to clone it on the destination as part of the move.
+
+The thread continues there in a new worktree of the project with the same repository, and the copy here becomes read-only with a way to open it there. Ignored files such as `.env` stay behind, and a move larger than 50 MB asks you to push the branch first. A long conversation arrives with its most recent messages. Submodules are checked out on the other machine from their remotes according to its worktree submodule setting (a move with uncommitted submodule or parent gitlink changes is refused if that setting is **Skip**—commit the parent gitlink change or choose another submodule setting on the other machine), so commit and push any changes inside a submodule first; run `git submodule init -- <path>` there if you later run Git submodule commands in the moved worktree.
+
+If the other machine's branch has commits this one lacks, the move is refused and nothing changes on either side. Repositories with Git LFS files stay on the source machine, and a thread whose folder is not a Git repository with at least one commit cannot move.
+
+Over a link with less than full access, the thread arrives limited the way that link's delegated work is: it runs at most in the link's mode, and its agent cannot change your other threads there or use that machine's links. Moving it from an app that is also connected to the other machine lifts this. Otherwise open the thread there and choose **Make it a normal thread**.
+
 ## Manage pairing and device access
 
 **Settings → Environments** and **Settings → Sharing & access** configure
-environments, network reachability, Tailscale, SSH, and T3 Connect. They are not
+environments, network reachability, Tailscale, and SSH. They are not
 an embedded Admin product and do not own managed-device lifecycle.
 
 When the app connects to more than one environment, choose one at the top of
-these pages; Settings then shows that environment's reachability and T3 Connect
-link.
+these pages; Settings then shows that environment's reachability.
 
 Use `t3 pair` for an ordinary one-time pairing link. A headless operator can
 inspect or revoke pending ordinary pairing credentials without revealing their
@@ -549,8 +522,8 @@ enable, disable, or delete eligible devices. Headless operators and devices not
 enrolled through a portal-created grant stay outside that inventory.
 
 A device enrolled through the portal receives the standard permissions, which
-include access management and T3 Connect management. It can approve outside
-agent sign-ins and manage T3 Connect like any other standard device. The portal
+include access management. It can approve outside agent sign-ins like any other
+standard device. The portal
 is how you contain it: revoking an unused enrollment link, disabling a device,
 or deleting it takes effect at once and disconnects the device. A device
 enrolled earlier keeps the permissions it was issued until it pairs again.
@@ -568,7 +541,7 @@ in browser state, a pairing URL, a screenshot, or a bug report.
 To choose a token's permissions, pass `--scope` once for each scope you want:
 
 ```sh
-t3 pair --scope orchestration:read --scope relay:read
+t3 pair --scope orchestration:read --scope filesystem:read
 ```
 
 The selected scopes replace the default permissions. The same option works with
@@ -593,11 +566,8 @@ worktrees. It does not restrict what a task does. Starting a task in a new
 worktree still creates that branch and worktree with `orchestration:operate`,
 and the agent it runs can use Git however the environment allows.
 
-Settings changes, provider management, environment maintenance, access
-management, and T3 Connect preferences can each be granted separately. Setting
-up or replacing a T3 Connect link requires the administrative
-`relay:configure` permission. `relay:write` covers preferences and unlinking.
-New pairings without `--scope` include the standard client permissions. Existing clients keep the
+Settings changes, provider management, environment maintenance, and access
+management can each be granted separately. New pairings without `--scope` include the standard client permissions. Existing clients keep the
 permissions they paired with and can stay connected after an update, but newly
 separated features may require pairing again with the permissions they need.
 Older clients may show controls that the server denies. Create a fresh pairing
@@ -614,47 +584,8 @@ can access, even when the pairing link omits file permissions. With
 credentials. Grant these permissions only to clients you trust with those
 capabilities.
 
-To remove an environment from T3 Connect, open your account menu's **T3 Connect**
-page, or **Settings → T3 Connect** on mobile, and choose **Deregister**. This
-revokes its cloud access and frees its host space even when the environment is
-offline or has been wiped. When T3 Connect rejects a host's link, the host
-shows that it was removed from T3 Connect. To link it again, turn on
-**T3 Connect** in **Settings → Sharing & access** on web or desktop, or turn on
-**Live Activity Updates** in **Settings → Notifications** on mobile; if it is
-already on, turn it off and on again. Either needs a client paired with
-`relay:read`, `relay:write`, and `relay:configure`. The desktop app's own session
-and the startup pairing link include all three; other pairings need
-`relay:configure` among their scopes. You can also
-run `t3 connect link` on the host and then restart T3 Code there. A
-command-line host that released its tunnel when it last stopped may link itself
-again on its next start; run `t3 connect unlink` on that host to keep it off.
-Removing an environment from a device's connection settings only forgets it on
-that device and doesn't change your T3 Connect account. A device keeps a saved
-environment after it's deregistered until you remove it from that device.
-
-When idle tunnel cleanup is enabled, T3 Connect removes a linked environment's
-tunnel after it stays offline for several minutes. The environment stays linked
-and keeps the same address. When the host starts again or wakes, T3 Connect
-creates a replacement tunnel on its own. You do not need to pair again. Cleanup
-usually runs five to ten minutes after the tunnel goes down.
-
-T3 Connect also removes the tunnel of an environment running an older version of
-T3 Code once it has been offline for seven days. That environment shows a message
-asking you to update. Start T3 Code on that computer and update it to the latest
-version; it reconnects at the same address without pairing again.
-
-On a command-line host, `t3 connect unlink` disables exposure while retaining
-your login. `t3 connect logout` also clears that login. Stopping the host process
-is separate.
-
 Treat pairing URLs and authorization codes as passwords. Do not include them in
 screenshots, logs, or bug reports.
-
-## T3 Connect troubleshooting
-
-When a T3 Connect connection fails, see
-[T3 Connect troubleshooting](./t3-connect-troubleshooting.md). It explains each
-error, where the problem is, and how to fix it.
 
 ## Using the Desktop App as a Remote Only
 
@@ -662,30 +593,15 @@ If a computer should only drive work running elsewhere, turn off its local envir
 desktop app, open **Settings → Environments** and switch off **Local
 environment**. T3 Code restarts without a local server: no local agents or terminals run, WSL
 backends stay off, and other devices can no longer connect to this computer. Your projects,
-history, and saved connections are kept, and you keep working through pairing, T3 Connect, or SSH.
+history, and saved connections are kept, and you keep working through pairing or SSH.
 If another T3 Code server on this computer, such as an operator-managed `t3 serve`,
 uses the same T3 home, the app still treats it as this computer: **Open in** and
 file reveal for its projects run here, whichever connection you reach it through.
-Run `t3 connect status` on the host to inspect saved authorization and link
-configuration. It is not a live reachability check. If the environment appears
+If the environment appears
 offline, inspect the desktop host or your operator-managed process. If it
 disappears when SSH closes, see
 [host process troubleshooting](./background-service.md#troubleshooting).
 
-| Error                                                     | Recovery                                                                                                                                    |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `environment_link_limit_exceeded` or managed tunnel limit | Deregister an unused environment, then restart T3 Code on the host.                                                                         |
-| `auth_invalid` or `invalid_bearer`                        | Run `t3 connect login`. If credentials were revoked, run `t3 connect logout`, then `t3 connect` again. Restart the server after signing in. |
-| Expired or invalid link proof                             | Check the host's date and time, update T3 Code, then restart it.                                                                            |
-| HTTP 403 without a recognized error                       | Check relay access, proxies, and firewall rules. Keep any Cloudflare Ray ID for a bug report.                                               |
-| HTTP 408, 429, or 5xx                                     | Check network and relay availability. Startup retries temporary failures for up to ten minutes.                                             |
-
-After fixing a permanent rejection, restart the host server. Restart the
-managed Linux desktop unit with `systemctl --user restart
-t3code-desktop.service`. For an operator-managed foreground server, stop it and
-run `t3 serve` again with your usual options. Include the diagnostic message and
-trace ID when reporting a persistent failure.
-
-For a connection that still fails after linking, check the date and time on
+For a connection that still fails, check the date and time on
 both devices. For server version warnings, follow
 [Updating T3 Code](./updating.md).

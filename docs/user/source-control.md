@@ -142,28 +142,6 @@ sent to `git.cafe`; `CAFE_TOKEN` follows `CAFE_HOST` if you set it. Repositories
 Line comments are not available for GitCafe pull requests yet.
 Merging a stack lands it through GitCafe, and updating a branch restacks the layers above it.
 
-### TanStack Source
-
-TanStack Source is in private beta, so the server shows it only when its environment turns the flag
-on: `export T3CODE_FEATURE_FLAGS=tanstack_source` in your shell profile, then restart T3 Code. Separate
-several flags with commas. A value already set in the server's own environment, such as a service
-definition, is used instead of the profile. Install its CLI and sign in:
-
-```sh
-curl -fsSL https://source.tanstack.com/install | sh
-src auth login --web
-```
-
-Alternatively, open **Settings → Source control & issues**, expand **TanStack Source**, and enter a token
-from `https://source.tanstack.com/settings/tokens`. A saved token is used before `SRC_TOKEN`, which is
-used before the `src` login. With several `src` logins, pick the account there too.
-
-Pull requests show the runs of TanStack Source CI with their logs, and update live while open. An
-agent can open a private pull request on a public repository when you ask for one: its branch goes
-to the repository's private companion and never to the repository itself. Issues
-can be listed, filed, edited, commented on and closed. Reactions and picking reviewers or assignees
-from a list are not available yet.
-
 ## Start, clone, or publish a project
 
 To start from nothing, choose **New project** in the command palette (`Cmd/Ctrl+K`), or
@@ -202,9 +180,11 @@ Use a thread's Git actions to commit, push, and create a pull request. T3 Code c
 messages, review titles, and descriptions from your changes. Descriptions also draw on the work in
 the thread, including the checks it ran.
 
-An existing fork PR can appear beside the branch even if you pushed without setting an upstream.
-If its badge is missing because several remotes hold that branch, set the branch's upstream to
-the intended remote with `git branch --set-upstream-to=<remote>/<branch>`.
+T3 Code finds and links pull requests only in the repository the project's `origin` remote names.
+A pull request in another repository, such as the one your fork came from, does not appear beside
+the branch. A clone whose `origin` uses a host alias, such as `altssh.gitlab.com` or
+`ssh.bitbucket.org`, shows no linked pull requests, and an Azure DevOps origin on `dev.azure.com`
+does not link pull requests addressed through `*.visualstudio.com`.
 
 Choose how commit messages and pull request titles and descriptions are written in
 **Settings → Source control & issues → Commits & pull requests**. **Repository conventions** uses the

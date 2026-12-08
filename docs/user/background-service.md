@@ -45,13 +45,6 @@ Record the service name, runtime path, working directory, `T3CODE_HOME`, bind
 address, and log destination in your own runbook. Do not place pairing links,
 session credentials, or provider secrets in a published service definition.
 
-## Connection services
-
-T3 Connect exposure and the host process have separate lifecycles. Signing out
-of T3 Connect stops cloud exposure but does not stop a desktop app, systemd user
-service, or operator-managed process. Stopping the host process does not erase
-the saved T3 Connect login.
-
 ## Host warnings
 
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
@@ -86,9 +79,6 @@ command in a terminal to inspect startup output:
 ```sh
 t3 serve
 ```
-
-For failures after signing in to T3 Connect, see
-[connection troubleshooting](./t3-connect-troubleshooting.md).
 
 ## Reclaim database space
 

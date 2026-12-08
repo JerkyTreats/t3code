@@ -8,21 +8,13 @@ in once, and you choose what it may do.
 
 ## Add T3 Code to an assistant app
 
-Open the command palette (`Cmd/Ctrl+K`) and choose **Use T3 Code in another
-app (MCP)**, or use the button in **Settings → Sharing & access**. Pick the
-app, choose what it may do, and follow the step for that app. Assistants like
-Poke and Claude run in the cloud, so the wizard first asks you to sign in to T3
-Connect and turn it on for the environment. To reach your other machines through
-the same connection, turn on **Linked environments** in Labs and
-[link them](./remote-access.md#link-another-environment).
+Add the environment's [MCP URL](#get-the-mcp-url) as a remote MCP server with
+OAuth in that app, then approve the sign-in page it opens. The **Use T3 Code in
+another app (MCP)** wizard needs T3 Connect, which this build does not include.
+To reach your other machines through the same connection, turn on **Linked
+environments** in Labs and [link them](./remote-access.md#link-another-environment).
 
-When the app opens the sign-in page, choose **Get code** in the wizard and paste
-the code there. A code works once, for 5 minutes, and approves only the level
-you chose.
-
-For an app that is not listed, choose **Something else…**, add a remote MCP
-server with OAuth in that app, and paste the URL. Apps that require their own
-client ID cannot connect.
+Apps that require their own client ID cannot connect.
 
 ## Get the MCP URL
 
@@ -34,20 +26,19 @@ example:
 https://<environment-address>/mcp
 ```
 
-When T3 Connect serves the environment, the copied URL is its T3 Connect
-address, which agents can reach from anywhere. Otherwise it uses the route this
-device is connected over, so an agent on the same device can reach it.
+The copied URL uses the route this device is connected over, so an agent on
+the same device can reach it.
 
-- **An agent on your own computers** can use `localhost` on the host, T3
-  Connect, or any `https` address, such as
+- **An agent on your own computers** can use `localhost` on the host or any
+  `https` address, such as
   [Tailscale HTTPS](./remote-access.md#tailscale-https). Signing in sends the
   agent's credentials to the environment, and agents only do that over `https`
   or to `localhost`. A plain-`http` LAN or Tailscale address, like
   `http://100.x.y.z:3773`, lets an agent find the environment but not finish
   signing in.
 - **A hosted agent**, such as ChatGPT or a bot running in the cloud, must reach
-  the environment from the internet. Use the T3 Connect address. A Tailscale
-  address only works from your own tailnet.
+  the environment from the internet over `https`. A Tailscale address only
+  works from your own tailnet.
 
 ## Approve a sign-in
 
@@ -61,8 +52,7 @@ The page names the agent and where its access goes:
 
 Only approve a sign-in you just started. A browser paired with the standard permissions, including one enrolled through the Admin portal, includes access management and can approve without a code. A browser paired with narrower permissions, or paired before access management joined the standard permissions, needs a pairing code from an authorized host operator, issued with `t3 auth pairing create`, or a fresh pairing. The app has no controls for issuing or managing credentials. The external Admin portal remains responsible for enrolled browser and Electron devices, and disabling or deleting a device there ends its access at once.
 
-A code from **Use T3 Code in another app (MCP)** already carries the level you
-picked there. With another code, choose what the agent may do here: **Auto** is
+With a code, choose what the agent may do here: **Auto** is
 selected by default, or the closest lower mode allowed by your organization’s
 policy. Approving without a code starts at **Read only**:
 
@@ -87,6 +77,11 @@ T3 Code.
   `projectId` or `threadId`.
 - To list threads across projects, call `t3_thread_list` with
   `allProjects: true`, or use `t3_thread_search`.
+- **MCP Events (`io.modelcontextprotocol/events`)**: Bots can poll, stream, or
+  subscribe via HTTPS webhooks (up to 1-hour leases; latest 1,000 milestones
+  buffered in memory) for turn, approval, guest, PR watch, and workflow events.
+  For local webhook testing, set
+  `T3CODE_MCP_WEBHOOK_ALLOWED_HOSTS=localhost,127.0.0.1` on the server.
 
 ## Claude Code
 
@@ -115,8 +110,8 @@ codex mcp login t3
 Add the environment as a custom MCP app in ChatGPT's apps settings:
 
 1. Create a new app or plugin with a custom MCP server.
-2. Set the server URL to `https://<environment-address>/mcp`, using the T3
-   Connect address.
+2. Set the server URL to `https://<environment-address>/mcp`, using an address
+   the internet can reach.
 3. Choose **OAuth** for authentication. ChatGPT discovers the rest; you do not
    need a client ID or secret.
 4. Create the app, then approve the sign-in page that opens.

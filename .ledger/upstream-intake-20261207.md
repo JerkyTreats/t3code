@@ -29,10 +29,12 @@ The selected workflow is merge and repair.
 - `INCORPORATED_UPSTREAM_RELEASE` is `0.1.14`, so provider compatibility ranges read against the release this build lands.
 - Node `26.14.0` (upstream `43c58fae01`) and pnpm `12.26.0` follow upstream's `engines` and `packageManager`. The server Dockerfile digest, the [F20 spec](../fork/F20-origin-server-image.md) and the server image safety scripts are repinned to them.
 - T3 Connect is not supported. Upstream's headless-host approval (`370da66dec`), connect-to-every-machine (`6ae7dc6141`), new-device sign-in notice (`ece5f21b17`), device approval coordinators and Connect settings are not adopted; their client-runtime `connect-device-notices` export and server `runHostEnrollment` poller are removed. F17 external Admin stays the device authority, and Connect schema migrations are kept for parity only. `apps/mobile-nitro` is not carried, because it is a trial client that depends on T3 Connect.
+- Host-alias origins stay strict under F06: repositories cloned through a host alias (`altssh.gitlab.com`, `ssh.bitbucket.org`) or linked through `*.visualstudio.com` show no linked PRs.
 - F06 exact-origin authority covers upstream's new source-control fixes, Workflows, moved threads and tracked folders. Linear and upstream's standalone Jira tracker (`5340fcfc5f`) are registered as upstream registers them; neither is bound to a git origin, so F06 does not apply to them. Repository identity stays on origin's effective fetch URL, and multi-repository projects read and change PRs on each tracked folder's own origin. Cursor Origin stays deleted and TanStack Source stays out of the registered drivers.
 - Fork-deleted service, install, update, uninstall, boot service, pinned runtime, npm release, update track switch and install-script modules, `GitHubStarPrompt`, `Migrations.test.ts`, `reconcileV2PreviewMigration.test.ts` and the fork-deleted workflows stay deleted; upstream's new workflows are not adopted.
 - Agent feedback keeps its migrations, and reporting stays off (`FeedbackOffError`).
 - Upstream translations are accepted; fork strings stay English.
+- User docs audit done: `docs/user` describes only what the fork ships, with T3 Connect, guest links, mobile notifications, TanStack Source and agent feedback reporting shown as absent, and upstream's environment naming, often-offline machines, thread moves between machines and MCP Events restored.
 - Upstream's deleted-thread purge (`91f0b32e2d`, #42119) is accepted: deleting a thread clears its conversation content, legacy v1 transcript and title, and a one-time sweep purges threads deleted before the upgrade.
 
 Accepted upstream lanes: Workflows workspace (`b338d3de25` and follow-ups); the numbered `docs/internals/` and `docs/operations/` restructure; thread moves between projects and missing-folder recovery (`cb1ea9a213`), indefinite snooze (`f875d2ab53`), history prefetch (`db11a56cfa`) and provider startup steps (`ff6b10e0a0`); the mobile and web performance waves, search, read-aloud, voice, EPUB, terminal and preview fixes; the provider runtime wave (Cursor, OpenCode, Pi, Grok, ACP, Codex, Claude, Muse, Fx); source-control provider fixes for GitHub, GitLab, Azure DevOps, Forgejo, Bitbucket and GitCafe.
@@ -120,9 +122,8 @@ A default-concurrency `pnpm test` run failed only on load: with a load average n
 
 ## Validate
 
-- Validate: repositories cloned through a host alias (`altssh.gitlab.com`, `ssh.bitbucket.org`) or linked through `*.visualstudio.com` show no linked PRs under F06; leaning to keep that strict.
 - Validate: installed desktop and server image runtime acceptance; this intake ran source gates only.
-- Validate: `pnpm lint:mobile` on a host with `ktlint`, `detekt` and SwiftLint; this merge changes 30 native mobile Kotlin and Swift files.
+- `pnpm lint:mobile` was not run on this host; it is non-blocking for this intake.
 
 ## Commit Effects
 
