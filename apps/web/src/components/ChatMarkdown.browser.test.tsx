@@ -694,7 +694,13 @@ describe("ChatMarkdown block editing", () => {
 
   it("writes nothing for unchanged text, and keeps an edit open when the text changed under it", async () => {
     setup();
-    const save = vi.fn(() => false);
+    let settleSave = (_saved: boolean) => {};
+    const save = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          settleSave = resolve;
+        }),
+    );
     await using screen = await renderText(TEXT, { onEditBlock: () => save });
     await userEvent.dblClick(screen.getByText("paragraph"));
     const editor = screen.getByRole("textbox", { name: "Markdown source" });
@@ -704,13 +710,16 @@ describe("ChatMarkdown block editing", () => {
     expect(screen.container.querySelector("textarea")).toBeNull();
 
     await userEvent.dblClick(screen.getByText("Last line"));
-    await userEvent.fill(screen.getByRole("textbox", { name: "Markdown source" }), "Changed");
+    await userEvent.fill(editor, "Changed");
+    await userEvent.keyboard("{Control>}s{/Control}");
+    // A pending save freezes the text and ignores another save.
+    await expect.element(editor).toHaveAttribute("readonly");
     await userEvent.keyboard("{Control>}s{/Control}");
     expect(save).toHaveBeenCalledExactlyOnceWith("Changed");
+    await act(async () => settleSave(false));
     await expect.element(screen.getByRole("alert")).toBeVisible();
-    await expect
-      .element(screen.getByRole("textbox", { name: "Markdown source" }))
-      .toHaveValue("Changed");
+    await expect.element(editor).not.toHaveAttribute("readonly");
+    await expect.element(editor).toHaveValue("Changed");
     await userEvent.keyboard("{Escape}");
     expect(screen.container.querySelector("textarea")).toBeNull();
     expect(screen.getByText("Last line").element()).toBeVisible();

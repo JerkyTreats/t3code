@@ -63,7 +63,7 @@ describe("topLevelBlockRanges", () => {
     ]);
   });
 
-  it("leaves out what no block accounts for and keeps the blocks after it", () => {
+  it("leaves out what no block accounts for", () => {
     const text = [
       "Intro[^1] with [a link][ref].",
       "",
@@ -77,7 +77,7 @@ describe("topLevelBlockRanges", () => {
       "",
       "## After",
     ].join("\n");
-    expect(sources(text)).toEqual(["Intro[^1] with [a link][ref].", null, "## After", null]);
+    expect(sources(text)).toEqual(["Intro[^1] with [a link][ref].", null, null, null]);
   });
 
   it("pairs no element when the renderer dropped a parsed block", () => {
@@ -95,7 +95,13 @@ describe("topLevelBlockRanges", () => {
       false,
       [null, "Alpha later"],
     ],
-    ["an HTML paragraph", "<p>Same</p>\n\nSame paragraph", false, [null, "Same paragraph"]],
+    ["an HTML paragraph", "<p>Same</p>\n\nSame paragraph", false, [null, null]],
+    [
+      "HTML that renders two elements before one that renders none",
+      "Before\n\n<p>First</p><p>Same</p>\n\nSame paragraph\n\n<script>ignored</script>",
+      false,
+      ["Before", null, null, null],
+    ],
     ["a math fence before display math", "```math\nx\n```\n\n$$\ny\n$$", true, [null, "$$\ny\n$$"]],
   ])("never gives %s a later block's source", (_name, text, math, expected) => {
     expect(sources(text, math)).toEqual(expected);

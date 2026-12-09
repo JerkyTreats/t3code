@@ -38,7 +38,10 @@ export function topLevelBlockRanges(
   const elements = tree.children.filter((child) => child.type === "element");
   const paired = elements.filter((child) => child.properties.dataFootnotes === undefined);
   if (paired.length !== blocks.length) return elements.map(() => null);
+  // Raw HTML renders any number of elements, so nothing pairs from the first HTML block on.
+  const firstHtml = blocks.findIndex((block) => block.tag === null);
   return elements.map((child, index) => {
+    if (firstHtml !== -1 && index >= firstHtml) return null;
     const block = blocks[index];
     if (!block || block.tag !== child.tagName) return null;
     // Rendered math holds glyphs, not its TeX.

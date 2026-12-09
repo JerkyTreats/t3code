@@ -1226,9 +1226,20 @@ function MarkdownBlockEditor({
   const gt = useGT();
   const [draft, setDraft] = useState(source);
   const [conflict, setConflict] = useState(false);
+  // While a save is in flight the draft is frozen, so nothing typed is lost when it closes.
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const finish = async () => {
-    if (draft === source || (await save(draft))) onClose();
-    else setConflict(true);
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      if (draft === source || (await save(draft))) onClose();
+      else setConflict(true);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
   return (
     <div data-markdown-block-editor="">
@@ -1236,6 +1247,7 @@ function MarkdownBlockEditor({
         autoFocus
         aria-label={gt`Markdown source`}
         spellCheck={false}
+        readOnly={saving}
         value={draft}
         onChange={(event) => setDraft(event.currentTarget.value)}
         onBlur={() => void finish()}
