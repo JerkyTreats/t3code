@@ -1233,13 +1233,16 @@ function MarkdownBlockEditor({
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
-    try {
-      if (draft === source || (await save(draft))) onClose();
-      else setConflict(true);
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+    // A failed save keeps the editor open like a conflict. No try/finally: React Compiler rejects it.
+    const saved =
+      draft === source ||
+      (await Promise.resolve()
+        .then(() => save(draft))
+        .catch(() => false));
+    savingRef.current = false;
+    setSaving(false);
+    if (saved) onClose();
+    else setConflict(true);
   };
   return (
     <div data-markdown-block-editor="">
