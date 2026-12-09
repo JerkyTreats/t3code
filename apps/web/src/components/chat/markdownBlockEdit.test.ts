@@ -67,11 +67,7 @@ describe("topLevelBlockRanges", () => {
     const text = [
       "Intro[^1] with [a link][ref].",
       "",
-      "<details><summary>More</summary>",
-      "",
-      "Inside",
-      "",
-      "</details>",
+      "<details><summary>More</summary>Inside</details>",
       "",
       "<!-- note -->",
       "",
@@ -84,15 +80,25 @@ describe("topLevelBlockRanges", () => {
     expect(sources(text)).toEqual(["Intro[^1] with [a link][ref].", null, "## After", null]);
   });
 
-  it("skips a parsed block the renderer dropped instead of shifting the rest onto it", () => {
+  it("pairs no element when the renderer dropped a parsed block", () => {
     const text = "Seed only\n\nFirst kept\n\nSecond kept";
     const tree = markdownTree(text);
     const kept = { ...tree, children: tree.children.slice(2) };
     const ranges = topLevelBlockRanges(kept, markdownTopLevelBlocks(text, { math: false }), text);
-    expect(ranges.map((range) => range && text.slice(range.start, range.end))).toEqual([
-      "First kept",
-      "Second kept",
-    ]);
+    expect(ranges).toEqual([null, null]);
+  });
+
+  it.each([
+    [
+      "an entity the rendered word lacks in source",
+      "&#65;lpha\n\nAlpha later",
+      false,
+      [null, "Alpha later"],
+    ],
+    ["an HTML paragraph", "<p>Same</p>\n\nSame paragraph", false, [null, "Same paragraph"]],
+    ["a math fence before display math", "```math\nx\n```\n\n$$\ny\n$$", true, [null, "$$\ny\n$$"]],
+  ])("never gives %s a later block's source", (_name, text, math, expected) => {
+    expect(sources(text, math)).toEqual(expected);
   });
 });
 

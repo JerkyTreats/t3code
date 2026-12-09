@@ -340,6 +340,12 @@ describe("a markdown card on the board", () => {
     await act(async () => second.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     const editor = page.getByRole("textbox", { name: "Markdown source" });
     await expect.element(editor).toHaveValue("Second");
+    // A click inside the editor reaches the board through the portal and must leave focus there.
+    const textarea = editor.element();
+    await act(async () =>
+      textarea.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })),
+    );
+    expect(document.activeElement).toBe(textarea);
     await userEvent.fill(editor, "Second\nthird\nfourth\nfifth");
     await userEvent.keyboard("{Escape}");
 

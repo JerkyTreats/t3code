@@ -152,6 +152,7 @@ import {
   getOptimisticProjectFileQueryData,
   getProjectFileContents,
   getProjectFileQueryAtom,
+  readProjectFileContentsFresh,
   setProjectFileQueryData,
   useProjectFileQuery,
 } from "./projectFilesQueryState";
@@ -1289,8 +1290,9 @@ function RenderedMarkdownSurface({
     : ({ start, end, source }: MarkdownBlock) => {
         const atStart = readContents();
         if (atStart.slice(start, end) !== source) return undefined;
-        return (next: string) => {
-          if (readContents() !== atStart) return false;
+        return async (next: string) => {
+          const current = await readProjectFileContentsFresh(environmentId, cwd, relativePath);
+          if (current !== atStart || readContents() !== atStart) return false;
           const nextContents = spliceMarkdownBlock(atStart, start, end, next);
           setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
           changeFileSaveSession(saveTarget, nextContents);

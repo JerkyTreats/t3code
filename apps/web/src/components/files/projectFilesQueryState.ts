@@ -9,9 +9,10 @@ import {
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -122,6 +123,23 @@ export function getProjectFileContents(
   const result = appAtomRegistry.get(getProjectFileQueryAtom(environmentId, cwd, relativePath));
   const data = Option.getOrUndefined(AsyncResult.value(result));
   return data?.exists === false ? undefined : data?.contents;
+}
+
+/** Reads the file from the server again, past cached and unsaved contents; null when it fails. */
+export function readProjectFileContentsFresh(
+  environmentId: EnvironmentId,
+  cwd: string,
+  relativePath: string,
+): Promise<string | null> {
+  const atom = getProjectFileQueryAtom(environmentId, cwd, relativePath);
+  appAtomRegistry.refresh(atom);
+  return Effect.runPromise(
+    AtomRegistry.getResult(appAtomRegistry, atom, { suspendOnWaiting: true }).pipe(
+      Effect.map((data) => (data.exists === false ? null : data.contents)),
+      Effect.timeout("10 seconds"),
+      Effect.orElseSucceed(() => null),
+    ),
+  );
 }
 
 export function getUnsavedProjectFileQueryData(

@@ -9,7 +9,7 @@ export interface MarkdownBlock {
 }
 
 /** Saves a block's new source; false when the text changed since editing began. */
-export type MarkdownBlockSave = (next: string) => boolean;
+export type MarkdownBlockSave = (next: string) => boolean | Promise<boolean>;
 
 const FIRST_WORD = /[\p{L}\p{N}]{1,16}/u;
 
@@ -25,28 +25,26 @@ function firstWord(node: ElementContent): string | undefined {
 }
 
 /**
- * The source range of each top-level element of `tree`, in element order, or null for one no
- * block accounts for, such as raw HTML or the footnotes section. Each element takes the next of
- * `blocks`, parsed from `text`, that renders as its tag and holds the element's first word.
+ * The source range of each top-level element of `tree`, in element order, or null for one that
+ * cannot be edited. The nth element pairs with the nth of `blocks`, parsed from `text`, when it
+ * renders as that block's tag and the block holds the element's first word. The trailing
+ * footnotes section has no block. When the counts differ, no element pairs.
  */
 export function topLevelBlockRanges(
   tree: Root,
   blocks: ReadonlyArray<MarkdownTopLevelBlock>,
   text: string,
 ): ReadonlyArray<{ readonly start: number; readonly end: number } | null> {
-  let next = 0;
-  return tree.children.flatMap((child) => {
-    if (child.type !== "element") return [];
+  const elements = tree.children.filter((child) => child.type === "element");
+  const paired = elements.filter((child) => child.properties.dataFootnotes === undefined);
+  if (paired.length !== blocks.length) return elements.map(() => null);
+  return elements.map((child, index) => {
+    const block = blocks[index];
+    if (!block || block.tag !== child.tagName) return null;
     // Rendered math holds glyphs, not its TeX.
     const word = child.tagName === "svg" ? undefined : firstWord(child);
-    for (let index = next; index < blocks.length; index++) {
-      const { tag, start, end } = blocks[index]!;
-      if (tag !== child.tagName) continue;
-      if (word !== undefined && !text.slice(start, end).includes(word)) continue;
-      next = index + 1;
-      return [{ start, end }];
-    }
-    return [null];
+    if (word !== undefined && !text.slice(block.start, block.end).includes(word)) return null;
+    return { start: block.start, end: block.end };
   });
 }
 

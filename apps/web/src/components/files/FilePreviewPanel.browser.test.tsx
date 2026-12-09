@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   readError: null as ProjectReadFileError | null,
   fileRefresh: vi.fn(),
   optimistic: null as ProjectReadFileResult | null,
+  /** The file on the server when it differs from the cached `file`. */
+  serverContents: null as string | null,
   writeFile: vi.fn(),
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
   assetUrlForRevision: null as
@@ -174,6 +176,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
   }),
   getOptimisticProjectFileQueryData: () => state.optimistic,
   getProjectFileContents: () => (state.optimistic ?? state.file)?.contents,
+  readProjectFileContentsFresh: async () => state.serverContents ?? state.file?.contents ?? null,
   getUnsavedProjectFileQueryData: () => null,
   setProjectFileQueryData: (
     _environmentId: EnvironmentId,
@@ -200,6 +203,7 @@ function setup() {
   state.readError = null;
   state.fileRefresh.mockReset();
   state.optimistic = null;
+  state.serverContents = null;
   state.assetUrl = { _tag: "Loading" };
   state.assetUrlForRevision = null;
   state.assetResources = [];
@@ -720,14 +724,19 @@ describe("rendered Markdown block edits", () => {
     });
   });
 
-  it("keeps the edit open instead of overwriting a file that changed on disk", async () => {
+  it.each([
+    ["the cache already shows", false],
+    ["only the server has", true],
+  ])("keeps the edit open when %s newer contents", async (_name, staleCache) => {
     using _settings = setup();
     await using screen = await render(markdownPreview(false, CONTENTS, "notes.md"));
     await expect.element(screen.getByText("Keep this.")).toBeVisible();
     await userEvent.dblClick(screen.getByText("Keep this."));
     const editor = screen.getByRole("textbox", { name: "Markdown source" });
     await userEvent.fill(editor, "Mine");
-    state.file = { ...state.file!, contents: "# Notes\n\nAn agent wrote this.\n" };
+    const external = "# Notes\n\nAn agent wrote this.\n";
+    if (staleCache) state.serverContents = external;
+    else state.file = { ...state.file!, contents: external };
     using _timers = fakeTimers();
     await act(async () => (editor.element() as HTMLTextAreaElement).blur());
     await vi.advanceTimersByTimeAsync(500);

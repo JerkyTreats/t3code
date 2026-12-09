@@ -1226,8 +1226,8 @@ function MarkdownBlockEditor({
   const gt = useGT();
   const [draft, setDraft] = useState(source);
   const [conflict, setConflict] = useState(false);
-  const finish = () => {
-    if (draft === source || save(draft)) onClose();
+  const finish = async () => {
+    if (draft === source || (await save(draft))) onClose();
     else setConflict(true);
   };
   return (
@@ -1238,7 +1238,7 @@ function MarkdownBlockEditor({
         spellCheck={false}
         value={draft}
         onChange={(event) => setDraft(event.currentTarget.value)}
-        onBlur={finish}
+        onBlur={() => void finish()}
         onKeyDown={(event) => {
           // The board and panel shortcuts must not act on typing here.
           event.stopPropagation();
@@ -1246,7 +1246,7 @@ function MarkdownBlockEditor({
           if (event.key !== "Escape" && !saveKey) return;
           event.preventDefault();
           if (conflict && event.key === "Escape") onClose();
-          else finish();
+          else void finish();
         }}
         className="field-sizing-content block w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs leading-relaxed text-foreground outline-none"
       />
