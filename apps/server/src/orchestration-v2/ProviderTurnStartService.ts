@@ -57,6 +57,7 @@ import {
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ThreadCanvasStore from "../canvas/ThreadCanvasStore.ts";
+import { withPreviewFileEdits } from "../workspace/PreviewFileEdits.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
@@ -1532,7 +1533,11 @@ export const layer: Layer.Layer<
                 message: message.text,
                 picture: session.driver === "codex" || session.driver === "claudeAgent",
               })
-              .pipe(Effect.orElseSucceed(() => ThreadCanvasStore.EMPTY_CANVAS_DELIVERY))
+              .pipe(
+                Effect.orElseSucceed(() => ThreadCanvasStore.EMPTY_CANVAS_DELIVERY),
+                // Edits the user made in the file preview join the canvas note.
+                Effect.flatMap(withPreviewFileEdits(input.threadId)),
+              )
           : ThreadCanvasStore.EMPTY_CANVAS_DELIVERY;
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),

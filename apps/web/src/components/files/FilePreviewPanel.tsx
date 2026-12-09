@@ -1295,7 +1295,12 @@ function RenderedMarkdownSurface({
           if (current !== atStart || readContents() !== atStart) return false;
           const nextContents = spliceMarkdownBlock(atStart, start, end, next);
           setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
-          changeFileSaveSession(saveTarget, nextContents);
+          // The thread's agent hears of the edit when the thread runs where the file lives.
+          changeFileSaveSession(
+            saveTarget,
+            nextContents,
+            threadRef.environmentId === environmentId ? threadRef.threadId : undefined,
+          );
           return true;
         };
       };

@@ -558,6 +558,8 @@ export const ProjectWriteFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
+  /** The thread whose file preview made this edit; its agent hears of it on its next turn. */
+  threadId: Schema.optional(ThreadId),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 

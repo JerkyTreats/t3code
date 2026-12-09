@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ThreadCanvasStore from "../canvas/ThreadCanvasStore.ts";
+import { withPreviewFileEdits } from "../workspace/PreviewFileEdits.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -460,7 +461,11 @@ export const layer: Layer.Layer<
                     message: message.text,
                     picture: driver === "codex" || driver === "claudeAgent",
                   })
-                  .pipe(Effect.orElseSucceed(() => ThreadCanvasStore.EMPTY_CANVAS_DELIVERY))
+                  .pipe(
+                    Effect.orElseSucceed(() => ThreadCanvasStore.EMPTY_CANVAS_DELIVERY),
+                    // Edits the user made in the file preview join the canvas note.
+                    Effect.flatMap(withPreviewFileEdits(input.threadId)),
+                  )
               : ThreadCanvasStore.EMPTY_CANVAS_DELIVERY;
           const steerText = withMessageSenderNote(
             message,

@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -65,6 +65,17 @@ describe("file save sessions", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(h.writes()).toEqual([[target, "ab"]]);
     expect(h.onPendingChange).toHaveBeenLastCalledWith("file.txt", false);
+    // A file preview edit names its thread on the write that carries it, and only that write.
+    h.sessions.change(target, "abc", ThreadId.make("thread-preview"));
+    await vi.advanceTimersByTimeAsync(500);
+    h.sessions.change(target, "abcd");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(
+      h.persist.mock.calls.slice(1).map(([, contents, threadId]) => [contents, threadId]),
+    ).toEqual([
+      ["abc", "thread-preview"],
+      ["abcd", undefined],
+    ]);
   });
 
   it("flushes on the last release and drops edits from retired editors", async () => {

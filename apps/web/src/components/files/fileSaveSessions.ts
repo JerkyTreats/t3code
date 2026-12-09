@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthFilesystemWriteScope, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -38,6 +38,7 @@ export interface FileSaveSessionDeps {
   readonly persist: (
     target: FileSaveTarget,
     contents: string,
+    threadId: ThreadId | undefined,
   ) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly confirm: (target: FileSaveTarget, contents: string) => boolean;
   /**
@@ -60,6 +61,8 @@ interface FileSaveSession {
   leases: number;
   /** The last release flushed, and the session stays open until that settles. */
   flushingOnRelease: boolean;
+  /** The thread whose file preview made an edit not yet written; each edit is a new entry. */
+  editedInThread: { readonly threadId: ThreadId } | null;
 }
 
 /**
@@ -89,7 +92,14 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       onPendingChange: (pending) => {
         for (const listener of listeners.keys()) listener(target.relativePath, pending);
       },
-      persist: (contents) => deps.persist(target, contents),
+      persist: async (contents) => {
+        const edited = session.editedInThread;
+        const result = await deps.persist(target, contents, edited?.threadId);
+        if (result._tag === "Success" && session.editedInThread === edited) {
+          session.editedInThread = null;
+        }
+        return result;
+      },
       // A successful write means the file saves again, so an earlier failure is outdated.
       onConfirmed: (contents) => {
         const dismissFailure = visibleFailures.get(key);
@@ -124,6 +134,7 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       unsubscribeWritable,
       leases: 0,
       flushingOnRelease: false,
+      editedInThread: null,
     };
     return session;
   };
@@ -159,10 +170,15 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
   return {
     /** Holds the file's session open until the returned release runs. */
     acquire,
-    /** Edits for a file nobody holds open are dropped, so retired editors stay inert. */
-    change(target: FileSaveTarget, contents: string): void {
+    /**
+     * Edits for a file nobody holds open are dropped, so retired editors stay inert. `threadId`
+     * names the thread whose file preview made the edit, which the write passes on to its agent.
+     */
+    change(target: FileSaveTarget, contents: string, threadId?: ThreadId): void {
       const session = sessions.get(fileSaveKey(target));
-      if (session && session.leases > 0) session.coordinator.change(contents);
+      if (!session || session.leases === 0) return;
+      if (threadId !== undefined) session.editedInThread = { threadId };
+      session.coordinator.change(contents);
     },
   };
 }
@@ -185,10 +201,10 @@ const fileSaveSessions = createFileSaveSessions({
       },
     );
   },
-  persist: ({ environmentId, cwd, relativePath }, contents) =>
+  persist: ({ environmentId, cwd, relativePath }, contents, threadId) =>
     runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
       environmentId,
-      input: { cwd, relativePath, contents },
+      input: { cwd, relativePath, contents, ...(threadId === undefined ? {} : { threadId }) },
     }),
   confirm: ({ environmentId, cwd, relativePath }, contents) =>
     confirmProjectFileQueryData(environmentId, cwd, relativePath, contents),
@@ -221,6 +237,10 @@ export function useFileSaveSession(
   );
 }
 
-export function changeFileSaveSession(target: FileSaveTarget, contents: string): void {
-  fileSaveSessions.change(target, contents);
+export function changeFileSaveSession(
+  target: FileSaveTarget,
+  contents: string,
+  threadId?: ThreadId,
+): void {
+  fileSaveSessions.change(target, contents, threadId);
 }

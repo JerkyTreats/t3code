@@ -27,6 +27,7 @@ import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
+import { PreviewFileEdits } from "./PreviewFileEdits.ts";
 import { toHostDrivePath } from "./hostDrivePath.ts";
 
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
@@ -618,6 +619,15 @@ export const make = Effect.gen(function* () {
       !input.contents.startsWith(UTF8_BOM) &&
       (yield* Effect.promise(() => startsWithUtf8Bom(realTargetPath)));
     const contents = keepsBom ? UTF8_BOM + input.contents : input.contents;
+    // An edit from a thread's file preview is diffed against the file it replaces.
+    const before =
+      input.threadId === undefined
+        ? null
+        : replacesFile
+          ? (yield* fileSystem
+              .readFileString(realTargetPath)
+              .pipe(Effect.orElseSucceed(() => ""))).replace(/^\uFEFF/, "")
+          : "";
 
     yield* fileSystem.makeDirectory(path.dirname(realTargetPath), { recursive: true }).pipe(
       Effect.mapError(
@@ -657,6 +667,14 @@ export const make = Effect.gen(function* () {
     // workspace, and the save would wait for it.
     if (!replacesFile) {
       yield* workspaceEntries.refresh(input.cwd);
+    }
+    if (input.threadId !== undefined && before !== null) {
+      yield* (yield* PreviewFileEdits).record(
+        input.threadId,
+        target.relativePath,
+        before,
+        input.contents,
+      );
     }
     return { relativePath: target.relativePath };
   });

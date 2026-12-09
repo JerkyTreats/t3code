@@ -720,6 +720,7 @@ describe("rendered Markdown block edits", () => {
         cwd: "/workspace",
         relativePath: "notes.md",
         contents: "# Notes\n\nChanged\nthis.\n\n- [ ] Task\n",
+        threadId: threadRef.threadId,
       },
     });
   });
