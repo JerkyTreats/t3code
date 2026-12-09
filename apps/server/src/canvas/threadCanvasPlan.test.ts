@@ -1,6 +1,6 @@
 import type { ThreadCanvasElement, ThreadCanvasScene, ThreadCanvasShape } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { canvasMarkStamps } from "@t3tools/shared/threadCanvasMarks";
+import { agentCardStamps, canvasMarkStamps } from "@t3tools/shared/threadCanvasMarks";
 
 import { type DrawInput, planDrawing } from "./threadCanvasPlan.ts";
 
@@ -663,7 +663,11 @@ describe("a box the user drew to hold a drawing", () => {
     // The agent grew the box itself, so the box is not news to it, and its old version record
     // gives way to a stamp of what it is now.
     expect(seen).toBeUndefined();
-    expect(seenMarks).toEqual({ frame: canvasMarkStamps(elements).get("frame") });
+    expect(seenMarks).toEqual({
+      frame: canvasMarkStamps(elements).get("frame"),
+      // The cards it wrote are stamped as written, so only the user's edits to them are news.
+      ...Object.fromEntries(agentCardStamps(elements)),
+    });
   });
 
   it("ignores an agent shape or a missing id and places the drawing as usual", () => {

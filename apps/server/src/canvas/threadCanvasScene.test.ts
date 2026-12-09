@@ -8,6 +8,7 @@ import {
   mergeCanvasElements,
   readCanvas,
 } from "./threadCanvasScene.ts";
+import { planDrawing } from "./threadCanvasPlan.ts";
 
 const scene = (elements: ThreadCanvasScene["elements"]): ThreadCanvasScene => ({
   revision: 1,
@@ -367,6 +368,42 @@ describe("describeCanvasChanges", () => {
     expect(describeCanvasChanges({ ...seen, elements: [turn, edited] }, "Hello").note).toContain(
       "Show me that",
     );
+  });
+
+  it("reports the user's edit to the agent's markdown card once, and never the agent's own rewrite", () => {
+    const draw = (from: ThreadCanvasScene, text: string): ThreadCanvasScene => {
+      const planned = planDrawing({
+        scene: from,
+        draw: { drawingId: "d", patch: true, shapes: [{ id: "plan", type: "markdown", text }] },
+        randomInt: () => 7,
+        now: 1,
+      });
+      return { ...from, elements: planned.elements, seenMarks: planned.seenMarks };
+    };
+    const editCard = (from: ThreadCanvasScene, text: string): ThreadCanvasScene => ({
+      ...from,
+      elements: from.elements.map((element) =>
+        element.id === "d/plan"
+          ? {
+              ...element,
+              version: 99,
+              customData: { ...(element.customData as object), t3Card: { kind: "markdown", text } },
+            }
+          : element,
+      ),
+    });
+    const drawn = draw(scene([turn]), "# Plan\n\n- one");
+    expect(describeCanvasChanges(drawn, "Hello").note).toBe("");
+    const edited = editCard(drawn, "# Plan\n\n- one\n- two");
+    const first = describeCanvasChanges(edited, "Hello");
+    expect(first.note).toContain('- edited your card [d/plan]: "# Plan\\n\\n- one\\n- two"');
+    expect(
+      describeCanvasChanges(
+        { ...edited, seenMarks: { ...edited.seenMarks, ...first.seenMarks } },
+        "Hello",
+      ).note,
+    ).toBe("");
+    expect(describeCanvasChanges(draw(drawn, "# Plan\n\n- three"), "Hello").note).toBe("");
   });
 
   it("tells each chat on the board only the marks nearest its card", () => {

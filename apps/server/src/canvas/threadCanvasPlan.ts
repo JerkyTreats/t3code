@@ -21,7 +21,11 @@ import {
   turnCorridorOf,
   turnSpineOf,
 } from "@t3tools/shared/threadCanvasDrawing";
-import { canvasMarkStamps, canvasMarkVersionStamps } from "@t3tools/shared/threadCanvasMarks";
+import {
+  agentCardStamps,
+  canvasMarkStamps,
+  canvasMarkVersionStamps,
+} from "@t3tools/shared/threadCanvasMarks";
 
 const GAP_PX = 32;
 const NODE_GAP_PX = 60;
@@ -690,13 +694,18 @@ export function planDrawing(input: {
 /**
  * The agent's own edits to the user's marks, like carrying one with a card or growing a box it
  * filled, are not news to the agent: a mark it had seen stays seen. A mark still known only by its
- * old version stamp takes its content stamp here when it is unchanged.
+ * old version stamp takes its content stamp here when it is unchanged. A markdown card whose text
+ * this drawing wrote is stamped as the agent wrote it, so only the user's later edits are news.
  */
 function seenAfter(
   scene: ThreadCanvasScene,
   elements: ReadonlyArray<ThreadCanvasElement>,
 ): Pick<ThreadCanvasScene, "seen" | "seenMarks"> {
-  if (scene.seen === undefined && scene.seenMarks === undefined) return {};
+  const cardsBefore = agentCardStamps(scene.elements);
+  const written = [...agentCardStamps(elements)].filter(
+    ([id, stamp]) => cardsBefore.get(id) !== stamp,
+  );
+  if (scene.seen === undefined && scene.seenMarks === undefined && written.length === 0) return {};
   const before = canvasMarkStamps(scene.elements);
   const after = canvasMarkStamps(elements);
   const seenMarks: Record<string, string> = {};
@@ -704,6 +713,7 @@ function seenAfter(
     const moved = after.get(id);
     seenMarks[id] = stamp === before.get(id) && moved !== undefined ? moved : stamp;
   }
+  for (const [id, stamp] of written) seenMarks[id] = stamp;
   const versions = canvasMarkVersionStamps(scene.elements);
   const seen: Record<string, number> = {};
   for (const [id, stamp] of Object.entries(scene.seen ?? {})) {

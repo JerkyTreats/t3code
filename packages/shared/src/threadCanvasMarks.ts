@@ -206,6 +206,23 @@ function markStamps(elements: ReadonlyArray<object>, byOverlap: boolean) {
 }
 
 /**
+ * Each agent markdown card by id, stamped with its text. `seenMarks` keeps these beside the marks'
+ * stamps, so a card whose text no longer matches was edited by the user.
+ */
+export function agentCardStamps(elements: ReadonlyArray<object>): ReadonlyMap<string, string> {
+  const stamps = new Map<string, string>();
+  for (const element of elements) {
+    const fields = fieldsOf(element);
+    const card = fieldsOf(fieldsOf(fields.customData).t3Card);
+    if (!isLive(fields) || fieldsOf(fields.customData).t3Drawing === undefined) continue;
+    if (card.kind === "markdown" && typeof card.text === "string") {
+      stamps.set(String(fields.id), hashOf(`card:${card.text}`));
+    }
+  }
+  return stamps;
+}
+
+/**
  * What the agent knows of the user's marks. `seenMarks` holds content stamps; `seen` holds the
  * version sums boards recorded before them, which only `canvasMarksSeenOnLoad` reads.
  */

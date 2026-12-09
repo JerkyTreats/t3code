@@ -1,7 +1,11 @@
 import type { ThreadCanvasElement, ThreadCanvasScene } from "@t3tools/contracts";
 import { type CanvasSurfaceCard, canvasSurfaceCardOf } from "@t3tools/shared/canvasSurfaceCard";
 import { isStaleDrawingCopy, turnAnchorOf, turnSpineOf } from "@t3tools/shared/threadCanvasDrawing";
-import { canvasMarkStamps, unseenCanvasMarkIds } from "@t3tools/shared/threadCanvasMarks";
+import {
+  agentCardStamps,
+  canvasMarkStamps,
+  unseenCanvasMarkIds,
+} from "@t3tools/shared/threadCanvasMarks";
 
 import { originOf } from "./threadCanvasPlan.ts";
 
@@ -381,9 +385,17 @@ export function describeCanvasChanges(
   const addressed = (id: string) => (owners.get(id) ?? null) === reader;
   const stamps = canvasMarkStamps(scene.elements);
   const unseen = unseenCanvasMarkIds(scene.elements, scene, stamps);
-  const marks = describeCanvas(scene)
-    .elements.filter((element) => element.drawnBy === "user" && addressed(element.id))
-    .toSorted((left, right) => left.y - right.y);
+  const described = describeCanvas(scene).elements.toSorted((left, right) => left.y - right.y);
+  const marks = described.filter((element) => element.drawnBy === "user" && addressed(element.id));
+  // The reader's markdown cards whose text the user changed since the agent wrote or saw it.
+  const cardStamps = agentCardStamps(scene.elements);
+  const editedCards = described.filter((element) => {
+    const recorded = scene.seenMarks?.[element.id];
+    const stamp = cardStamps.get(element.id);
+    return (
+      addressed(element.id) && recorded !== undefined && stamp !== undefined && recorded !== stamp
+    );
+  });
   const isFresh = (mark: (typeof marks)[number]) => unseen.has(mark.id);
   const asked = message.trim();
   const sentNotes = marks.filter((mark) => {
@@ -402,6 +414,7 @@ export function describeCanvasChanges(
     const id = idOf(element);
     return id !== undefined &&
       element.isDeleted === true &&
+      recordOf(element.customData).t3Drawing === undefined &&
       addressed(id) &&
       known(id) &&
       !liveIds.has(id) &&
@@ -415,8 +428,18 @@ export function describeCanvasChanges(
   });
   const told =
     delivered ??
-    new Set([...fresh.slice(0, NOTE_MAX_CHANGES), ...sentNotes].map((mark) => mark.id));
-  const lines = [...fresh.map(describeMark), ...removed];
+    new Set(
+      [
+        ...fresh.slice(0, NOTE_MAX_CHANGES),
+        ...editedCards.slice(0, Math.max(0, NOTE_MAX_CHANGES - fresh.length)),
+        ...sentNotes,
+      ].map((mark) => mark.id),
+    );
+  const lines = [
+    ...fresh.map(describeMark),
+    ...editedCards.map((card) => `- edited your card [${card.id}]: ${quoted(card.text ?? "")}`),
+    ...removed,
+  ];
   const shown = lines.slice(0, NOTE_MAX_CHANGES);
   if (lines.length > shown.length) {
     shown.push(`- and ${lines.length - shown.length} more; canvas_read lists them`);
@@ -436,18 +459,25 @@ export function describeCanvasChanges(
   ];
   return {
     note: sections.join("\n\n"),
-    // The reader's marks only, merged into what the other chats on the board have seen.
-    seenMarks: Object.fromEntries(
-      marks.flatMap((mark) => {
+    // The reader's marks only, merged into what the other chats on the board have seen, and the
+    // edited cards it was told about, stamped as they read now.
+    seenMarks: Object.fromEntries([
+      ...marks.flatMap((mark) => {
         const stamp = stamps.get(mark.id);
         return stamp === undefined || (isFresh(mark) && !told.has(mark.id))
           ? []
-          : [[mark.id, stamp]];
+          : [[mark.id, stamp] as const];
       }),
-    ),
+      ...editedCards.flatMap((card) => {
+        const stamp = cardStamps.get(card.id);
+        return stamp === undefined || !told.has(card.id) ? [] : [[card.id, stamp] as const];
+      }),
+    ]),
     // A read lists no removals; the note names them after the fresh marks, up to its cap.
     forget:
-      delivered === undefined ? forget.slice(0, Math.max(0, NOTE_MAX_CHANGES - fresh.length)) : [],
+      delivered === undefined
+        ? forget.slice(0, Math.max(0, NOTE_MAX_CHANGES - fresh.length - editedCards.length))
+        : [],
     sketched: fresh.some((mark) => mark.text === undefined),
   };
 }
