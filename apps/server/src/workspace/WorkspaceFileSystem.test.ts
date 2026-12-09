@@ -533,6 +533,16 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           // A write from anywhere else, such as code mode, names no thread and is not reported.
           yield* save("# Plan\n");
           expect((yield* nextTurn).note).toBe("");
+          // The agent's change between two preview edits stays out of both diffs.
+          yield* save("# Plan\n\nuser\n", threadId);
+          yield* save("# Plan\n\nuser\nagent\n");
+          yield* save("# Plan\n\nuser\nagent\nuser again\n", threadId);
+          const split = yield* nextTurn;
+          expect(split.note).not.toContain("+agent");
+          expect(split.note).toContain("+user\n");
+          expect(split.note).toContain("+user again");
+          yield* split.acknowledge;
+          expect((yield* nextTurn).note).toBe("");
         }).pipe(Effect.provideService(PreviewFileEdits, makePreviewFileEdits())),
     );
 

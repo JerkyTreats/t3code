@@ -27,25 +27,31 @@ function diffOf({ before, after }: FileEdit) {
 
 /**
  * Edits the user made to files in a thread's file preview, held in memory until that thread's next
- * turn tells its agent. Several edits to one file before then read as one, from the file as the
- * agent last knew it.
+ * turn tells its agent. Back-to-back edits to one file read as one; when something else changed the
+ * file between two edits, each stays its own diff so the agent's own change never reads as the user's.
  */
 export function makePreviewFileEdits() {
-  const pending = new Map<ThreadId, Map<string, FileEdit>>();
+  const pending = new Map<ThreadId, Map<string, FileEdit[]>>();
   return {
     record: (threadId: ThreadId, relativePath: string, before: string, after: string) =>
       Effect.sync(() => {
-        const files = pending.get(threadId) ?? new Map<string, FileEdit>();
-        files.set(relativePath, { before: files.get(relativePath)?.before ?? before, after });
+        const files = pending.get(threadId) ?? new Map<string, FileEdit[]>();
+        const edits = files.get(relativePath) ?? [];
+        const last = edits.at(-1);
+        if (last?.after === before) edits[edits.length - 1] = { before: last.before, after };
+        else edits.push({ before, after });
+        files.set(relativePath, edits);
         pending.set(threadId, files);
       }),
     /** The note for a thread's next turn. `acknowledge` clears the edits it listed once sent. */
     deliver: (threadId: ThreadId) =>
       Effect.sync(() => {
-        const edits = [...(pending.get(threadId) ?? [])].flatMap(([path, edit]) => {
-          const diff = diffOf(edit);
-          return diff === "" ? [] : [{ path, edit, diff }];
-        });
+        const edits = [...(pending.get(threadId) ?? [])].flatMap(([path, fileEdits]) =>
+          fileEdits.flatMap((edit, index) => {
+            const diff = diffOf(edit);
+            return diff === "" ? [] : [{ path, index, edit, diff }];
+          }),
+        );
         const listed = edits.slice(0, NOTE_MAX_FILES);
         const sections = listed.map(
           ({ path, diff }) =>
@@ -59,11 +65,20 @@ export function makePreviewFileEdits() {
           // An edit made after this note stays, as a change from what the note showed.
           acknowledge: Effect.sync(() => {
             const files = pending.get(threadId);
-            for (const { path, edit } of listed) {
-              const current = files?.get(path);
-              if (current === undefined) continue;
-              if (current.after === edit.after) files?.delete(path);
-              else files?.set(path, { before: edit.after, after: current.after });
+            const told = new Set<FileEdit>();
+            for (const { path, index, edit } of listed) {
+              const edits = files?.get(path);
+              const current = edits?.[index];
+              if (current === edit) told.add(edit);
+              // Extended since the note: keep only what the note did not show.
+              else if (edits && current?.before === edit.before) {
+                edits[index] = { before: edit.after, after: current.after };
+              }
+            }
+            for (const [path, edits] of files ?? []) {
+              const rest = edits.filter((edit) => !told.has(edit));
+              if (rest.length === 0) files?.delete(path);
+              else files?.set(path, rest);
             }
             if (files?.size === 0) pending.delete(threadId);
           }),
