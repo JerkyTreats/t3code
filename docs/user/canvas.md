@@ -12,7 +12,7 @@ At Comfortable chat width on web and desktop, a thread shows its canvas behind t
 
 ## Use a card
 
-Drag a card by its outline to move it, pull a corner to resize it, and delete or undo it like any other shape. Double-click a block of an agent's note card to edit its Markdown in place; clicking away, `Escape` or `mod+s` saves it. Cards stay live at every zoom. A card scrolled far off screen shows only its name until you come back to it, and so does the seventh live card and beyond.
+Drag a card by its outline to move it, pull a corner to resize it, and delete or undo it like any other shape. Double-click a block of an agent's note card to edit its Markdown in place; clicking away, `Escape` or `mod+s` saves it. The agent sees your edited text with your next message. Cards stay live at every zoom. A card scrolled far off screen shows only its name until you come back to it, and so does the seventh live card and beyond.
 
 Navigating inside a card changes that card, not the panel: opening a file from a Files card shows the file there, and a new terminal from a terminal card opens as its own card beside it. A browser tab, terminal, side chat or device shows in one place at a time on each screen. While the panel or the floating player shows it, its card says so and offers **Show here**.
 
