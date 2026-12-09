@@ -663,6 +663,60 @@ describe("ChatMarkdown streaming", () => {
   });
 });
 
+describe("ChatMarkdown block editing", () => {
+  const TEXT = "# Title\n\nFirst *paragraph*.\n\n```ts\nconst a = 1;\n```\n\nLast line";
+
+  it("edits one block's exact source in place and saves the new text when it loses focus", async () => {
+    setup();
+    const saves: string[] = [];
+    const onEditBlock = vi.fn(() => (next: string) => {
+      saves.push(next);
+      return true;
+    });
+    await using screen = await renderText(TEXT, { onEditBlock });
+    await userEvent.dblClick(screen.getByText("const a = 1;", { exact: false }));
+    const editor = screen.getByRole("textbox", { name: "Markdown source" });
+    await expect.element(editor).toHaveValue("```ts\nconst a = 1;\n```");
+    expect(onEditBlock).toHaveBeenCalledExactlyOnceWith({
+      start: TEXT.indexOf("```"),
+      end: TEXT.indexOf("\n\nLast"),
+      source: "```ts\nconst a = 1;\n```",
+    });
+    // Only that block turns into source; the rest stays rendered.
+    expect(screen.container.querySelector("h1")?.textContent).toBe("Title");
+    expect(screen.container.querySelector("em")?.textContent).toBe("paragraph");
+
+    await userEvent.fill(editor, "```ts\nconst a = 2;\n```");
+    await userEvent.click(screen.getByText("Last line"));
+    expect(saves).toEqual(["```ts\nconst a = 2;\n```"]);
+    expect(screen.container.querySelector("textarea")).toBeNull();
+  });
+
+  it("writes nothing for unchanged text, and keeps an edit open when the text changed under it", async () => {
+    setup();
+    const save = vi.fn(() => false);
+    await using screen = await renderText(TEXT, { onEditBlock: () => save });
+    await userEvent.dblClick(screen.getByText("paragraph"));
+    const editor = screen.getByRole("textbox", { name: "Markdown source" });
+    await expect.element(editor).toHaveValue("First *paragraph*.");
+    await userEvent.keyboard("{Escape}");
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.container.querySelector("textarea")).toBeNull();
+
+    await userEvent.dblClick(screen.getByText("Last line"));
+    await userEvent.fill(screen.getByRole("textbox", { name: "Markdown source" }), "Changed");
+    await userEvent.keyboard("{Control>}s{/Control}");
+    expect(save).toHaveBeenCalledExactlyOnceWith("Changed");
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Markdown source" }))
+      .toHaveValue("Changed");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.container.querySelector("textarea")).toBeNull();
+    expect(screen.getByText("Last line").element()).toBeVisible();
+  });
+});
+
 describe("ChatMarkdown workspace file opens", () => {
   const threadRef = {
     environmentId: EnvironmentId.make("workspace"),

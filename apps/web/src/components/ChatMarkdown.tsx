@@ -84,6 +84,7 @@ import React, {
   Suspense,
   type ComponentProps,
   type ClipboardEvent as ReactClipboardEvent,
+  type MouseEvent as ReactMouseEvent,
   use,
   memo,
   useEffect,
@@ -250,6 +251,13 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
+import { markdownTopLevelBlocks } from "@t3tools/shared/markdownBlocks";
+import {
+  blockEditorSlot,
+  topLevelBlockRanges,
+  type MarkdownBlock,
+  type MarkdownBlockSave,
+} from "./chat/markdownBlockEdit";
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
@@ -266,6 +274,9 @@ interface ChatMarkdownProps {
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
+  /** Double-clicking a top-level block edits its source. Returns that block's save, or nothing
+      when the block cannot be edited. */
+  onEditBlock?: ((block: MarkdownBlock) => MarkdownBlockSave | undefined) | undefined;
   isStreaming?: boolean;
   /** Identifies a streaming reply across remounts, so text already shown does not fade in again. */
   streamingId?: string | undefined;
@@ -1201,6 +1212,52 @@ const ChatMarkdownRendererContext = React.createContext<
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
+
+/** A block's source in a textarea; leaving it, Escape or Cmd/Ctrl+S saves and closes it. */
+function MarkdownBlockEditor({
+  source,
+  save,
+  onClose,
+}: {
+  source: string;
+  save: MarkdownBlockSave;
+  onClose: () => void;
+}) {
+  const gt = useGT();
+  const [draft, setDraft] = useState(source);
+  const [conflict, setConflict] = useState(false);
+  const finish = () => {
+    if (draft === source || save(draft)) onClose();
+    else setConflict(true);
+  };
+  return (
+    <div data-markdown-block-editor="">
+      <textarea
+        autoFocus
+        aria-label={gt`Markdown source`}
+        spellCheck={false}
+        value={draft}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={finish}
+        onKeyDown={(event) => {
+          // The board and panel shortcuts must not act on typing here.
+          event.stopPropagation();
+          const saveKey = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";
+          if (event.key !== "Escape" && !saveKey) return;
+          event.preventDefault();
+          if (conflict && event.key === "Escape") onClose();
+          else finish();
+        }}
+        className="field-sizing-content block w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs leading-relaxed text-foreground outline-none"
+      />
+      {conflict ? (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {gt`This changed since you started editing, so your edit was not saved. Copy it, then press Escape to discard it.`}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -2258,11 +2315,14 @@ const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
   cache,
+  blockEditor,
 }: {
   text: string;
   markdown: WordsHastOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
+  /** The open block editor and the top-level element it stands in for. */
+  blockEditor?: { readonly elementIndex: number; readonly editor: ReactNode } | null;
 }) {
   const render = markdownRenderer(markdown);
   const entry = render.parse(text);
@@ -2271,13 +2331,15 @@ const MarkdownSource = memo(function MarkdownSource({
     if (cache) render.remember(text, entry);
   }, [render, text, entry, cache]);
   const islandState = use(ChatMarkdownRendererContext);
-  return (
-    <ChatMarkdownTextContext value={text}>
-      {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
-        : render.element(entry)}
-    </ChatMarkdownTextContext>
-  );
+  let rendered = islandState
+    ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+    : render.element(entry);
+  // The rendered children line up with the tree's, so the editor takes its block's place.
+  if (blockEditor && Array.isArray(rendered)) {
+    const slot = blockEditorSlot(entry.tree, blockEditor.elementIndex);
+    rendered = rendered.toSpliced(slot.index, slot.replaces ? 1 : 0, blockEditor.editor);
+  }
+  return <ChatMarkdownTextContext value={text}>{rendered}</ChatMarkdownTextContext>;
 });
 
 function ChatMarkdown({
@@ -2302,7 +2364,11 @@ function ChatMarkdown({
   // Streaming re-renders only the last block; offsets for task edits, and extensions that read
   // the whole message, need the whole text.
   const streamingBlocks =
-    props.isStreaming === true && !inline && extensions === NO_EXTENSIONS && !props.onTaskListChange
+    props.isStreaming === true &&
+    !inline &&
+    extensions === NO_EXTENSIONS &&
+    !props.onTaskListChange &&
+    !props.onEditBlock
       ? (splitMarkdownBlocks(text) ?? [text])
       : null;
   const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
@@ -2318,6 +2384,48 @@ function ChatMarkdown({
     insights: renderInsights && text.includes("★ Insight"),
   });
   const blocks = streamingBlocks ?? [text];
+  const [editing, setEditing] = useState<{
+    elementIndex: number;
+    block: MarkdownBlock;
+    save: MarkdownBlockSave;
+  } | null>(null);
+  const { onEditBlock } = props;
+  const editBlockAt = (event: ReactMouseEvent<HTMLElement>) => {
+    const root = event.currentTarget;
+    const target = event.target;
+    if (!onEditBlock || !(target instanceof Element)) return;
+    // Controls inside a block keep their own double-click.
+    if (target.closest("a, button, input, textarea, select, summary, [role='button']")) return;
+    let top: Element | null = target;
+    while (top !== null && top.parentElement !== root) top = top.parentElement;
+    // Each top-level element renders as one element of the root, in order.
+    const ranges = topLevelBlockRanges(
+      markdownRenderer(markdown).parse(text).tree,
+      markdownTopLevelBlocks(text, { math: markdown.math }),
+      text,
+    );
+    if (top === null || root.children.length !== ranges.length) return;
+    const elementIndex = [...root.children].indexOf(top);
+    const range = ranges[elementIndex];
+    if (!range) return;
+    const block = { ...range, source: text.slice(range.start, range.end) };
+    const save = onEditBlock(block);
+    if (!save) return;
+    event.stopPropagation();
+    window.getSelection()?.removeAllRanges();
+    setEditing({ elementIndex, block, save });
+  };
+  const blockEditor = editing && {
+    elementIndex: editing.elementIndex,
+    editor: (
+      <MarkdownBlockEditor
+        key="markdown-block-editor"
+        source={editing.block.source}
+        save={editing.save}
+        onClose={() => setEditing(null)}
+      />
+    ),
+  };
 
   return (
     <Root
@@ -2332,6 +2440,7 @@ function ChatMarkdown({
         componentState.isStreaming && (!remounted || text !== textAtMount) ? "" : undefined
       }
       onCopy={handleCopy}
+      onDoubleClick={onEditBlock && !inline ? editBlockAt : undefined}
     >
       <ChatMarkdownRendererContext value={componentState}>
         {blocks.map((source, index) => (
@@ -2342,6 +2451,7 @@ function ChatMarkdown({
             markdown={markdown}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming || index < blocks.length - 1}
+            blockEditor={blockEditor}
           />
         ))}
       </ChatMarkdownRendererContext>

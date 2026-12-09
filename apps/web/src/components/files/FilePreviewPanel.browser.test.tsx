@@ -173,6 +173,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
     refresh: state.fileRefresh,
   }),
   getOptimisticProjectFileQueryData: () => state.optimistic,
+  getProjectFileContents: () => (state.optimistic ?? state.file)?.contents,
   getUnsavedProjectFileQueryData: () => null,
   setProjectFileQueryData: (
     _environmentId: EnvironmentId,
@@ -692,6 +693,48 @@ describe("rendered Markdown task saves", () => {
         contents: "- [x] Keep the rest of this file\n",
       },
     });
+  });
+});
+
+describe("rendered Markdown block edits", () => {
+  const CONTENTS = "# Notes\n\nKeep this.\n\n- [ ] Task\n";
+
+  it("saves an edited block over its range and keeps the rest of the file", async () => {
+    using _settings = setup();
+    await using screen = await render(markdownPreview(false, CONTENTS, "notes.md"));
+    await expect.element(screen.getByText("Keep this.")).toBeVisible();
+    await userEvent.dblClick(screen.getByText("Keep this."));
+    const editor = screen.getByRole("textbox", { name: "Markdown source" });
+    await expect.element(editor).toHaveValue("Keep this.");
+    await userEvent.fill(editor, "Changed\nthis.");
+    using _timers = fakeTimers();
+    await act(async () => (editor.element() as HTMLTextAreaElement).blur());
+    await vi.advanceTimersByTimeAsync(500);
+    expect(state.writeFile).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: {
+        cwd: "/workspace",
+        relativePath: "notes.md",
+        contents: "# Notes\n\nChanged\nthis.\n\n- [ ] Task\n",
+      },
+    });
+  });
+
+  it("keeps the edit open instead of overwriting a file that changed on disk", async () => {
+    using _settings = setup();
+    await using screen = await render(markdownPreview(false, CONTENTS, "notes.md"));
+    await expect.element(screen.getByText("Keep this.")).toBeVisible();
+    await userEvent.dblClick(screen.getByText("Keep this."));
+    const editor = screen.getByRole("textbox", { name: "Markdown source" });
+    await userEvent.fill(editor, "Mine");
+    state.file = { ...state.file!, contents: "# Notes\n\nAn agent wrote this.\n" };
+    using _timers = fakeTimers();
+    await act(async () => (editor.element() as HTMLTextAreaElement).blur());
+    await vi.advanceTimersByTimeAsync(500);
+    expect(state.writeFile).not.toHaveBeenCalled();
+    expect(state.optimistic).toBeNull();
+    expect(screen.getByRole("alert").element()).toBeVisible();
+    expect((editor.element() as HTMLTextAreaElement).value).toBe("Mine");
   });
 });
 

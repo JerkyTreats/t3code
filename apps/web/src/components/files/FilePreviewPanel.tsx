@@ -145,6 +145,7 @@ import {
   workspaceAssetResource,
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
+import { spliceMarkdownBlock, type MarkdownBlock } from "~/components/chat/markdownBlockEdit";
 import { changeFileSaveSession, useFileSaveSession } from "./fileSaveSessions";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import {
@@ -1281,6 +1282,21 @@ function RenderedMarkdownSurface({
         setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
         changeFileSaveSession(saveTarget, nextContents);
       };
+  const readContents = () => getProjectFileContents(environmentId, cwd, relativePath) ?? contents;
+  // A save writes only when the file still reads as it did at the double-click.
+  const onEditBlock = readOnly
+    ? undefined
+    : ({ start, end, source }: MarkdownBlock) => {
+        const atStart = readContents();
+        if (atStart.slice(start, end) !== source) return undefined;
+        return (next: string) => {
+          if (readContents() !== atStart) return false;
+          const nextContents = spliceMarkdownBlock(atStart, start, end, next);
+          setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
+          changeFileSaveSession(saveTarget, nextContents);
+          return true;
+        };
+      };
 
   return (
     <ChunkedMarkdown
@@ -1290,6 +1306,7 @@ function RenderedMarkdownSurface({
       threadRef={threadRef}
       workspaceMutationId={workspaceMutationId}
       onTaskListChange={onTaskListChange}
+      onEditBlock={onEditBlock}
     />
   );
 }

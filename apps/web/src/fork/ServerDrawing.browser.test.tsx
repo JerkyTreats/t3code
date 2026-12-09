@@ -5,7 +5,7 @@ import { buildDrawingElements, shapeSize } from "@t3tools/shared/threadCanvasDra
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 
 import ExcalidrawBoard from "./ExcalidrawBoard";
 import { createTurnBoard } from "./turnBoard";
@@ -290,6 +290,62 @@ describe("a markdown card on the board", () => {
 
     expect(card.style.transform).toBe("translate(412px, 212px)");
     expect(observe).not.toHaveBeenCalled();
+    layer.remove();
+  });
+
+  it("saves a block edited in place into the card and grows the card to fit", async () => {
+    localStorage.removeItem(STORAGE_KEY);
+    await page.viewport(1300, 800);
+    const turnBoard = createTurnBoard();
+    const layer = document.createElement("div");
+    document.body.append(layer);
+    turnBoard.publish(layer, []);
+    await using _ = await render(
+      <div data-board-root style={{ position: "relative", width: 1200, height: 700 }}>
+        <ExcalidrawBoard
+          draft={false}
+          storageId="server-drawing"
+          turnBoard={turnBoard}
+          canvasThread={{ environmentId: "e", threadId: "t" } as never}
+        />
+      </div>,
+    );
+    await vi.waitFor(() =>
+      expect(document.querySelector(".excalidraw__canvas.interactive")).not.toBeNull(),
+    );
+    const note: ThreadCanvasShape = { id: "note", type: "markdown", text: "DONE first\n\nSecond" };
+    sync.onScene?.({
+      revision: 1,
+      elements: buildDrawingElements({
+        drawingId: "m",
+        turn: null,
+        placed: [{ shape: note, ...shapeSize(note), x: 100, y: 100, localX: 0, localY: 0 }],
+        versionOf: () => 0,
+        randomInt: () => 7,
+        now: 1,
+      }),
+    });
+    const cardText = () =>
+      (saved("m/note") as { customData?: { t3Card?: { text?: string } } } | undefined)?.customData
+        ?.t3Card?.text;
+    await vi.waitFor(() => expect(cardText()).toBe("DONE first\n\nSecond"));
+    const heightBefore = saved("m/note")!.height;
+    const second = await vi.waitFor(() => {
+      const found = [...layer.querySelectorAll("p")].find((p) => p.textContent === "Second");
+      expect(found).toBeDefined();
+      return found!;
+    });
+
+    // This harness's layer sits under the board's canvas, so the double-click goes to the text.
+    await act(async () => second.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    const editor = page.getByRole("textbox", { name: "Markdown source" });
+    await expect.element(editor).toHaveValue("Second");
+    await userEvent.fill(editor, "Second\nthird\nfourth\nfifth");
+    await userEvent.keyboard("{Escape}");
+
+    await vi.waitFor(() => expect(cardText()).toBe("DONE first\n\nSecond\nthird\nfourth\nfifth"));
+    await vi.waitFor(() => expect(saved("m/note")!.height).toBeGreaterThan(heightBefore));
+    expect(layer.querySelector("textarea")).toBeNull();
     layer.remove();
   });
 

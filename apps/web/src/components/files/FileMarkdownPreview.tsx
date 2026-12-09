@@ -1,6 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
+import type { MarkdownBlock, MarkdownBlockSave } from "~/components/chat/markdownBlockEdit";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
@@ -16,6 +17,7 @@ export function FileMarkdownPreview(props: {
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
+  readonly onEditBlock?: ((block: MarkdownBlock) => MarkdownBlockSave | undefined) | undefined;
 }) {
   const lastSeparator = Math.max(
     props.relativePath.lastIndexOf("/"),
@@ -36,6 +38,7 @@ export function FileMarkdownPreview(props: {
       className={props.className ?? "mx-auto max-w-4xl px-6 py-5"}
       {...(props.extensions ? { extensions: props.extensions } : {})}
       onTaskListChange={props.onTaskListChange}
+      onEditBlock={props.onEditBlock}
     />
   );
 }

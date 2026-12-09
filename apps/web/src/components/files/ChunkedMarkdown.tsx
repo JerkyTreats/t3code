@@ -3,6 +3,11 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { useRef, type MouseEvent as ReactMouseEvent } from "react";
 
 import { normalizeMarkdownFragmentId } from "~/components/chat/markdownFragments";
+import {
+  chunkBlockToFile,
+  type MarkdownBlock,
+  type MarkdownBlockSave,
+} from "~/components/chat/markdownBlockEdit";
 import { Spinner } from "~/components/ui/spinner";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
@@ -55,7 +60,7 @@ function findScopedFragmentTarget(
   return null;
 }
 
-/** Renders Markdown pieces in a virtualized list; task offsets are file offsets. */
+/** Renders Markdown pieces in a virtualized list; task and block offsets are file offsets. */
 export function ChunkedMarkdown(props: {
   readonly chunks: readonly MarkdownChunk[];
   /** Link definitions from the whole file, so references resolve across pieces. */
@@ -71,8 +76,9 @@ export function ChunkedMarkdown(props: {
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
+  readonly onEditBlock?: ((block: MarkdownBlock) => MarkdownBlockSave | undefined) | undefined;
 }) {
-  const { chunks, onTaskListChange } = props;
+  const { chunks, onTaskListChange, onEditBlock } = props;
   const items: ChunkItem[] = [];
   let start = 0;
   let lines = 0;
@@ -288,6 +294,13 @@ export function ChunkedMarkdown(props: {
                       markerOffset: item.start + input.markerOffset - prepared.offsetShift,
                       checked: input.checked,
                     }))
+                }
+                onEditBlock={
+                  onEditBlock &&
+                  ((block) => {
+                    const inFile = chunkBlockToFile(block, item.start, prepared.offsetShift);
+                    return inFile ? onEditBlock(inFile) : undefined;
+                  })
                 }
               />
             </div>

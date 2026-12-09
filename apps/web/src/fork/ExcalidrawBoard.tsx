@@ -35,6 +35,7 @@ import {
 import { createPortal, flushSync } from "react-dom";
 
 import ChatMarkdown from "../components/ChatMarkdown";
+import { spliceMarkdownBlock, type MarkdownBlock } from "../components/chat/markdownBlockEdit";
 import { HtmlRenderFrame } from "../components/chat/HtmlRenderFrame";
 import { observeResize } from "../lib/observeResize";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -965,6 +966,32 @@ export default function ExcalidrawBoard({
     });
   };
 
+  // A block edited in a markdown card saves into the card's element, which the board syncs. It
+  // saves only while the card still holds the text the editor opened on.
+  const editCardBlock = (shown: CanvasCard, block: MarkdownBlock) => {
+    if (shown.card.kind !== "markdown") return undefined;
+    const { text } = shown.card;
+    return (next: string) => {
+      if (!api) return false;
+      const all = api.getSceneElementsIncludingDeleted();
+      const element = all.find((candidate) => candidate.id === shown.id);
+      const card = element?.customData?.t3Card as Record<string, unknown> | undefined;
+      if (!element || element.isDeleted || card?.text !== text) return false;
+      const updated = newElementWith(element, {
+        customData: {
+          ...element.customData,
+          t3Card: { ...card, text: spliceMarkdownBlock(text, block.start, block.end, next) },
+        },
+      });
+      api.updateScene({
+        elements: all.map((candidate) => (candidate === element ? updated : candidate)),
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      requestAnimationFrame(() => syncTurns());
+      return true;
+    };
+  };
+
   const syncTurns = useStableCallback(() => {
     const board = boardRef.current;
     const root = boardRootOf(board);
@@ -1871,6 +1898,8 @@ export default function ExcalidrawBoard({
                       data-assistant-citation-source={card.id}
                       data-assistant-citation-environment={canvasThread.environmentId}
                       data-assistant-citation-thread={canvasThread.threadId}
+                      // An open block editor grows as it is typed in; the card grows with it.
+                      onInput={() => requestAnimationFrame(() => syncTurns())}
                     >
                       <ChatMarkdown
                         text={card.card.text}
@@ -1880,6 +1909,7 @@ export default function ExcalidrawBoard({
                         cwd={undefined}
                         environmentId={canvasThread.environmentId}
                         threadRef={canvasThread}
+                        onEditBlock={(block) => editCardBlock(card, block)}
                       />
                     </div>
                   ) : (
