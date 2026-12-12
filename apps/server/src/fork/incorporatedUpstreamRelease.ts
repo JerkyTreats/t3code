@@ -3,4 +3,4 @@
  * version, so provider compatibility ranges, which upstream writes against its own releases,
  * are read with this one. Each upstream intake updates it to the release it lands.
  */
-export const INCORPORATED_UPSTREAM_RELEASE = "0.1.14";
+export const INCORPORATED_UPSTREAM_RELEASE = "0.1.15";
