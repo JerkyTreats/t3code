@@ -491,6 +491,8 @@ layer("fork migration continuation", (it) => {
           [155, "WorkflowRunResultPreviews"],
           [156, "DropCommandReceiptSequenceIndex"],
           [157, "StripStoredToolOutputImageBytes"],
+          [158, "RefreshLinkLabelSearchText"],
+          [159, "ScheduledTaskGateScript"],
         ],
       );
 
@@ -530,6 +532,10 @@ layer("fork migration continuation", (it) => {
         PRAGMA table_info(projection_thread_messages)
       `;
       assert.isTrue(messageColumns.some(({ name }) => name === "context_json"));
+      const scheduledTaskColumns = yield* sql<{ readonly name: string }>`
+        PRAGMA table_info(scheduled_tasks)
+      `;
+      assert.isTrue(scheduledTaskColumns.some(({ name }) => name === "gate_script"));
       yield* sql`
         INSERT INTO pull_request_files_viewed (
           provider, host, repository, number, viewer, path, revision, viewed_at

@@ -195,11 +195,16 @@ it.effect("snapshots a V1 database that already uses incremental auto_vacuum", (
   const sourcePath = NodePath.join(directory, "state.sqlite");
   const destinationPath = NodePath.join(directory, "statev2.sqlite");
   const source = new NodeSqlite.DatabaseSync(sourcePath);
-  source.exec(
-    "PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL; CREATE TABLE messages(text TEXT); INSERT INTO messages VALUES ('kept');",
-  );
+  source.exec("PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL;");
   source.close();
   return Effect.gen(function* () {
+    // Fork: the migration loader rejects a populated V1 file without a migration journal.
+    yield* runMigrations({ toMigrationInclusive: 67 }).pipe(
+      Effect.provide(NodeSqliteClient.layer({ filename: sourcePath })),
+    );
+    const populated = new NodeSqlite.DatabaseSync(sourcePath);
+    populated.exec("CREATE TABLE messages(text TEXT); INSERT INTO messages VALUES ('kept');");
+    populated.close();
     yield* initializeV2Database(destinationPath);
     const copy = new NodeSqlite.DatabaseSync(destinationPath, { readOnly: true });
     try {

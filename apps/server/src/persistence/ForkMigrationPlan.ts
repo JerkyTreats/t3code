@@ -142,6 +142,8 @@ import UpstreamMigration0130 from "./Migrations/130_CleanMessageSearchIndex.ts";
 import UpstreamMigration0131 from "./Migrations/131_WorkflowRunResultPreviews.ts";
 import UpstreamMigration0132 from "./Migrations/132_DropCommandReceiptSequenceIndex.ts";
 import UpstreamMigration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
+import UpstreamMigration0134 from "./Migrations/134_RefreshLinkLabelSearchText.ts";
+import UpstreamMigration0135 from "./Migrations/135_ScheduledTaskGateScript.ts";
 
 import Migration0083 from "./Migrations/083_RetireBoardAndCollective.ts";
 import Migration0085 from "./Migrations/085_PublishedResponseActivityIndex.ts";
@@ -270,7 +272,7 @@ export const migrationEntries = [
   [130, "WorktreePathKeyIndex", UpstreamMigration0106],
   [131, "DeferredSlashCommandIndex", UpstreamMigration0107],
   [132, "AgentFeedback", UpstreamMigration0108],
-  // Upstream 109 through 133 keep their source order after fork 132 (constant +24 offset).
+  // Upstream 109 through 135 keep their source order after fork 132 (constant +24 offset).
   [133, "IssueTrackerAccounts", UpstreamMigration0109],
   [134, "Workflows", UpstreamMigration0110],
   [135, "SupersededRunAttemptIndex", UpstreamMigration0111],
@@ -296,6 +298,8 @@ export const migrationEntries = [
   [155, "WorkflowRunResultPreviews", UpstreamMigration0131],
   [156, "DropCommandReceiptSequenceIndex", UpstreamMigration0132],
   [157, "StripStoredToolOutputImageBytes", UpstreamMigration0133],
+  [158, "RefreshLinkLabelSearchText", UpstreamMigration0134],
+  [159, "ScheduledTaskGateScript", UpstreamMigration0135],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

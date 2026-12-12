@@ -205,6 +205,8 @@ it.effect("rolls back the V2 schema and baseline events together before retry", 
       [155, "WorkflowRunResultPreviews"],
       [156, "DropCommandReceiptSequenceIndex"],
       [157, "StripStoredToolOutputImageBytes"],
+      [158, "RefreshLinkLabelSearchText"],
+      [159, "ScheduledTaskGateScript"],
     ]);
     assert.deepStrictEqual(yield* runMigrations(), []);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
@@ -313,6 +315,8 @@ it.effect("continues the current journal with stable upstream identities", () =>
       [155, "WorkflowRunResultPreviews"],
       [156, "DropCommandReceiptSequenceIndex"],
       [157, "StripStoredToolOutputImageBytes"],
+      [158, "RefreshLinkLabelSearchText"],
+      [159, "ScheduledTaskGateScript"],
     ]);
     assert.deepStrictEqual(
       yield* sql`SELECT * FROM effect_sql_migrations WHERE migration_id <= 70 ORDER BY migration_id`,

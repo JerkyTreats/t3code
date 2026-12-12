@@ -276,6 +276,8 @@ it.live("keeps project settings through the V2 migrations and the first V2 boot"
           [155, "WorkflowRunResultPreviews"],
           [156, "DropCommandReceiptSequenceIndex"],
           [157, "StripStoredToolOutputImageBytes"],
+          [158, "RefreshLinkLabelSearchText"],
+          [159, "ScheduledTaskGateScript"],
         ]);
         assert.deepEqual(yield* readSettings, expectedSettings);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
