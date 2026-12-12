@@ -18,7 +18,7 @@ import {
 const paletteRequests = vi.hoisted((): Array<unknown> => []);
 vi.mock(import("../../commandPaletteBus"), async (original) => ({
   ...(await original()),
-  openCommandPalette: (detail = {}) => {
+  openCommandPalette: (detail) => {
     paletteRequests.push(detail);
   },
 }));

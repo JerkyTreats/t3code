@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off globalTimers:off -- Electron main owns this protected local credential boundary.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Electron main owns this protected local credential boundary.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

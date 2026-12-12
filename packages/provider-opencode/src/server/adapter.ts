@@ -1163,6 +1163,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
           attachedServers.includes("t3-code"),
           attachedServers.includes("t3-code-device"),
+          attachedServers.includes("t3-code-preview"),
         );
         if (hasT3Mcp) {
           for (const server of McpProviderSession.getMcpProviderServerAttachments(mcpSession)) {
@@ -1257,7 +1258,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           if (settledNativeRequestIds.size >= 2_048) settledNativeRequestIds.clear();
           settledNativeRequestIds.add(nativeRequestId);
         };
-        // @effect-diagnostics-next-line abortControllerInEffect:off - Session closure aborts this stream independently of the creation fiber.
+        // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Session closure aborts this stream independently of the creation fiber.
         const abortController = new AbortController();
         let closing = false;
         let hasConnected = false;
@@ -3974,7 +3975,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 admissionSettled: Deferred.makeUnsafe<void>(),
                 admissionAbortController: continuation
                   ? null
-                  : // @effect-diagnostics-next-line abortControllerInEffect:off - Turn interruption owns prompt admission cancellation.
+                  : // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Turn interruption owns prompt admission cancellation.
                     new AbortController(),
               };
               if (turn.admissionMessageId !== null)
@@ -4240,7 +4241,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               turn.admissionMessageObserved = false;
               turn.idleDuringAdmission = false;
               turn.admissionSettled = Deferred.makeUnsafe<void>();
-              // @effect-diagnostics-next-line abortControllerInEffect:off - Steering replaces the admission request independently of this command fiber.
+              // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Steering replaces the admission request independently of this command fiber.
               turn.admissionAbortController = new AbortController();
               if (turn.admissionMessageId !== null)
                 turn.usage.promptMessageIds.add(turn.admissionMessageId);

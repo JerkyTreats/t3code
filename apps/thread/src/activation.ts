@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off -- This boundary validates bounded inherited descriptors before Electron startup.
+// oxlint-disable effecttsgo/node-builtin-import -- This boundary validates bounded inherited descriptors before Electron startup.
 import * as NodeFS from "node:fs";
 
 import type {

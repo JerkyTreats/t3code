@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalTimers:off
+// oxlint-disable effecttsgo/node-builtin-import -- Fixtures write theme files for the watcher to read.
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

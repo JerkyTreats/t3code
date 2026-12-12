@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -131,7 +132,7 @@ it.effect.each(["merge", "disable-auto-merge"] as const)(
         url: `https://${selectedHost}/acme/web/-/merge_requests/7`,
         mutatedHosts: [selectedHost],
       });
-    }),
+    }).pipe(Effect.provide(NodeCrypto.layerDigest)),
 );
 
 it.effect(
@@ -370,7 +371,7 @@ it.effect(
       expect(
         yield* Effect.result(provider.rerunChecks({ ...reference, checks: [limited] })),
       ).toMatchObject({ _tag: "Failure", failure: { reason: "rate-limited" } });
-    }),
+    }).pipe(Effect.provide(NodeCrypto.layerDigest)),
 );
 
 describe("getChangeRequest base freshness", () => {

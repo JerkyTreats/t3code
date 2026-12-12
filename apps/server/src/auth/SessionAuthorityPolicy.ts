@@ -384,14 +384,15 @@ export const verifyWebSocketSession = Effect.fn("SessionAuthorityPolicy.verifyWe
     observedAt: DateTime.Utc,
   ) {
     if (state === undefined) return yield* new UnknownWebSocketSessionError({ sessionId });
+    // Revocation is reported before expiry, so a revoked client learns why it was refused.
+    if (state.revokedAt !== null)
+      return yield* new WebSocketSessionRevokedError({ sessionId, revokedAt: state.revokedAt });
     if (isExpired(state.expiresAt.epochMilliseconds, observedAt.epochMilliseconds))
       return yield* new WebSocketSessionExpiredError({
         sessionId,
         expiresAt: state.expiresAt,
         observedAt,
       });
-    if (state.revokedAt !== null)
-      return yield* new WebSocketSessionRevokedError({ sessionId, revokedAt: state.revokedAt });
     if (
       normalizeAuthority(state.authorityClass) === "device-administrator" ||
       !isClientEnabled(state)

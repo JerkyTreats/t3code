@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- The injected clock uses one fixed UTC fixture timestamp.
+// oxlint-disable effecttsgo/global-date -- The injected clock uses one fixed UTC fixture timestamp.
 import * as Schema from "effect/Schema";
 import { assert, expect, it } from "@effect/vitest";
 

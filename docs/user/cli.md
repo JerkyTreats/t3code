@@ -32,9 +32,9 @@ See [Install T3 Code](./install.md) for the exact-origin installation. The CLI h
 
 ## Diagnostics and maintenance
 
-| Command            | Description                                                                                              |
-| ------------------ | -------------------------------------------------------------------------------------------------------- |
-| `t3 doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`).                                     |
-| `t3 browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser. |
-| `t3 trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                           |
-| `t3 triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                  |
+| Command            | Description                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `t3 doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`); names a settings file it cannot read. |
+| `t3 browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser.   |
+| `t3 trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
+| `t3 triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                    |

@@ -6,7 +6,7 @@ import {
   ThreadCanvasScene,
   type ThreadId,
 } from "@t3tools/contracts";
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Canvas state persists as files under the server state directory.
 import * as NodeCrypto from "node:crypto";
 
 import * as Clock from "effect/Clock";

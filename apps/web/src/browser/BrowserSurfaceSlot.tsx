@@ -99,9 +99,12 @@ export function BrowserSurfaceSlot(props: {
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     mountedSlots.add(update);
+    // A sheet slides in with a transform, which moves the slot without resizing anything.
+    sheet?.addEventListener("transitionend", update);
     return () => {
       mountedSlots.delete(update);
       stopObserving();
+      sheet?.removeEventListener("transitionend", update);
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
       if (updateRef.current === update) updateRef.current = null;

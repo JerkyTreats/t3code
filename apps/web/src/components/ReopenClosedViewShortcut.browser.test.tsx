@@ -325,4 +325,13 @@ describe("root reopen shortcut", () => {
     expect(forwarded).not.toContain("rightPanel.new");
     expect(forwarded).not.toContain("rightPanel.close");
   });
+
+  it("forwards thread.copyReference to the desktop preview bridge", async () => {
+    setup();
+    await using _view = await renderShortcut();
+
+    expect(state.setShortcuts).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ command: "thread.copyReference" })]),
+    );
+  });
 });

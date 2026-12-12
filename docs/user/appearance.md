@@ -16,6 +16,7 @@ An explicitly selected light or dark theme, appearance preview, or onboarding
 choice keeps its normal precedence. Missing local theme data uses the ordinary
 client appearance. Tray styling and plugin configuration do not replace the
 Thread interior palette.
+To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
 ## Composer context
 

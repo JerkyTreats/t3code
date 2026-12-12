@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no incremental digest; stream database backups without buffering the whole file.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no incremental digest; stream database backups without buffering the whole file.
 import * as NodeCrypto from "node:crypto";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";

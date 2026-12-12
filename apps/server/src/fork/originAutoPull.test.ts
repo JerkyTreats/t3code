@@ -52,44 +52,59 @@ describe.each(["startup", "broadcaster"] as const)(
           yield* run(["branch", "--set-upstream-to", `${trackingRemote}/main`]);
           assert.equal((yield* driver.statusDetails(cwd)).behindCount, 1);
 
+          const workflow = Layer.mock(GitWorkflowService.GitWorkflowService)({
+            currentBranch: (cwd) =>
+              driver.statusDetailsLocal(cwd).pipe(
+                Effect.map((status) => status.branch),
+                Effect.orDie,
+              ),
+            localStatus: ({ cwd }) =>
+              driver.statusDetailsLocal(cwd).pipe(
+                Effect.map((status) => ({
+                  isRepo: status.isRepo,
+                  hasPrimaryRemote: status.hasOriginRemote,
+                  isDefaultRef: status.isDefaultBranch,
+                  refName: status.branch,
+                  hasWorkingTreeChanges: status.hasWorkingTreeChanges,
+                  workingTree: status.workingTree,
+                })),
+              ),
+            remoteStatus: ({ cwd }) =>
+              driver.statusDetails(cwd).pipe(
+                Effect.map((status) => ({
+                  hasUpstream: status.hasUpstream,
+                  aheadCount: status.aheadCount,
+                  behindCount: status.behindCount,
+                  pr: null,
+                })),
+              ),
+            invalidateLocalStatus: () => Effect.void,
+            invalidateRemoteStatus: () => Effect.void,
+            invalidateStatus: () => Effect.void,
+            readStatusRefreshRefs: driver.readStatusRefreshRefs,
+            pullCurrentBranch: driver.pullCurrentBranch,
+            // The same checks as the real service, over the real driver.
+            autoPullDefaultBranch: (cwd, expectedBranch) =>
+              Effect.gen(function* () {
+                const local = yield* driver.statusDetailsLocal(cwd);
+                if (
+                  local.branch !== expectedBranch ||
+                  !local.hasUpstream ||
+                  local.aheadCount > 0 ||
+                  local.behindCount <= 0
+                )
+                  return "checkout-changed" as const;
+                if (!local.isDefaultBranch) return "not-on-default-branch" as const;
+                if (local.hasWorkingTreeChanges) return "working-tree-changes" as const;
+                return yield* driver.pullCurrentBranch(cwd);
+              }),
+          });
           if (host === "startup") {
             yield* autoPullProjects([{ id: "fixture-project", workspaceRoot: cwd } as never], {
               ...DEFAULT_SERVER_SETTINGS,
               defaultAutoPull: true,
-            });
+            }).pipe(Effect.provide(workflow));
           } else {
-            const workflow = Layer.mock(GitWorkflowService.GitWorkflowService)({
-              currentBranch: (cwd) =>
-                driver.statusDetailsLocal(cwd).pipe(
-                  Effect.map((status) => status.branch),
-                  Effect.orDie,
-                ),
-              localStatus: ({ cwd }) =>
-                driver.statusDetailsLocal(cwd).pipe(
-                  Effect.map((status) => ({
-                    isRepo: status.isRepo,
-                    hasPrimaryRemote: status.hasOriginRemote,
-                    isDefaultRef: status.isDefaultBranch,
-                    refName: status.branch,
-                    hasWorkingTreeChanges: status.hasWorkingTreeChanges,
-                    workingTree: status.workingTree,
-                  })),
-                ),
-              remoteStatus: ({ cwd }) =>
-                driver.statusDetails(cwd).pipe(
-                  Effect.map((status) => ({
-                    hasUpstream: status.hasUpstream,
-                    aheadCount: status.aheadCount,
-                    behindCount: status.behindCount,
-                    pr: null,
-                  })),
-                ),
-              invalidateLocalStatus: () => Effect.void,
-              invalidateRemoteStatus: () => Effect.void,
-              invalidateStatus: () => Effect.void,
-              readStatusRefreshRefs: driver.readStatusRefreshRefs,
-              pullCurrentBranch: driver.pullCurrentBranch,
-            });
             yield* Effect.gen(function* () {
               const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
               yield* broadcaster.refreshStatus(cwd);

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron main owns its independent profile path.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron main owns its independent profile path.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

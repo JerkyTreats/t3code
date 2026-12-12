@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off preferSchemaOverJson:off -- Artifact acceptance owns local package inspection and one explicitly selected compositor launch.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Artifact acceptance owns local package inspection and one explicitly selected compositor launch.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

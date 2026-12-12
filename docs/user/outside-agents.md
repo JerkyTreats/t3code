@@ -151,6 +151,9 @@ options.
 2 when the agent waits for an answer you give in the app. Add `--json` for a
 result that always includes the thread id.
 
+`t3 thread list` shows a thread that asked a question as `needs input`, and
+`t3 thread send` answers that question instead of queuing a new turn.
+
 ## Remove an agent
 
 Ask the authorized host operator to revoke the agent session through the operator auth controls. The embedded access inventory is not available in this fork. A sign-in lasts 30 days; after that the agent asks you to approve it again.

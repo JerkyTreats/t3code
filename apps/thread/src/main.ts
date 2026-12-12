@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron main owns the independent client profile and process lifecycle.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron main owns the independent client profile and process lifecycle.
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import {

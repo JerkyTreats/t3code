@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Static architecture test scans source files.
+// oxlint-disable effecttsgo/node-builtin-import -- Static architecture test scans source files.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The isolated profile test owns temporary filesystem state.
+// oxlint-disable effecttsgo/node-builtin-import -- The isolated profile test owns temporary filesystem state.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

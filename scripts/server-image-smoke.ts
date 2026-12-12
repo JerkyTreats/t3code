@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off globalConsole:off globalDate:off -- Standalone Docker smoke owns host process, UTC labels, readiness, signal, artifact, and cleanup lifecycles.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch, effecttsgo/global-timers, effecttsgo/global-console, effecttsgo/global-date -- Standalone Docker smoke owns host process, UTC labels, readiness, signal, artifact, and cleanup lifecycles.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

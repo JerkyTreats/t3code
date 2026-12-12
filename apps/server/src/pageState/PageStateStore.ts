@@ -5,7 +5,7 @@ import {
   PageStateError,
   type ThreadId,
 } from "@t3tools/contracts";
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Page state persists as files under the server state directory.
 import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";
@@ -200,6 +200,7 @@ const make = Effect.gen(function* () {
             updatedBy: input.by,
           };
           const json = yield* encodeStored(document).pipe(
+            Effect.tapError((cause) => Effect.logDebug("page state is not JSON", cause)),
             Effect.mapError(
               () => new PageStateError({ reason: "invalid", message: `${input.key} is not JSON.` }),
             ),

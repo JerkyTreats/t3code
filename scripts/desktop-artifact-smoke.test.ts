@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Process-group smoke regressions require Linux fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Process-group smoke regressions require Linux fixtures.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

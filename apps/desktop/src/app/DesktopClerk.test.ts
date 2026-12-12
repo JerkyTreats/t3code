@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off - Hosted handoff test uses a real localhost listener without an OpenAI account.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- Hosted handoff test uses a real localhost listener without an OpenAI account.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
@@ -82,6 +82,7 @@ const layerDesktopClerk = (
     openExternal: () => Effect.succeed(true),
     openSystemSettings: () => Effect.succeed(false),
     copyText: () => Effect.void,
+    showItemInFolder: () => Effect.void,
   },
   listeners = new Map<string, (...args: unknown[]) => void>(),
   stateDir = clerkStateDir,
@@ -349,6 +350,7 @@ describe("standalone singleton host", () => {
         openExternal: () => Effect.succeed(true),
         openSystemSettings: () => Effect.succeed(false),
         copyText: () => Effect.void,
+        showItemInFolder: () => Effect.void,
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -433,6 +435,7 @@ describe("standalone singleton host", () => {
             openExternal: () => Effect.succeed(true),
             openSystemSettings: () => Effect.succeed(false),
             copyText: () => Effect.void,
+            showItemInFolder: () => Effect.void,
           }),
           Effect.provide(
             FileSystem.layerNoop({ exists: () => Effect.die("must not probe a legacy profile") }),
@@ -540,6 +543,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
           }),
         openSystemSettings: () => Effect.succeed(false),
         copyText: () => Effect.void,
+        showItemInFolder: () => Effect.void,
       });
       const listeners = new Map<string, (...args: unknown[]) => void>();
       const electronApp = {

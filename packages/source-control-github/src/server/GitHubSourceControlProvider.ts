@@ -35,7 +35,7 @@ import {
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 
-import { GH_PROCESS_CONCURRENCY } from "./GitHubCredentials.ts";
+import { ACCESS_HINT_STAKES, GH_PROCESS_CONCURRENCY } from "./GitHubCredentials.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
@@ -380,6 +380,9 @@ const refineRepositoryIdentity: NonNullable<
 
 const PULL_REQUEST_NOT_FOUND = "Pull request not found. Check the PR number or URL and try again.";
 const REPOSITORY_NOT_FOUND = "Repository not found. Check the owner and name and try again.";
+/** For lookups that name no pull request: only the repository can be what GitHub would not show. */
+const repositoryUnreadable = (locator: GitHubRepositoryLocator) =>
+  `GitHub could not find the repository ${locator.owner}/${locator.name} on ${locator.host}, or the credential cannot see it.`;
 
 function rateLimitReset(retryAt: number | undefined): string {
   return Option.match(Option.flatMap(Option.fromNullishOr(retryAt), DateTime.make), {
@@ -417,7 +420,13 @@ function fromGitHubApiError(
         "rate-limited",
       );
     case "GitHubApiNotFoundError":
-      return failure(notFound, error, "not-found");
+      return failure(
+        error.accessHint === undefined
+          ? notFound
+          : `${notFound} ${error.accessHint} ${ACCESS_HINT_STAKES}`,
+        error,
+        "not-found",
+      );
     case "GitHubApiResponseError":
       return failure(
         error.message.trim() || "GitHub request failed.",
@@ -449,7 +458,7 @@ const RawRepositorySchema = Schema.Struct({
 const decodeRawRepository = decodeJsonResult(RawRepositorySchema);
 
 function repositoryCloneUrls(
-  raw: Schema.Schema.Type<typeof RawRepositorySchema>,
+  raw: typeof RawRepositorySchema.Type,
 ): SourceControlRepositoryCloneUrls {
   return { nameWithOwner: raw.full_name, url: raw.html_url, sshUrl: raw.ssh_url };
 }
@@ -639,13 +648,14 @@ export const make = Effect.gen(function* () {
     target: GitHubGraphQlClient.GitHubGraphQlTarget["Service"],
     decodeDetail: string,
     effect: Effect.Effect<A, E, R>,
+    notFoundDetail?: string,
   ) =>
     effect.pipe(
       GitHubGraphQlClient.call(target),
       Effect.mapError((error) =>
         GraphQLClientError.isGraphQLClientError(error)
           ? failure(decodeDetail, error)
-          : fromGitHubApiError(error as GitHubRequestPolicy.GitHubApiError),
+          : fromGitHubApiError(error as GitHubRequestPolicy.GitHubApiError, notFoundDetail),
       ),
     );
 
@@ -695,12 +705,15 @@ export const make = Effect.gen(function* () {
         direction: "desc",
         per_page: String(OWNER_HEAD_SCAN_LIMIT),
       });
-      const response = yield* rest({
-        host: locator.host,
-        operation: "listPullRequestsByHead",
-        allowReserve: input.allowReserve,
-        path: `repos/${encodeURIComponent(locator.owner)}/${encodeURIComponent(locator.name)}/pulls?${query}`,
-      });
+      const response = yield* rest(
+        {
+          host: locator.host,
+          operation: "listPullRequestsByHead",
+          allowReserve: input.allowReserve,
+          path: `repos/${encodeURIComponent(locator.owner)}/${encodeURIComponent(locator.name)}/pulls?${query}`,
+        },
+        repositoryUnreadable(locator),
+      );
       const decoded = decodeRestPullRequests(response.body);
       if (Result.isFailure(decoded)) {
         return yield* failure("GitHub returned an invalid change request list.", decoded.failure);
@@ -733,8 +746,17 @@ export const make = Effect.gen(function* () {
         },
         input.allowReserve ? interactiveHeadResolver : backgroundHeadResolver,
       ),
+      repositoryUnreadable(locator),
     );
-    if (result.repository === null) return yield* notFound("The repository could not be read.");
+    if (result.repository === null) {
+      return yield* fromGitHubApiError(
+        new GitHubRequestPolicy.GitHubApiNotFoundError({
+          host: locator.host,
+          operation: "listPullRequestsByHead",
+        }),
+        repositoryUnreadable(locator),
+      );
+    }
     return (result.repository.pullRequests.nodes ?? []).flatMap((entry) => {
       const node = Option.getOrNull(decodePullRequestNode(entry));
       const record = node === null ? null : toPullRequestRecord(node);
@@ -1137,22 +1159,25 @@ export const make = Effect.gen(function* () {
               failure("The pull request description could not be read.", cause),
             ),
           );
-        yield* rest({
-          host: locator.host,
-          operation: "createPullRequest",
-          method: "POST",
-          allowReserve: true,
-          path: `repos/${encodeURIComponent(locator.owner)}/${encodeURIComponent(locator.name)}/pulls`,
-          // Explicitly allow maintainer edits to match gh; the API default is undocumented.
-          body: {
-            base: input.baseRefName,
-            head: input.headSelector,
-            title: input.title,
-            body,
-            maintainer_can_modify: true,
-            ...(input.draft === true ? { draft: true } : {}),
+        yield* rest(
+          {
+            host: locator.host,
+            operation: "createPullRequest",
+            method: "POST",
+            allowReserve: true,
+            path: `repos/${encodeURIComponent(locator.owner)}/${encodeURIComponent(locator.name)}/pulls`,
+            // Explicitly allow maintainer edits to match gh; the API default is undocumented.
+            body: {
+              base: input.baseRefName,
+              head: input.headSelector,
+              title: input.title,
+              body,
+              maintainer_can_modify: true,
+              ...(input.draft === true ? { draft: true } : {}),
+            },
           },
-        });
+          repositoryUnreadable(locator),
+        );
       },
       (effect, input) =>
         effect.pipe(

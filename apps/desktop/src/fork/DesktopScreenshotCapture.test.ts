@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Fixtures run fake capture tools with a fixed clock.
 import * as NodePath from "node:path";
 
 import { describe, expect, it, vi } from "vite-plus/test";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Execute main composition using synthetic Electron adapters and private fixture paths.
+// oxlint-disable effecttsgo/node-builtin-import -- Execute main composition using synthetic Electron adapters and private fixture paths.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

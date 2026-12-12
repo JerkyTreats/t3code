@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The entrypoint loads the CLI before its runtime exists.
+// oxlint-disable effecttsgo/node-builtin-import -- The entrypoint loads the CLI before its runtime exists.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeSea from "node:sea";

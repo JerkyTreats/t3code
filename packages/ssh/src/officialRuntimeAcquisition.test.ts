@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Replacement-host proof executes the portable shell boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Replacement-host proof executes the portable shell boundary.
 import * as NodeChildProcess from "node:child_process";
 
 import { assert, describe, it } from "@effect/vitest";

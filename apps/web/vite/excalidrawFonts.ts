@@ -1,7 +1,7 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Vite config runs before any Effect runtime.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite config runs before any Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Vite config runs before any Effect runtime.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite config runs before any Effect runtime.
 import * as NodePath from "node:path";
 
 import type { Plugin } from "vite-plus";

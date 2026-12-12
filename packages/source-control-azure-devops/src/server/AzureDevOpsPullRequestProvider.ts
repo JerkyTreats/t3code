@@ -574,9 +574,7 @@ export const make = Effect.gen(function* () {
     getChangeRequestActivity: (input) =>
       // Locations come only from origin-validated reads keyed by the origin locator.
       requireAzureDevOpsPullRequestTarget({ ...input, operation: "getChangeRequestActivity" }).pipe(
-        Effect.flatMap((target) =>
-          locationOf(input).pipe(Effect.map((location) => ({ location, target }))),
-        ),
+        Effect.zipWith(locationOf(input), (target, location) => ({ location, target })),
         Effect.mapError(failUnlessRefused("getChangeRequestActivity")),
         Effect.flatMap(({ location, target }) =>
           (location === null

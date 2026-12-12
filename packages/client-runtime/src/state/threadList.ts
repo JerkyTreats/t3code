@@ -15,6 +15,7 @@ import {
   threadSearchSubject,
   type ThreadSearchShell,
 } from "./threadSearch.ts";
+import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 
@@ -143,6 +144,7 @@ export type PartitionableThread = Pick<
   | "createdAt"
   | "environmentId"
   | "handoff"
+  | "group"
   | "hasActionableProposedPlan"
   | "hasPendingApprovals"
   | "hasPendingUserInput"
@@ -251,17 +253,27 @@ export function partitionThreadList<T extends PartitionableThread>(
       snoozed: isSnoozed,
       settled: isSettled,
       pinned: isPinned,
-      working: !isSnoozed && !isSettled && !isPinned && workingShelfEnabled && checkWorking(thread),
+      // A group stays in place while its members work, so its threads never wait in Working.
+      working:
+        !isSnoozed &&
+        !isSettled &&
+        !isPinned &&
+        workingShelfEnabled &&
+        !thread.group &&
+        checkWorking(thread),
     });
     pushToSection(section, thread, pinned, active, working, snoozed, settled);
   }
 
   // Fork (thread-conversation-order): every section follows conversation recency. Order keys,
   // inbox returns, send order and wake times never place rows; the wake clock reads wake times.
-  const pinnedThreads = sortThreadsByConversation(pinned);
-  const activeThreads = sortThreadsByConversation(active);
-  const workingThreads = sortThreadsByConversation(working);
-  const snoozedThreads = sortThreadsByConversation(snoozed);
+  // Thread group members list together at their most recent member; a pinned member keeps its
+  // group in Pinned.
+  placePinnedGroups(pinned, active);
+  const pinnedThreads = adjacentGroupMembers(sortThreadsByConversation(pinned));
+  const activeThreads = adjacentGroupMembers(sortThreadsByConversation(active));
+  const workingThreads = adjacentGroupMembers(sortThreadsByConversation(working));
+  const snoozedThreads = adjacentGroupMembers(sortThreadsByConversation(snoozed));
   const settledThreads = (input.sortSettled ?? sortThreadsByConversation)(settled);
   const nextSnoozeWakeAt =
     sortSnoozedThreads(snoozed).find((thread) => thread.snoozedUntil != null)?.snoozedUntil ?? null;
@@ -352,13 +364,15 @@ export interface DerivedThreadListShelves<T> {
 }
 
 export function deriveThreadListShelves<
-  T extends Pick<EnvironmentThreadShell, "environmentId" | "id">,
+  T extends Pick<EnvironmentThreadShell, "environmentId" | "id" | "group">,
 >(input: DeriveThreadListShelvesInput<T>): DerivedThreadListShelves<T> {
   const listedSettledThreads =
     input.isListedSettled === undefined
       ? input.settledThreads
       : input.settledThreads.filter(input.isListedSettled);
   const settledCount = input.settledThreads.length + (input.unloadedSettledCount ?? 0);
+  // The limit counts threads in settled order, so a large group fills a page and loads no further.
+  // Older members sort below the rows already shown, so they never push one off the page.
   const limited =
     listedSettledThreads.length > input.settledLimit
       ? listedSettledThreads.slice(0, input.settledLimit)
@@ -377,8 +391,10 @@ export function deriveThreadListShelves<
             input.parkedRouteThreadKey,
         );
   const pagedSettled = routeSettled === undefined ? limited : [...limited, routeSettled];
-  const visibleSettledThreads =
-    pagedSettled.length === input.settledThreads.length ? input.settledThreads : pagedSettled;
+  // A group's shown members list together under one heading, at its newest member's place.
+  const visibleSettledThreads = adjacentGroupMembers(
+    pagedSettled.length === input.settledThreads.length ? input.settledThreads : pagedSettled,
+  );
   const renderedSettledThreads = input.settledShelfExpanded
     ? visibleSettledThreads
     : routeThreadOnly(visibleSettledThreads, input.parkedRouteThreadKey);
@@ -422,7 +438,7 @@ export function searchThreadList<
   threads: readonly T[],
   query: string,
   contentMatchKeys: ReadonlySet<string> = EMPTY_KEYS,
-  // @effect-diagnostics-next-line globalDate:off -- Search recency uses wall-clock time outside an Effect runtime.
+  // oxlint-disable-next-line effecttsgo/global-date -- Search recency uses wall-clock time outside an Effect runtime.
   now = Date.now(),
   searchOptions?: ThreadListSearchOptions<T>,
 ): { readonly titleMatches: T[]; readonly contentMatches: T[] } {

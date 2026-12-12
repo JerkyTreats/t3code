@@ -873,14 +873,6 @@ export const make = Effect.gen(function* () {
       // A peer link's session renews while it is used and its token is never
       // reissued, so the session row holds its deadline, not the token.
       const rowHoldsDeadline = claims.plk === 1;
-      const expiresAt = rowHoldsDeadline
-        ? yield* SessionAuthorityPolicy.decodeExpirationClaim(claims.sid, claims.exp)
-        : yield* SessionAuthorityPolicy.verifyClaimExpiration(
-            claims.sid,
-            claims.exp,
-            observedAt,
-            "session",
-          );
 
       const row = yield* authSessions
         .getById({ sessionId: claims.sid })
@@ -893,7 +885,16 @@ export const make = Effect.gen(function* () {
         claims,
         Option.getOrUndefined(row),
       );
-      if (rowHoldsDeadline && state.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
+      // Revocation is reported before expiry, so a revoked client learns why it was refused.
+      const expiresAt = rowHoldsDeadline
+        ? yield* SessionAuthorityPolicy.decodeExpirationClaim(claims.sid, claims.exp)
+        : yield* SessionAuthorityPolicy.verifyClaimExpiration(
+            claims.sid,
+            claims.exp,
+            observedAt,
+            "session",
+          );
+      if (state.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
         return yield* new SessionTokenExpiredError({
           sessionId: claims.sid,
           expiresAt: state.expiresAt,
@@ -966,8 +967,8 @@ export const make = Effect.gen(function* () {
 
   const renew: SessionStore["Service"]["renew"] = Effect.fn("SessionStore.renew")(
     function* (token, input) {
-      const [encodedPayload, signature] = token.split(".");
-      if (!encodedPayload || !signature) {
+      const [encodedPayload, signature, extra] = token.split(".");
+      if (!encodedPayload || !signature || extra !== undefined) {
         return yield* new MalformedSessionTokenError({});
       }
       if (!(yield* signer.verify(encodedPayload, signature))) {
@@ -1101,8 +1102,8 @@ export const make = Effect.gen(function* () {
   const verifyWebSocketToken: SessionStore["Service"]["verifyWebSocketToken"] = Effect.fn(
     "SessionStore.verifyWebSocketToken",
   )(function* (token) {
-    const [encodedPayload, signature] = token.split(".");
-    if (!encodedPayload || !signature) {
+    const [encodedPayload, signature, extra] = token.split(".");
+    if (!encodedPayload || !signature || extra !== undefined) {
       return yield* new MalformedWebSocketTokenError({});
     }
 

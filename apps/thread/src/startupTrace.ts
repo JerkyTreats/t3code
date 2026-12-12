@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The Electron shell owns its inherited diagnostic channel.
+// oxlint-disable effecttsgo/node-builtin-import -- The Electron shell owns its inherited diagnostic channel.
 import * as NodeFS from "node:fs";
 
 export const THREAD_STARTUP_TRACE_ENV = "T3_THREAD_STARTUP_TRACE";

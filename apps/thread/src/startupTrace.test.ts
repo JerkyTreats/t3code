@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This test owns disposable file descriptor fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- This test owns disposable file descriptor fixtures.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

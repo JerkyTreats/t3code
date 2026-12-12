@@ -98,8 +98,6 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
   Layer.mock(DocumentText.DocumentText)({}),
-  // The MCP HTTP transport allocates session ids with SecureRandom.
-  NodeCrypto.layer,
   Layer.mock(AssetSigner.AssetSigner)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
   Layer.mock(EnvironmentThemeService.EnvironmentThemeService)({}),
@@ -118,7 +116,7 @@ const layerStubServices = Layer.mergeAll(
   ThreadViewers.layer,
   Layer.mock(Workflows.Workflows)({}),
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
-);
+).pipe(Layer.provideMerge(NodeCrypto.layer));
 
 const ToolsListPayload = Schema.fromJsonString(
   Schema.Struct({

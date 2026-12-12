@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The browser trail persists as files under the server state directory.
 import {
   type ChatImageAttachment,
   type PreviewEvent,

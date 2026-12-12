@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Synthetic streams exercise inherited activation bytes.
+// oxlint-disable effecttsgo/node-builtin-import -- Synthetic streams exercise inherited activation bytes.
 import * as NodeStream from "node:stream";
 
 import { describe, expect, it, vi } from "vite-plus/test";

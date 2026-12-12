@@ -19,7 +19,7 @@ import {
 } from "./bridge.ts";
 import type { ThreadRendererStartupMark } from "./startupTrace.ts";
 
-// @effect-diagnostics noGlobalProcess:off -- The sandboxed preload reads one opt-in diagnostic flag.
+// The sandboxed preload reads one opt-in diagnostic flag.
 const startupTraceEnabled = process.env.T3_THREAD_STARTUP_TRACE === "1";
 
 function markStartup(name: ThreadRendererStartupMark): void {

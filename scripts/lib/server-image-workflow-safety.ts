@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- Standalone workflow policy scanner reports directly to the host shell.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- Standalone workflow policy scanner reports directly to the host shell.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- Measures real local HTTP, SSE, and WebSocket sockets.
 import * as ThreadCanvasStore from "../src/canvas/ThreadCanvasStore.ts";
 import * as WorkspaceCanvasStore from "../src/canvas/WorkspaceCanvasStore.ts";
 import * as PageStateStore from "../src/pageState/PageStateStore.ts";

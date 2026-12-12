@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Detached external handlers need Node's spawn event; waiting for process exit can wait until the browser closes.
+// oxlint-disable effecttsgo/node-builtin-import -- Detached external handlers need Node's spawn event; waiting for process exit can wait until the browser closes.
 import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
 import {
   isLocalEditorFileUrl,
@@ -86,6 +86,7 @@ export class ElectronShell extends Context.Service<
     readonly openExternal: (rawUrl: unknown) => Effect.Effect<boolean>;
     readonly openSystemSettings: (pane: SystemSettingsPane) => Effect.Effect<boolean>;
     readonly copyText: (text: string) => Effect.Effect<void>;
+    readonly showItemInFolder: (path: string) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/electron/ElectronShell") {}
 
@@ -151,6 +152,9 @@ export const make = (sessionXdgConfigHome: Option.Option<string>) =>
     }),
     copyText: Effect.fn("ElectronShell.copyText")(function (text) {
       return Effect.promise(() => Electron.clipboard.writeText(text).catch(() => undefined));
+    }),
+    showItemInFolder: Effect.fn("ElectronShell.showItemInFolder")(function (path) {
+      return Effect.sync(() => Electron.shell.showItemInFolder(path));
     }),
   });
 

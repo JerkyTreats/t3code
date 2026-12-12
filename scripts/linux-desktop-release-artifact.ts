@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Release-only Node script uses descriptor-safe no-follow file handles.
+// oxlint-disable effecttsgo/node-builtin-import -- Release-only Node script uses descriptor-safe no-follow file handles.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
