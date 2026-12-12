@@ -204,7 +204,8 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
       yield* updateEnvironment(generation, environment.environmentId, (current) => ({
         ...current,
         // T3 Connect keeps the name from the last link; the host's signed answer has its current one.
-        environment: live === undefined ? environment : { ...environment, label: live.label },
+        environment:
+          live === undefined ? current.environment : { ...current.environment, label: live.label },
         availability: result.success.status,
         status: Option.some(result.success),
         error: Option.none(),
@@ -327,8 +328,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
     ),
   );
 
-  // Relists only when the account's registrations changed, so foregrounding keeps unchanged rows;
-  // their statuses are rechecked in place because a host may have been updated meanwhile.
+  // Refreshes only when the account's registrations changed, so foregrounding keeps unchanged rows.
   const checkRegistrations = Effect.fn("RelayEnvironmentDiscovery.checkRegistrations")(
     function* () {
       if (
@@ -353,15 +353,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
         listed.length === known.size &&
         listed.every((environment) => known.has(environment.environmentId))
       ) {
-        // A refresh already holding the lock checks every status itself; one queued behind
-        // this recheck publishes after it, so a late reply never overwrites newer state.
-        return yield* refreshLock.withPermitsIfAvailable(1)(
-          Effect.forEach(
-            listed,
-            (environment) => refreshStatus(generation, clerkToken, environment),
-            { concurrency: "unbounded", discard: true },
-          ),
-        );
+        return;
       }
       yield* refresh;
     },
