@@ -40,7 +40,7 @@ const REVIEWED_LOCAL_ACTIONS: ReadonlyMap<string, string> = new Map([
   ],
   [
     "./.github/actions/ci-changes",
-    "3db52e27cd8ac616b0ce75bf98e29a74ccb180a342257fe9c6594539817f1229",
+    "dabc08e4f809692c9a6443d0e3c9444e7411e5c34e0b7e05f642ab10ef2a663c",
   ],
 ]);
 const UPSTREAM_TARGET_PATTERN = /(?:github\.com\/|ghcr\.io\/)?pingdotgg\/t3code/iu;
@@ -89,7 +89,7 @@ const READ_ONLY_RUN_SOURCES = new Set([
   'echo "version=$(node -p "require(\'./apps/server/node_modules/playwright-core/package.json\').version")" >> "$GITHUB_OUTPUT"',
   "node apps/web/node_modules/playwright/cli.js install --only-shell chromium",
   "node apps/server/node_modules/playwright-core/cli.js install --only-shell chromium",
-  "npm install --global agent-device@0.21.41",
+  "npm install --global agent-device@0.22.0",
   "vp run --filter @t3tools/source-control-github generate --check",
   "vp run --filter t3 generate --check",
   "vp run --filter @t3tools/issue-tracker-linear generate --check",
@@ -109,6 +109,7 @@ const READ_ONLY_RUN_SOURCES = new Set([
   "python3 -B .github/scripts/stage-preview-bundle.test.py",
   "node --test .github/scripts/check-nightly-release.test.cjs",
   "vp check",
+  "vpr check",
   "vp run knip:check",
   "vp run --filter @t3tools/desktop ensure:electron",
   "vp run --filter t3 test --shard ${{ matrix.shard }}/${{ strategy.job-total }}",
@@ -119,7 +120,6 @@ const READ_ONLY_RUN_SOURCES = new Set([
   "vp run dist:desktop:linux",
   "vp run lint:mobile",
   "vp run test",
-  "vpr typecheck",
 ]);
 // Multiline shell is accepted only by an exact content digest. This keeps the
 // authority review local to this file without normalizing away shell meaning.
@@ -130,16 +130,14 @@ const READ_ONLY_MULTILINE_RUN_DIGESTS = new Set([
   "dd26b55893c7a4783c0728b7b72c5507c75b97371da6398a6663cd3a28a6a759",
   "ecd6a1dd5bd69afecdf01f84a21e8a7a3eefecb3e36adb792cec8621d3061d9d",
   "dc774b7ba5340fb6b9fda165c0b09ca1bd3caf34dd46183649b1ceead4ae0e5a",
-  "5420f25f805874d12c1dd347741d626c7acf5c8bdcc07f68735f1b64efc7fd04",
   "21e2c7eb38e0958ca12a7aeb48a1391a322c6b0ca20fd39d65bb2c57d83e3ce3",
-  "3e84d085a97bab04097752608e9737cc7cd4572f9ed0a092d2e951f36caf5685",
   "2620bce32ad637da57217092480e8ddca985812cf0dbf8ae8a891ca8fd658290",
   "085a0164f4dbe086b88f9dea1af1a201350d28446f9f925c5ab123c13b3bda99",
   "e6151ae3575267412eeda576be63bdbe8b8c71c20fbeb807b98bdf617921c29c",
-  "4e67118401fcbcd34869cc327c61a894f7a6c3b52f21a6db070e75685846b8ad",
-  "43ed8d690b67258b201bcc5ee415b5ff07aab1467b55b77a59708993e7db3017",
+  "7ae220f87b343e58353d03f1d28183530574ad9cf52d15168bb25e165420a5c4",
+  "1471d4c8bf06b47e6c219fe500cc9325b7079eb9fb9f17cdfcbf109393e211c0",
   "ded2b9646d2e7a9c558b624278e5a7cbbf19b94bfb7d57c146f9d50998a63adb",
-  "8d8306e3c132f9cacf0f0f8e1c70f1e38d8f101d37aa18162b8e1390ac8722d8",
+  "e69c9e976a23ee3e405111a460087aa7095fe1203cf036d43e25506fd87019f0",
   "c21bd18295ed6471015ac5afd3b5377edc2a957005be63c47ba82d2c5f9528d2",
   "23e155c1bdfb5dda3d99db1d69f8d8d844a0bc3f5de3cf1de388406a528e49c7",
   "f49051a371cf61458c754114be69308cd5a5f25b9a64ff62be406a734db1ca5e",
