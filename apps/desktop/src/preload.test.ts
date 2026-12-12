@@ -47,6 +47,8 @@ beforeEach(() => {
       throw new ReferenceError("localStorage is not defined");
     },
   });
+  // Builds define this; a build without T3 Connect settings defines it as null.
+  vi.stubGlobal("__T3CODE_BUILD_CONNECT_CONFIG__", null);
   host.sendSync.mockReturnValue(false);
   host.invoke.mockResolvedValue(null);
 });

@@ -826,10 +826,17 @@ describe("VcsStatusBroadcaster", () => {
       yield* git(cwd, "add", "remote.txt");
       yield* git(cwd, "commit", "-m", "upstream change");
       const upstream = yield* git(cwd, "rev-parse", "HEAD");
+      // Fork F06: status and automatic pull follow only origin tracking.
+      const origin = path.join(fixture, "origin.git");
+      yield* git(fixture, "init", "--bare", origin);
+      yield* git(cwd, "remote", "add", "origin", origin);
+      yield* git(cwd, "push", "origin", "upstream:main");
+      yield* git(cwd, "fetch", "origin");
+      yield* git(cwd, "remote", "set-head", "origin", "main");
       yield* git(cwd, "switch", "main");
-      yield* git(cwd, "branch", "--set-upstream-to=upstream");
+      yield* git(cwd, "branch", "--set-upstream-to=origin/main");
       yield* git(cwd, "worktree", "add", "-b", "other", sibling, "main");
-      yield* git(sibling, "branch", "--set-upstream-to=upstream");
+      yield* git(sibling, "branch", "--set-upstream-to=origin/main");
 
       const autoStarted = yield* Deferred.make<void>();
       const releaseAuto = yield* Deferred.make<void>();

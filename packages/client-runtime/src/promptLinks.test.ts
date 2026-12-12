@@ -25,11 +25,7 @@ const forgejoMounted = {
   url: "https://forgejo.example.com/a/b/src/branch/owner/repo",
 };
 
-const tanstack = {
-  host: "source.tanstack.com",
-  path: "@TanStack/router",
-  url: "https://source.tanstack.com/@TanStack/router",
-};
+// Fork F06: Cursor Origin and TanStack Source are not registered, so their links are not read.
 
 describe("parseNewThreadLink", () => {
   const parse = (params: Record<string, string>) =>
@@ -96,25 +92,6 @@ describe("parseNewThreadLink", () => {
       ],
       ...(
         [
-          "https://cursor.com/codebase/acme/app",
-          "https://cursor.com/codebase/acme/app/tree/main",
-          "https://cursor.com/codebase/acme/app/pull/42",
-          "https://cursor.com/codebase/acme/app/commit/0123456",
-          "https://cursor.com/codebase/acme/app/commit/0123456789abcdef0123456789abcdef01234567",
-        ] as const
-      ).map(
-        (page) =>
-          [
-            page,
-            {
-              host: "origin.cursor.com",
-              path: "acme/app",
-              url: "https://origin.cursor.com/acme/app",
-            },
-          ] as const,
-      ),
-      ...(
-        [
           "https://forgejo.example.com/a/b/src/branch/owner/repo/commit/0123456789abcdef0123456789abcdef01234567",
           "https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1",
         ] as const
@@ -127,7 +104,6 @@ describe("parseNewThreadLink", () => {
           url: "https://gitlab.com/group/sub/project",
         },
       ],
-      ["https://source.tanstack.com/@TanStack/router", tanstack],
       [
         "https://git.cafe/owner/repo",
         { host: "git.cafe", path: "owner/repo", url: "https://git.cafe/owner/repo" },
@@ -155,7 +131,6 @@ describe("parseNewThreadLink", () => {
           number: 7,
         },
       ],
-      ["https://source.tanstack.com/TanStack/router/pull/42", { repository: tanstack, number: 42 }],
       [
         "https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1",
         { repository: forgejoMounted, number: 1 },

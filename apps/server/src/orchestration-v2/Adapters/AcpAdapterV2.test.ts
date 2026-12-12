@@ -692,7 +692,8 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
     endpoint: "http://127.0.0.1:43123/mcp",
     authorizationHeader: "Bearer instruction-compaction-token",
     browserToolsAvailable: true,
-    capabilities: new Set(["preview"]),
+    // Fork F17: each endpoint follows its own capability, so orchestration is listed too.
+    capabilities: new Set(["orchestration", "preview"]),
   });
   type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
   let sessionUpdate: Parameters<Runtime["handleSessionUpdate"]>[0] | undefined;
@@ -4512,9 +4513,10 @@ describe("AcpAdapterV2", () => {
         );
         const mcpServers =
           created === undefined ? undefined : rawProtocolRequestParam(created, "mcpServers");
+        // Fork F17: the browser and pull request endpoints follow T3 Code's own server.
         assert.deepEqual(
           Array.isArray(mcpServers) ? mcpServers.map((server) => Reflect.get(server, "name")) : [],
-          [...sent],
+          [sent[0], "t3-code-preview", "t3-code-pull-requests", ...sent.slice(1)],
         );
         assert.deepEqual(
           notices,

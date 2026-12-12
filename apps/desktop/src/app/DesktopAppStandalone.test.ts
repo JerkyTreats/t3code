@@ -10,6 +10,7 @@ import * as Ref from "effect/Ref";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as DesktopApp from "./DesktopApp.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
+import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
@@ -127,6 +128,10 @@ describe("current DesktopApp bootstrap", () => {
           Context.add(DesktopSnapShot.DesktopSnapShot, {
             initialize: Effect.void,
           } as DesktopSnapShot.DesktopSnapShot["Service"]),
+          Context.add(DesktopCustomFrontend.DesktopCustomFrontend, {
+            current: () => undefined,
+            start: Effect.void,
+          } as unknown as DesktopCustomFrontend.DesktopCustomFrontend["Service"]),
           Context.add(DesktopCliCommand.DesktopCliCommand, {
             installOnFirstLaunch: Effect.void,
           } as unknown as DesktopCliCommand.DesktopCliCommand["Service"]),
