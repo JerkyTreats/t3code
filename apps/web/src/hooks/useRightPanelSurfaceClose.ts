@@ -15,6 +15,7 @@ import {
 import { useClosedViewStore } from "../closedViewStore";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
 import { m } from "../i18n/messages";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { focusPanelTerminalAfterClose } from "../lib/terminalFocus";
 import { readLocalApi } from "../localApi";
@@ -45,7 +46,10 @@ export function useRightPanelSurfaceClose(input: {
   const { threadRef, terminalLabelsById } = input;
   const router = useRouter();
   const isCurrentHost = () =>
-    isPreviewHostRouteCurrent(threadRef, router.state.matches.at(-1)?.params ?? {});
+    view !== window
+      ? !view.closed
+      : isPreviewHostRouteCurrent(threadRef, router.state.matches.at(-1)?.params ?? {});
+  const view = useOwnerWindow();
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
   const deleteThread = useAtomCommand(threadEnvironment.delete, "side chat delete");
   const canOperatePreview = useEnvironmentScope(
@@ -157,7 +161,7 @@ export function useRightPanelSurfaceClose(input: {
       const [first, ...rest] = labels;
       if (first === undefined) return finishClose(toClose);
       const sameLifetime = previewStateLifetimeIsCurrent(threadRef);
-      if (!(await confirmTerminalClose([first, ...rest])) || !sameLifetime()) return false;
+      if (!(await confirmTerminalClose([first, ...rest], view)) || !sameLifetime()) return false;
       return finishClose(toClose);
     });
 
@@ -175,7 +179,7 @@ export function useRightPanelSurfaceClose(input: {
       .filter((terminalId) => terminalId !== surface.activeTerminalId)
       .map(labelFor);
     if (
-      !(await confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels])) ||
+      !(await confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels], view)) ||
       !sameLifetime()
     )
       return false;

@@ -51,12 +51,13 @@ export async function closePreviewSession<E>(
   // Unmounting a webview destroys its page, so a server tab this window renders stays mounted
   // until the server has unloaded it.
   const keepMounted = native && snapshot?.runtime === "server";
+  let fallbackTabId: string | undefined;
   if (keepMounted) markPreviewSessionClosing(input.threadRef, input.tabId);
-  else beginPreviewSessionClose(input.threadRef, input.tabId);
+  else fallbackTabId = beginPreviewSessionClose(input.threadRef, input.tabId);
   const rollback = () => {
     if (!isCurrent()) return;
     if (reservation) rollbackClosedPreviewTab(input.threadRef, reservation.reservationId);
-    cancelPreviewSessionClose(input.threadRef, snapshot, input.tabId);
+    cancelPreviewSessionClose(input.threadRef, snapshot, input.tabId, fallbackTabId);
     const overlay = current.desktopByTabId[input.tabId];
     if (overlay && readThreadPreviewState(input.threadRef).sessions[input.tabId]) {
       applyPreviewDesktopState(input.threadRef, input.tabId, overlay);

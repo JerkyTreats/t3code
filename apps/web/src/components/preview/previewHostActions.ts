@@ -152,8 +152,9 @@ export async function closeConfirmedPreviewHostSurface<E>(input: {
     closePreview: input.closePreview,
   });
   const restoreSurface = () => {
-    if (sameLifetime() && readThreadPreviewState(threadRef).sessions[tabId])
-      useRightPanelStore.getState().openBrowser(threadRef, tabId);
+    if (!sameLifetime() || !readThreadPreviewState(threadRef).sessions[tabId]) return;
+    useRightPanelStore.getState().openBrowser(threadRef, tabId);
+    setActivePreviewTab(threadRef, tabId);
   };
   try {
     const result = await closing;
@@ -184,6 +185,7 @@ export function guardPreviewHostMutation<Input, A, E>(
 
 /** The route admits actions; this second live check protects mounted or transitioning chat hosts. */
 export function usePreviewHostActions(input: {
+  view?: Window;
   threadRef: ScopedThreadRef | null;
   isCurrent: () => boolean;
   toggle: () => void;
@@ -198,7 +200,7 @@ export function usePreviewHostActions(input: {
       input.toggle();
       return;
     }
-    if (!readFocusedPreviewHost(input.threadRef)) return;
+    if ((input.view && input.view !== window) || !readFocusedPreviewHost(input.threadRef)) return;
     switch (action) {
       case "new-tab":
         input.create();
@@ -212,5 +214,5 @@ export function usePreviewHostActions(input: {
     }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the preview action bus while the chat host is mounted
-  useEffect(() => subscribePreviewAction(handle), []);
+  useEffect(() => subscribePreviewAction(handle, input.view), [input.view]);
 }

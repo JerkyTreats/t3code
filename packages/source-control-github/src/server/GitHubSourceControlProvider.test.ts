@@ -479,6 +479,7 @@ describe("GitHubSourceControlProvider change request lookups by head", () => {
 
   it.effect("filters an owner:branch selector by owner through REST", () => {
     const paths: string[] = [];
+    const reserves: Array<boolean | undefined> = [];
     const restNode = (number: number, mergedAt: string | null) => ({
       number,
       title: `PR ${number}`,
@@ -500,6 +501,7 @@ describe("GitHubSourceControlProvider change request lookups by head", () => {
         rest: (input) =>
           Effect.sync(() => {
             paths.push(input.path);
+            reserves.push(input.allowReserve);
             return restResponse([restNode(8, null), restNode(7, "2026-01-01T00:00:00Z")]);
           }),
       },
@@ -546,6 +548,7 @@ describe("GitHubSourceControlProvider change request lookups by head", () => {
         })
         .pipe(Effect.flip);
       assert.lengthOf(paths, 2);
+      assert.deepStrictEqual(reserves, [false, false]);
       assert.lengthOf(graphqlCalls, 0);
     }).pipe(Effect.provide(layer));
   });

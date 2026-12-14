@@ -84,6 +84,8 @@ export function RightPanelSurfaceContent(props: {
   readonly surface: RightPanelSurface | null;
   readonly activeSurfaceId: string | null;
   readonly threadRef: ScopedThreadRef;
+  /** Null for a new thread that has no server thread yet. */
+  readonly serverThreadRef: ScopedThreadRef | null;
   readonly environmentId: EnvironmentId;
   readonly visible: boolean;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
@@ -103,8 +105,6 @@ export function RightPanelSurfaceContent(props: {
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
   readonly sideChatParentPanel: SideChatParentPanel;
-  /** The thread a diff card shows, for a board with no thread route such as a workspace canvas. */
-  readonly diffThreadRef?: ScopedThreadRef | null | undefined;
   /**
    * Set when the surface runs in a canvas card rather than the panel. The panel keys its tab
    * state by surface id, which a card shares, so these call sites use the card's own actions.
@@ -168,9 +168,9 @@ export function RightPanelSurfaceContent(props: {
       return (
         <Suspense fallback={null}>
           <DiffPanel
-            key={scopedThreadKey(props.diffThreadRef ?? threadRef)}
-            threadRef={props.diffThreadRef}
+            key={scopedThreadKey(props.serverThreadRef ?? threadRef)}
             mode="embedded"
+            threadRef={props.serverThreadRef}
             composerDraftTarget={props.composerDraftTarget}
             workspaceMutationId={props.workspaceRevision}
             visible={visible}

@@ -234,7 +234,8 @@ export function normalizeGitRemoteUrl(value: string): string {
 function* gitConfigLines(configText: string) {
   let pending = "";
   let quoted = false;
-  for (const line of configText.split(/\r?\n/)) {
+  // Git accepts one UTF-8 BOM at the start of a config file.
+  for (const line of configText.replace(/^\uFEFF/u, "").split(/\r?\n/)) {
     let continued = false;
     if (line.endsWith("\\") || pending.length > 0) {
       for (const [token] of line.matchAll(/\\[\s\S]?|["#;]/g)) {
@@ -325,10 +326,11 @@ export function normalizeGitRemoteMutationTarget(value: string): string {
 }
 
 // Git trims only ASCII whitespace; String#trim would also drop U+2028/U+2029 from a value.
-function trimGitWhitespace(value: string): string {
+function trimGitWhitespace(value: string, side: "both" | "start" = "both"): string {
   let start = 0;
   let end = value.length;
   while (start < end && GIT_WHITESPACE.has(value[start]!)) start += 1;
+  if (side === "start") return value.slice(start);
   while (end > start && GIT_WHITESPACE.has(value[end - 1]!)) end -= 1;
   return value.slice(start, end);
 }
@@ -374,25 +376,28 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
   let section: string | null = null;
   let originUrl: string | null = null;
   for (const rawLine of gitConfigLines(configText)) {
-    let line = trimGitWhitespace(rawLine);
+    let line = trimGitWhitespace(rawLine, "start");
     if (line.length === 0 || line.startsWith("#") || line.startsWith(";")) continue;
     // Git preserves case in quoted remote subsections but lowercases legacy dotted ones,
     // and accepts the first setting on the section header's own line.
     const header = /^\[\s*remote(?:\s+"((?:\\.|[^"\\])+)"|\.([^\]\s]+))\s*\](.*)$/is.exec(line);
     if (header) {
       section = header[1]?.replace(/\\(.)/g, "$1") ?? header[2]?.toLowerCase() ?? null;
-      line = trimGitWhitespace(header[3]!);
+      line = trimGitWhitespace(header[3]!, "start");
     } else if (line.startsWith("[")) {
       section = null;
       continue;
     }
-    if (section === null) continue;
-    const match = /^url\s*=\s*(.*)$/is.exec(line);
+    if (section !== "origin") continue;
+    const match = /^url\s*=(.*)$/is.exec(line);
     if (!match) continue;
-    const url = parseGitConfigValue(match[1] ?? "");
-    if (url.length === 0) continue;
-    if (section === "origin") {
-      originUrl ??= url;
+    const raw = match[1]!;
+    // Only a genuinely empty value resets the list. Normalizing first loses quoted spaces.
+    if (/^(?:[ \t\r]|"")*(?:[#;]|$)/.test(raw)) {
+      originUrl = null;
+    } else if (originUrl === null) {
+      const url = parseGitConfigValue(raw);
+      if (url.length > 0) originUrl = url;
     }
   }
   return originUrl;

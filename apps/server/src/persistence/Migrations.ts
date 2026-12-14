@@ -1,21 +1,21 @@
-/** Runs the fork migration plan through the upstream transactional SQL migrator. */
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Migrator from "effect/sql/Migrator";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import {
-  DATABASE_MIGRATION_PROGRESS_MESSAGE,
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
+  formatDatabaseMigrationProgress,
 } from "@t3tools/shared/databaseMigrationLog";
-
 import { makeMigrationLoader, migrationManifest } from "./ForkMigrationPlan.ts";
 
 export { migrationEntries, migrationManifest } from "./ForkMigrationPlan.ts";
 
-const latestMigrationId = Math.max(...migrationManifest.map(([id]) => id));
+export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
 
 /** Whether the journal is behind this build's fork head. Reads only; never creates a journal. */
 export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* () {
@@ -27,7 +27,25 @@ export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* 
   const rows = yield* sql<{
     readonly latestId: number | null;
   }>`SELECT MAX(migration_id) AS latestId FROM effect_sql_migrations`;
-  return (rows[0]?.latestId ?? 0) < latestMigrationId;
+  return (rows[0]?.latestId ?? 0) < BUILD_MIGRATION_HEAD;
+});
+
+export const checkMigrations = Effect.fn("checkMigrations")(function* () {
+  yield* makeMigrationLoader();
+  return { pending: yield* hasPendingMigrations() };
+});
+
+export const isDatabaseBusy = (cause: unknown) =>
+  SqlError.isSqlError(cause) && cause.reason._tag === "LockTimeoutError";
+
+// Closing a writer can checkpoint a WAL left by a crashed server, even without a single write.
+export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
+  filename: string,
+  options?: { readonly writerWorker: boolean },
+) {
+  yield* checkMigrations().pipe(
+    Effect.provide(NodeSqliteClient.layer({ ...options, filename, readonly: true })),
+  );
 });
 
 const run = Migrator.make({});
@@ -36,10 +54,11 @@ export interface RunMigrationsOptions {
   readonly toMigrationInclusive?: number | undefined;
 }
 
-/**
- * Run all pending migrations after the latest one recorded in `effect_sql_migrations`.
- * Returns the [id, name] tuples that ran.
- */
+// Full scans and index builds use the journal IDs assigned by the fork.
+const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
+  82, 86, 88, 90, 92, 93, 96, 97, 105, 106, 109, 110, 112, 116, 118, 119, 123, 154, 157, 158, 163,
+]);
+
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
@@ -66,13 +85,16 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const executedMigrations: Array<readonly [id: number, name: string]> = [];
   yield* Effect.gen(function* () {
     for (const [index, [id, name]] of pending.entries()) {
+      const step = {
+        current: index + 1,
+        total: pending.length,
+        ...(LONG_MIGRATION_IDS.has(id) ? { long: true } : {}),
+      };
       if (Option.isSome(progress)) {
-        yield* Ref.set(progress.value.current, { current: index + 1, total: pending.length });
+        yield* Ref.set(progress.value.current, step);
       }
       if (latestRecordedId > 0) {
-        yield* Effect.log(
-          `${DATABASE_MIGRATION_PROGRESS_MESSAGE} (${index + 1} of ${pending.length})`,
-        ).pipe(
+        yield* Effect.log(formatDatabaseMigrationProgress(step)).pipe(
           Effect.annotateLogs({
             migration: `${id}_${name}`,
             progress: `${index + 1} of ${pending.length}`,

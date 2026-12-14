@@ -103,7 +103,12 @@ async function renderBoard(options: {
         onCite={options.onCite}
       />
       {options.selectionToolbar ? (
-        <AssistantSelectionToolbar viewport={layer} threadRef={threadRef} onCite={() => true} />
+        <AssistantSelectionToolbar
+          isWorking={false}
+          viewport={layer}
+          threadRef={threadRef}
+          onCite={() => true}
+        />
       ) : null}
     </div>,
   );

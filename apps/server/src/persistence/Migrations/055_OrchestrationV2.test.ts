@@ -13,7 +13,7 @@ layer("055_OrchestrationV2", (it) => {
     Effect.sync(() => {
       assert.deepStrictEqual(
         migrationEntries.map(([id]) => id),
-        Array.from({ length: 159 }, (_, index) => index + 1).filter(
+        Array.from({ length: 169 }, (_, index) => index + 1).filter(
           (id) => (id < 43 || id > 49) && (id < 70 || id > 78),
         ),
       );
@@ -110,6 +110,16 @@ layer("055_OrchestrationV2", (it) => {
         [157, "StripStoredToolOutputImageBytes"],
         [158, "RefreshLinkLabelSearchText"],
         [159, "ScheduledTaskGateScript"],
+        [160, "DropUnusedNodeAndTurnItemIndexes"],
+        [161, "EffectClaimIndex"],
+        [162, "ActiveShellIndexDelegatedFrom"],
+        [163, "TurnItemFoldPlanningIndexes"],
+        [164, "LimitRecoveryWakeIndex"],
+        [165, "PendingHandoffIndex"],
+        [166, "ThreadWorktreeLookupIndex"],
+        [167, "IssueThreadIndex"],
+        [168, "ScheduledTaskSendMode"],
+        [169, "SubagentResultTransferIndex"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
 
@@ -214,6 +224,16 @@ layer("055_OrchestrationV2", (it) => {
         { migration_id: 157, name: "StripStoredToolOutputImageBytes" },
         { migration_id: 158, name: "RefreshLinkLabelSearchText" },
         { migration_id: 159, name: "ScheduledTaskGateScript" },
+        { migration_id: 160, name: "DropUnusedNodeAndTurnItemIndexes" },
+        { migration_id: 161, name: "EffectClaimIndex" },
+        { migration_id: 162, name: "ActiveShellIndexDelegatedFrom" },
+        { migration_id: 163, name: "TurnItemFoldPlanningIndexes" },
+        { migration_id: 164, name: "LimitRecoveryWakeIndex" },
+        { migration_id: 165, name: "PendingHandoffIndex" },
+        { migration_id: 166, name: "ThreadWorktreeLookupIndex" },
+        { migration_id: 167, name: "IssueThreadIndex" },
+        { migration_id: 168, name: "ScheduledTaskSendMode" },
+        { migration_id: 169, name: "SubagentResultTransferIndex" },
       ]);
 
       const tables = yield* sql<{ readonly name: string }>`

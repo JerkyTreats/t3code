@@ -493,6 +493,16 @@ layer("fork migration continuation", (it) => {
           [157, "StripStoredToolOutputImageBytes"],
           [158, "RefreshLinkLabelSearchText"],
           [159, "ScheduledTaskGateScript"],
+          [160, "DropUnusedNodeAndTurnItemIndexes"],
+          [161, "EffectClaimIndex"],
+          [162, "ActiveShellIndexDelegatedFrom"],
+          [163, "TurnItemFoldPlanningIndexes"],
+          [164, "LimitRecoveryWakeIndex"],
+          [165, "PendingHandoffIndex"],
+          [166, "ThreadWorktreeLookupIndex"],
+          [167, "IssueThreadIndex"],
+          [168, "ScheduledTaskSendMode"],
+          [169, "SubagentResultTransferIndex"],
         ],
       );
 

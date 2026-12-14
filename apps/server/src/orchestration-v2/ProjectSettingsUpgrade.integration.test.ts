@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -27,11 +28,12 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
-import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
+import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 
 const projectId = ProjectId.make("project:upgrade");
@@ -120,41 +122,56 @@ const unusedEnrichment = {
   repositoryIdentityResolved: false,
 };
 
+const layerNoopProjectEnrichment = Layer.effect(
+  ProjectEnrichmentService.ProjectEnrichmentService,
+  Effect.gen(function* () {
+    const changes = yield* PubSub.unbounded<ProjectEnrichmentService.ProjectEnrichmentChange>();
+    return ProjectEnrichmentService.ProjectEnrichmentService.of({
+      peek: () => Effect.succeed(unusedEnrichment),
+      request: () => Effect.void,
+      getAvailable: () => Effect.succeed(unusedEnrichment),
+      readRepositoryIdentity: () => Effect.succeed(null),
+      invalidate: () => Effect.void,
+      refreshRepositoryIdentity: () => Effect.void,
+      subscribeChanges: PubSub.subscribe(changes),
+    });
+  }),
+);
+
+const layerUnusedSourceControlRegistry = Layer.succeed(
+  SourceControlProviderRegistry.SourceControlProviderRegistry,
+  SourceControlProviderRegistry.SourceControlProviderRegistry.of({
+    resolveLink: () => Effect.die("unused"),
+    get: () => Effect.die("unused"),
+    resolveHandle: () => Effect.die("unused"),
+    resolveChangeRequestHandle: () => Effect.die("unused"),
+    resolve: () => Effect.die("unused"),
+    discover: Effect.succeed([]),
+  }),
+);
+
 const layerRuntime = (dbPath: string) => {
-  const layerPlatform = Layer.merge(
-    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer),
-    Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-      resolveLink: () => Effect.die("unused"),
-    }),
+  const layerPlatform = Layer.mergeAll(
+    NodeServices.layer,
+    NodeCrypto.layer,
+    FetchHttpClient.layer,
+    layerUnusedSourceControlRegistry,
   );
   const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
     prefix: "t3-project-upgrade-",
   });
-  const layerCheckpointStore = CheckpointStore.layer.pipe(
-    Layer.provide(
-      VcsDriverRegistry.layer.pipe(
-        Layer.provide(VcsProcess.layer),
-        Layer.provide(layerServerConfig),
-        Layer.provide(layerPlatform),
-      ),
-    ),
+  const layerVcs = Layer.mergeAll(VcsDriverRegistry.layer, GitVcsDriver.layer).pipe(
+    Layer.provide(VcsProcess.layer),
+    Layer.provide(layerServerConfig),
+    Layer.provide(layerPlatform),
   );
+  const layerCheckpointStore = CheckpointStore.layer.pipe(Layer.provide(layerVcs));
   return Layer.mergeAll(
     RuntimeLayer.layer.pipe(Layer.provide(RuntimeLayer.layerProjectService)),
     RuntimeLayer.layerProjectService,
   ).pipe(
-    Layer.provide(
-      Layer.mock(ProjectEnrichmentService.ProjectEnrichmentService)({
-        peek: () => Effect.succeed(unusedEnrichment),
-        getAvailable: () => Effect.succeed(unusedEnrichment),
-        invalidate: () => Effect.void,
-      }),
-    ),
-    Layer.provide(
-      Layer.mock(WorkspacePaths.WorkspacePaths)({
-        normalizeWorkspaceRoot: (workspaceRoot) => Effect.succeed(workspaceRoot),
-      }),
-    ),
+    Layer.provide(layerNoopProjectEnrichment),
+    Layer.provide(WorkspacePaths.layer),
     Layer.provide(McpSessionRegistryTestkit.layer),
     Layer.provide(McpProviderSessions.layer),
     Layer.provideMerge(SqlitePersistence.layerFromPath(dbPath)),
@@ -171,12 +188,15 @@ const layerRuntime = (dbPath: string) => {
         subscribeChanges: Effect.never,
       }),
     ),
+    Layer.provide(GitWorkflow.layerGitOnly.pipe(Layer.provide(layerVcs))),
     Layer.provide(
-      Layer.mock(GitWorkflow.GitWorkflowService)({
-        pruneWorktrees: () => Effect.void,
-      }),
+      Layer.succeed(
+        ProjectSetupScriptRunner.ProjectSetupScriptRunner,
+        ProjectSetupScriptRunner.ProjectSetupScriptRunner.of({
+          runForThread: () => Effect.succeed({ status: "no-script" }),
+        }),
+      ),
     ),
-    Layer.provide(Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({})),
     Layer.provide(layerNoTaskFolders),
     Layer.provide(layerPlatform),
   );
@@ -278,6 +298,16 @@ it.live("keeps project settings through the V2 migrations and the first V2 boot"
           [157, "StripStoredToolOutputImageBytes"],
           [158, "RefreshLinkLabelSearchText"],
           [159, "ScheduledTaskGateScript"],
+          [160, "DropUnusedNodeAndTurnItemIndexes"],
+          [161, "EffectClaimIndex"],
+          [162, "ActiveShellIndexDelegatedFrom"],
+          [163, "TurnItemFoldPlanningIndexes"],
+          [164, "LimitRecoveryWakeIndex"],
+          [165, "PendingHandoffIndex"],
+          [166, "ThreadWorktreeLookupIndex"],
+          [167, "IssueThreadIndex"],
+          [168, "ScheduledTaskSendMode"],
+          [169, "SubagentResultTransferIndex"],
         ]);
         assert.deepEqual(yield* readSettings, expectedSettings);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));

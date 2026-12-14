@@ -222,6 +222,7 @@ function RootRouteBranch() {
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
+      {/* Each of these draws in the window the user works in when it opens: see DialogWindow. */}
       <ConfirmDialogHost />
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
@@ -242,11 +243,14 @@ function RootRouteBranch() {
           <Outlet />
         </SidebarProvider>
       ) : (
-        // Setup starts with an empty workspace, so the Welcome page has no thread list.
-        <AppSidebarLayout showSidebar={!isWelcome}>
-          <Outlet />
+        <>
+          {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
+          <AppSidebarLayout showSidebar={!isWelcome}>
+            <Outlet />
+          </AppSidebarLayout>
+          {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}
           <ThreadPopoutHost />
-        </AppSidebarLayout>
+        </>
       )}
     </CommandPalette>
   );

@@ -1,12 +1,12 @@
 import * as NodeWorkerThreads from "node:worker_threads";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-
-import { makeMigrationLoader } from "./ForkMigrationPlan.ts";
 
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+
+import { missingDatabaseError } from "./databaseMigrationHead.ts";
+import { checkDatabaseFile } from "./Migrations.ts";
 
 export class V2DatabaseImportError extends Schema.TaggedError<V2DatabaseImportError>()(
   "V2DatabaseImportError",
@@ -74,7 +74,13 @@ export const initializeV2Database = Effect.fn("initializeV2Database")(function* 
   yield* removeAbandonedCopies(directory).pipe(Effect.ignore({ log: true }));
   yield* Effect.gen(function* () {
     if (yield* fs.exists(destinationPath)) return;
-    if (!(yield* fs.exists(sourcePath))) return;
+    const error = missingDatabaseError(destinationPath);
+    if (error) return yield* error;
+    if (!(yield* fs.exists(sourcePath))) {
+      const legacyError = missingDatabaseError(sourcePath);
+      if (legacyError) return yield* legacyError;
+      return;
+    }
     const temporaryDirectory = yield* fs.makeTempDirectoryScoped({
       directory,
       prefix: `.v2-import-${process.pid}-`,
@@ -94,13 +100,8 @@ export const initializeV2Database = Effect.fn("initializeV2Database")(function* 
       // Interruption waits for the worker to exit before the scope removes its directory.
       return Effect.promise(() => worker.terminate());
     });
-    // Validate the copied journal through the same owner used by startup. Unknown
-    // histories must not become the permanent V2 seed, even when SQLite can read them.
-    yield* makeMigrationLoader().pipe(
-      Effect.asVoid,
-      Effect.provide(NodeSqliteClient.layer({ filename: snapshotPath, readonly: true })),
-    );
-    // Publish only a complete snapshot, without replacing an existing V2 database.
+    // Check the exact snapshot before it can become the permanent V2 database.
+    yield* checkDatabaseFile(snapshotPath);
     yield* fs.link(snapshotPath, destinationPath).pipe(
       Effect.catchIf(
         (error) => error.reason._tag === "AlreadyExists",
@@ -110,7 +111,7 @@ export const initializeV2Database = Effect.fn("initializeV2Database")(function* 
   }).pipe(
     Effect.scoped,
     Effect.mapError((cause) =>
-      isV2DatabaseImportError(cause)
+      isV2DatabaseImportError(cause) || cause._tag === "MigrationError"
         ? cause
         : new V2DatabaseImportError({ sourcePath, destinationPath, cause }),
     ),

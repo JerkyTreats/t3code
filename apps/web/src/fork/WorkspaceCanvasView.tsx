@@ -471,7 +471,7 @@ function WorkspaceCanvasBoard(props: {
           runShellCommand: (command) => runShellCommandInCard(card, command),
         }}
         composerHandleForThread={composerHandleForThread}
-        diffThreadRef={
+        serverThreadRef={
           activeChatThreadId !== null ? scopeThreadRef(environmentId, activeChatThreadId) : null
         }
         terminal={{

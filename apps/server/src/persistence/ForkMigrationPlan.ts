@@ -144,6 +144,16 @@ import UpstreamMigration0132 from "./Migrations/132_DropCommandReceiptSequenceIn
 import UpstreamMigration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
 import UpstreamMigration0134 from "./Migrations/134_RefreshLinkLabelSearchText.ts";
 import UpstreamMigration0135 from "./Migrations/135_ScheduledTaskGateScript.ts";
+import UpstreamMigration0136 from "./Migrations/136_DropUnusedNodeAndTurnItemIndexes.ts";
+import UpstreamMigration0137 from "./Migrations/137_EffectClaimIndex.ts";
+import UpstreamMigration0138 from "./Migrations/138_ActiveShellIndexDelegatedFrom.ts";
+import UpstreamMigration0139 from "./Migrations/139_TurnItemFoldPlanningIndexes.ts";
+import UpstreamMigration0140 from "./Migrations/140_LimitRecoveryWakeIndex.ts";
+import UpstreamMigration0141 from "./Migrations/141_PendingHandoffIndex.ts";
+import UpstreamMigration0142 from "./Migrations/142_ThreadWorktreeLookupIndex.ts";
+import UpstreamMigration0143 from "./Migrations/143_IssueThreadIndex.ts";
+import UpstreamMigration0144 from "./Migrations/144_ScheduledTaskSendMode.ts";
+import UpstreamMigration0145 from "./Migrations/145_SubagentResultTransferIndex.ts";
 
 import Migration0083 from "./Migrations/083_RetireBoardAndCollective.ts";
 import Migration0085 from "./Migrations/085_PublishedResponseActivityIndex.ts";
@@ -272,7 +282,7 @@ export const migrationEntries = [
   [130, "WorktreePathKeyIndex", UpstreamMigration0106],
   [131, "DeferredSlashCommandIndex", UpstreamMigration0107],
   [132, "AgentFeedback", UpstreamMigration0108],
-  // Upstream 109 through 135 keep their source order after fork 132 (constant +24 offset).
+  // Upstream 109 through 145 keep their source order after fork 132 (constant +24 offset).
   [133, "IssueTrackerAccounts", UpstreamMigration0109],
   [134, "Workflows", UpstreamMigration0110],
   [135, "SupersededRunAttemptIndex", UpstreamMigration0111],
@@ -300,6 +310,16 @@ export const migrationEntries = [
   [157, "StripStoredToolOutputImageBytes", UpstreamMigration0133],
   [158, "RefreshLinkLabelSearchText", UpstreamMigration0134],
   [159, "ScheduledTaskGateScript", UpstreamMigration0135],
+  [160, "DropUnusedNodeAndTurnItemIndexes", UpstreamMigration0136],
+  [161, "EffectClaimIndex", UpstreamMigration0137],
+  [162, "ActiveShellIndexDelegatedFrom", UpstreamMigration0138],
+  [163, "TurnItemFoldPlanningIndexes", UpstreamMigration0139],
+  [164, "LimitRecoveryWakeIndex", UpstreamMigration0140],
+  [165, "PendingHandoffIndex", UpstreamMigration0141],
+  [166, "ThreadWorktreeLookupIndex", UpstreamMigration0142],
+  [167, "IssueThreadIndex", UpstreamMigration0143],
+  [168, "ScheduledTaskSendMode", UpstreamMigration0144],
+  [169, "SubagentResultTransferIndex", UpstreamMigration0145],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

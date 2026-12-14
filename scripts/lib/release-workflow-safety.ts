@@ -82,7 +82,7 @@ const SERVER_IMAGE_MUTATION_RUN_DIGESTS = new Set([
 ]);
 const READ_ONLY_RUN_SOURCES = new Set([
   "node --test .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs",
-  "vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 4 --uncached apps/server/integration/transferBudgetV2.integration.test.ts --uncached apps/server/integration/wireTransferBenchmark.integration.test.ts --verify-hits 1 apps/server",
+  "vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 4 --uncached apps/server/benchmarks/transferBudgetV2.integration.test.ts --uncached apps/server/benchmarks/wireTransferBenchmark.integration.test.ts --verify-hits 1 apps/server",
   "node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium",
   "brew bundle install --file apps/mobile/Brewfile",
   'echo "version=$(node -p "require(\'./apps/web/node_modules/playwright/package.json\').version")" >> "$GITHUB_OUTPUT"',
@@ -100,6 +100,7 @@ const READ_ONLY_RUN_SOURCES = new Set([
   "node scripts/lib/server-image-workflow-safety.ts",
   "node scripts/server-image-smoke.ts",
   "node apps/desktop/scripts/verify-preload-bundle.mjs",
+  "node apps/web/scripts/verify-eager-chunks.ts",
   // Upstream production web boot check: local build, headless Chromium, no network.
   "node apps/web/scripts/verify-built-boot.ts",
   "pnpm test:quattro",

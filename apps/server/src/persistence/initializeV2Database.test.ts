@@ -266,7 +266,7 @@ it.effect.each([false, true])(
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: sourcePath })));
       const original = NodeFS.readFileSync(sourcePath);
       const error = yield* Effect.flip(initializeV2Database(destinationPath));
-      assert.equal(error._tag, "V2DatabaseImportError");
+      assert.equal(error._tag, "MigrationError");
       assert.isFalse(NodeFS.existsSync(destinationPath));
       assert.deepStrictEqual(NodeFS.readFileSync(sourcePath), original);
       assert.deepStrictEqual(NodeFS.readdirSync(directory), ["state.sqlite"]);
@@ -277,4 +277,24 @@ it.effect.each([false, true])(
       ),
     );
   },
+);
+
+it.effect.each(["state.sqlite", "statev2.sqlite"])(
+  "preserves an orphaned %s WAL before opening an empty database",
+  (name) =>
+    Effect.gen(function* () {
+      const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-orphan-wal-"));
+      try {
+        const wal = NodePath.join(directory, name + "-wal");
+        NodeFS.writeFileSync(wal, "committed pages");
+        const failure = yield* Effect.flip(
+          initializeV2Database(NodePath.join(directory, "statev2.sqlite")),
+        );
+        assert.equal(failure._tag, "MigrationError");
+        assert.deepStrictEqual(NodeFS.readdirSync(directory), [name + "-wal"]);
+        assert.equal(NodeFS.readFileSync(wal, "utf8"), "committed pages");
+      } finally {
+        NodeFS.rmSync(directory, { recursive: true, force: true });
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -7,7 +7,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
+import {
+  parseAttachmentFileExtension,
+  removeAttachmentFiles,
+  resolveAttachmentPathById,
+} from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
@@ -147,8 +151,7 @@ export const cleanupUnretainedAttachments = Effect.fn("cleanupUnretainedAttachme
               LIMIT 1
             `;
         if (retained.length > 0) return;
-        yield* fileSystem.remove(path, { force: true });
-        yield* fileSystem.remove(`${path}.txt`, { force: true });
+        yield* removeAttachmentFiles(fileSystem, path);
       }).pipe(
         Effect.mapError(
           (cause) =>

@@ -139,13 +139,11 @@ describe("captureOmarchyScreenshot", () => {
     const complete = pngBytes();
     const filePath = NodePath.join(outputDirectory, "delayed.png");
     spawnMock.mockImplementation(() => {
-      setTimeout(() => {
-        void NodeFSP.writeFile(filePath, complete.subarray(0, complete.byteLength - 8));
-      }, 5);
-      setTimeout(() => {
-        void NodeFSP.writeFile(filePath, complete);
-      }, 25);
-      setTimeout(() => terminateFakeChild(child, 0, null), 60);
+      void NodeFSP.writeFile(filePath, complete.subarray(0, complete.byteLength - 8)).then(() => {
+        setTimeout(() => {
+          void NodeFSP.writeFile(filePath, complete);
+        }, 25);
+      });
       return child;
     });
 
@@ -172,7 +170,6 @@ describe("captureOmarchyScreenshot", () => {
       setTimeout(() => {
         clipboardData = after;
       }, 20);
-      setTimeout(() => terminateFakeChild(child, 0, null), 60);
       return child;
     });
 

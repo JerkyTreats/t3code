@@ -128,6 +128,9 @@ it.effect(
       const path = yield* Path.Path;
       const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-doctor-" });
       const serverRuntimeStatePath = path.join(stateDir, "server-runtime.json");
+      const dbPath = path.join(stateDir, "statev2.sqlite");
+      yield* fs.writeFileString(dbPath, "");
+      const file = yield* fs.stat(dbPath);
       const calls: string[] = [];
       const services =
         yield* Effect.context<Effect.Services<ReturnType<typeof acquireServerOwnership>>>();
@@ -141,7 +144,7 @@ it.effect(
       );
       const doctor = (dryRun: boolean) =>
         runDoctor(
-          { dbPath: path.join(stateDir, "statev2.sqlite"), serverRuntimeStatePath },
+          { dbPath, serverRuntimeStatePath },
           { fix: true, dryRun, interactive: false },
         ).pipe(
           Effect.provide(
@@ -153,7 +156,8 @@ it.effect(
                   Effect.succeed({
                     databaseBytes: 2000,
                     reclaimableBytes: 1000,
-                    incrementalVacuumEnabled: false,
+                    file,
+                    autoVacuum: 0,
                     legacyDatabaseBytes: 4000,
                     legacyOnlyRecords: { projects: 0, threads: 0 },
                   }),
@@ -201,6 +205,9 @@ it.effect(
 it.effect("offers no repair when only the legacy rollback database is present", () =>
   Effect.gen(function* () {
     const calls: string[] = [];
+    const file = yield* Effect.flatMap(FileSystem.FileSystem, (fs) => fs.stat(".")).pipe(
+      Effect.provide(NodeServices.layer),
+    );
     yield* runDoctor(
       { dbPath: "/test/statev2.sqlite", serverRuntimeStatePath: "/test/server-runtime.json" },
       { fix: true, dryRun: false, interactive: false },
@@ -213,7 +220,8 @@ it.effect("offers no repair when only the legacy rollback database is present", 
               Effect.succeed({
                 databaseBytes: 2000,
                 reclaimableBytes: 0,
-                incrementalVacuumEnabled: true,
+                file,
+                autoVacuum: 2,
                 legacyDatabaseBytes: 4000,
                 legacyOnlyRecords: { projects: 0, threads: 0 },
               }),
