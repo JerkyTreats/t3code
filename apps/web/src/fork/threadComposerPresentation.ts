@@ -1,12 +1,14 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { type M, mSource, msg } from "gt-react";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts";
 
-export function threadModelIdentifierPresentation(input: {
-  labelMode: "display" | "identifier" | undefined;
-  model: string;
-  selectedModel: { slug: string; isUnavailable?: boolean | undefined } | undefined;
-}) {
+export function threadModelIdentifierPresentation(
+  input: {
+    labelMode: "display" | "identifier" | undefined;
+    model: string;
+    selectedModel: { slug: string; isUnavailable?: boolean | undefined } | undefined;
+  },
+  m: M = mSource,
+) {
   if (input.labelMode !== "identifier") return null;
   const title =
     input.model === ANTIGRAVITY_DEFAULT_MODEL

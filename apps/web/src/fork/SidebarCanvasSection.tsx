@@ -17,8 +17,7 @@ import {
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { EllipsisIcon, FrameIcon, LayoutDashboardIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
-import { T, useGT } from "gt-react";
-import { m } from "~/i18n/messages";
+import { T, useGT, useMessages } from "gt-react";
 
 import { toastManager } from "../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
@@ -57,6 +56,7 @@ function defaultCanvasTitle(projectTitle: string): string {
 
 export function useCreateWorkspaceCanvas(onNavigate?: () => void) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const createCanvas = useAtomCommand(workspaceCanvasCreate, { reportFailure: false });
   return useStableCallback(async (project: SidebarCanvasProject, title?: string) => {
@@ -240,6 +240,7 @@ function WorkspaceCanvasRow(props: {
 }) {
   const { environmentId, canvas, projectName, onNavigate } = props;
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const location = useLocation();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -524,6 +525,7 @@ function PinnedChatWaypointRow(props: {
   readonly onJump: () => void;
 }) {
   const { environmentId, chat, focused, onJump } = props;
+  const m = useMessages();
   const shell = useQuietThreadShell(scopeThreadRef(environmentId, chat.threadId));
   const activity = shell ? chatActivityOf(shell) : { state: "idle" as const };
   const color = chatColorOf(chat.threadId);
@@ -554,7 +556,7 @@ function PinnedChatWaypointRow(props: {
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {activity.state !== "idle" ? (
           <span className="shrink-0 text-3xs text-sidebar-muted-foreground">
-            {chatActivityLabel(activity)}
+            {chatActivityLabel(activity, m)}
           </span>
         ) : null}
       </button>

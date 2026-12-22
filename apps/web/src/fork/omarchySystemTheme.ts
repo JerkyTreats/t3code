@@ -10,11 +10,9 @@ import {
   standardStatusColors,
   themeRgbToThemeColor,
   toCanonicalThemeColor,
-  type ThemeColors,
-  type ThemeHalves,
-  type ThemePreferenceMode,
   type ThemeRgbColor,
-} from "../themePalette";
+} from "@t3tools/shared/themeColors";
+import { type ThemeColors, type ThemeHalves, type ThemePreferenceMode } from "../themePalette";
 
 export const OMARCHY_SYSTEM_THEME_ID = "omarchy-system";
 

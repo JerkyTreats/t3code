@@ -38,7 +38,9 @@ reach every other open copy and the agent, without sending a new page.
 
 ## Upstream Sensitive Adapters
 
-- `packages/shared/src/htmlRender.ts`: the `t3.state` bootstrap script and its messages (D3).
+- `packages/shared/src/htmlRender/bootstrap.js` installs `t3.state` from `pageState.js`.
+  `protocol.ts` supplies the message names shared with `packages/shared/src/htmlRender.ts`,
+  which injects the generated bootstrap into each page (D3).
 - `apps/web/src/components/files/BrowserDocumentFrame.tsx`: `HtmlRenderDocument` hands frame
   messages to the bridge and renders its feeds; `stateThreadRef` on it, `HtmlRenderFrame` and
   `HtmlRenderDialog` carries a canvas card's drawing thread (D3).

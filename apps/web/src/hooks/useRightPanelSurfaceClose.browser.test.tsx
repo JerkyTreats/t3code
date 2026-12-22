@@ -52,7 +52,7 @@ vi.mock("../state/session", () => ({
   readEnvironmentScope: (id: string) => fixture.allowed.has(id),
 }));
 vi.mock("../state/entities", () => ({
-  useQuietThreadShell: () => null,
+  useThreadWorkspace: () => null,
   useProject: () => null,
   readThreadShell: (ref: { threadId: string }) =>
     fixture.sideChatThreadIds.has(ref.threadId) ? { lineage: { sideChat: true } } : null,

@@ -4,6 +4,7 @@ import {
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderFrameHeight,
+  htmlRenderHeightFollower,
   htmlRenderResult,
   htmlRenderStateWithoutHost,
   htmlRenderThemeFragment,
@@ -56,12 +57,13 @@ export function GuestHtmlRender({
   }, [theme]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window message listener for the iframe's height reports and link requests
   useEffect(() => {
+    const followHeight = htmlRenderHeightFollower();
     const onMessage = (event: MessageEvent) => {
       const frame = frameRef.current;
       if (frame === null || event.source !== frame.contentWindow) return;
       const height = readHtmlRenderContentHeight(event.data);
       if (height !== undefined) {
-        setContentHeight(height);
+        setContentHeight(followHeight(height, event.timeStamp));
         return;
       }
       // Guest links carry no page state, so a page's reads fail and its writes are refused at once.

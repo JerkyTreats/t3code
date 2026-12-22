@@ -1,3 +1,4 @@
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -24,10 +25,10 @@ import {
   sidebarMarkerId,
   planSidebarGroupMove,
   planSidebarThreadDrop,
+  applySidebarThreadDrop,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   sortScopedProjectsForSidebar,
-  sortSidebarV2ProjectGroups,
   shouldNavigateAfterThreadPark,
   type SidebarListItem,
   type SidebarListMarker,
@@ -458,7 +459,7 @@ describe("sortScopedProjectsForSidebar", () => {
   });
 });
 
-describe("sortSidebarV2ProjectGroups", () => {
+describe("visible project activity", () => {
   it("does not let progress or background messages reorder projects", () => {
     const projects = ["older", "newer"].map((name) => {
       const id = ProjectId.make(`project-${name}`);
@@ -484,26 +485,32 @@ describe("sortSidebarV2ProjectGroups", () => {
     ];
 
     expect(
-      sortSidebarV2ProjectGroups(projects, threads, "updated_at", new Set()).map(
-        (project) => project.projectKey,
-      ),
+      sortScopedProjectsForSidebar(
+        projects,
+        filterVisibleThreadListThreads(threads),
+        "updated_at",
+      ).map((project) => project.projectKey),
     ).toEqual(["newer", "older"]);
 
     const publishedThreads = threads.map((thread, index) =>
       index === 0 ? { ...thread, latestPublishedResponseAt: "2026-03-09T10:12:00.000Z" } : thread,
     );
     expect(
-      sortSidebarV2ProjectGroups(projects, publishedThreads, "updated_at", new Set()).map(
-        (project) => project.projectKey,
-      ),
+      sortScopedProjectsForSidebar(
+        projects,
+        filterVisibleThreadListThreads(publishedThreads),
+        "updated_at",
+      ).map((project) => project.projectKey),
     ).toEqual(["older", "newer"]);
     const promptedThreads = publishedThreads.map((thread, index) =>
       index === 1 ? { ...thread, latestUserAuthoredMessageAt: "2026-03-09T10:13:00.000Z" } : thread,
     );
     expect(
-      sortSidebarV2ProjectGroups(projects, promptedThreads, "updated_at", new Set()).map(
-        (project) => project.projectKey,
-      ),
+      sortScopedProjectsForSidebar(
+        projects,
+        filterVisibleThreadListThreads(promptedThreads),
+        "updated_at",
+      ).map((project) => project.projectKey),
     ).toEqual(["newer", "older"]);
   });
 
@@ -550,9 +557,11 @@ describe("sortSidebarV2ProjectGroups", () => {
     ];
 
     expect(
-      sortSidebarV2ProjectGroups(projects, threads, "updated_at", new Set()).map(
-        (project) => project.projectKey,
-      ),
+      sortScopedProjectsForSidebar(
+        projects,
+        filterVisibleThreadListThreads(threads),
+        "updated_at",
+      ).map((project) => project.projectKey),
     ).toEqual(["logical-newer", "logical-older"]);
   });
 });
@@ -1130,25 +1139,7 @@ describe("Working shelf (beta)", () => {
     describe("reordering with cached offline configuration", () => {
       const onlineEnvironmentId = EnvironmentId.make("online");
       const offlineEnvironmentId = EnvironmentId.make("offline");
-      const capabilities = {
-        repositoryIdentity: true,
-        threadPinning: true,
-        threadPinReorder: true,
-        threadActiveReorder: true,
-      };
-      const config = (environmentId: EnvironmentId) => ({
-        environment: {
-          environmentId,
-          label: environmentId,
-          platform: { os: "linux" as const, arch: "x64" as const },
-          serverVersion: "0.1.1",
-          capabilities,
-        },
-      });
-      const serverConfigs = new Map([
-        [onlineEnvironmentId, config(onlineEnvironmentId)],
-        [offlineEnvironmentId, config(offlineEnvironmentId)],
-      ]);
+      const serverConfigs = new Set([onlineEnvironmentId, offlineEnvironmentId]);
       const thread = (
         id: string,
         environmentId = onlineEnvironmentId,
@@ -1330,7 +1321,7 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
     expect(shouldCreateNewThreadInCurrentProject(false, 0, 2)).toBe(false);
     expect(shouldCreateNewThreadInCurrentProject(false, 1, 3)).toBe(true);
     expect(shouldCreateNewThreadInCurrentProject(false, 0, 0)).toBe(true);
-    expect(shouldCreateNewThreadInCurrentProject(true, 2, 2)).toBe(true);
+    expect(shouldCreateNewThreadInCurrentProject(true, 0, 0)).toBe(false);
   });
 });
 
@@ -1365,5 +1356,47 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("applySidebarThreadDrop", () => {
+  it("settling a group origin dragged below another group keeps the group below it", () => {
+    const groupA = { id: "a", name: "A" };
+    const groupB = { id: "b", name: "B" };
+    const lifecycle = {
+      pinnedAt: null,
+      pinOrderKey: null,
+      activeOrderKey: null,
+      snoozedAt: null,
+      snoozedUntil: null,
+      settledAt: null,
+      settledOverride: null,
+      unsettledAt: null,
+    };
+    const b1 = { ...lifecycle, id: "b1", createdAt: "2026-06-02T09:00:00.000Z", group: groupB };
+    // Reopened after B formed, then its heading was dragged below B.
+    const a1 = {
+      ...lifecycle,
+      id: "a1",
+      createdAt: "2026-06-01T09:00:00.000Z",
+      settledOverride: "active" as const,
+      unsettledAt: "2026-06-03T09:00:00.000Z",
+      activeOrderKey: pinOrderKeyBetween(activeThreadSortKey(b1), null)!,
+      activeOrderAt: "2026-06-04T09:00:00.000Z",
+      group: groupA,
+    };
+    const a2 = { ...lifecycle, id: "a2", createdAt: "2026-06-05T09:00:00.000Z", group: groupA };
+    expect(sortActiveThreadsByOrderKey([a1, b1, a2]).map((thread) => thread.id)).toEqual([
+      "b1",
+      "a1",
+      "a2",
+    ]);
+
+    const settled = applySidebarThreadDrop(a1, "settled", "2026-06-06T09:00:00.000Z");
+    expect(
+      sortActiveThreadsByOrderKey([b1, a2], undefined, [settled, b1, a2]).map(
+        (thread) => thread.id,
+      ),
+    ).toEqual(["b1", "a2"]);
   });
 });

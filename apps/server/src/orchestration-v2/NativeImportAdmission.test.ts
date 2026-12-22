@@ -7,11 +7,11 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import type { ProviderAdapterV2 } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapter } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -19,10 +19,10 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const instanceId = ProviderInstanceId.make("codex-personal");
 const driver = ProviderDriverKind.make("codex");
-const adapter: ProviderAdapterV2["Service"] = {
+const adapter: ProviderAdapter["Service"] = {
   instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("Import admission must not open a provider"),
 };

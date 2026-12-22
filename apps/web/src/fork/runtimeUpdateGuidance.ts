@@ -1,5 +1,4 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { type M, mSource, msg } from "gt-react";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 
@@ -10,7 +9,7 @@ export function supportedRuntimeUpdateCapability(
   return advertised === "desktop-managed" ? advertised : null;
 }
 
-export function manualRuntimeUpdateGuidance(targetVersion: string): string {
+export function manualRuntimeUpdateGuidance(targetVersion: string, m: M = mSource): string {
   return m(msg`Update this server to ${{ targetVersion }} through its deployment manager.`);
 }
 

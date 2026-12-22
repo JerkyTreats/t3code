@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import { readThreadPrimaryTarget } from "./threadTransport";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { msg } from "gt-react";
-import { m } from "../../i18n/messages";
+import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
 
 const PrimaryEnvironmentTargetSource = Schema.Literals([
   "configured",
@@ -67,7 +67,11 @@ export class PrimaryEnvironmentDisabledError extends Schema.TaggedError<PrimaryE
   {},
 ) {
   override get message(): string {
-    return m(msg("The local environment is disabled."));
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("The local environment is disabled.")];
   }
 }
 

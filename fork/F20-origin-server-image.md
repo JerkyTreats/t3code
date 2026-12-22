@@ -45,7 +45,7 @@ Build and verify a standalone non-root server image, then permit publication onl
 - `apps/server/src/cli/invocation.ts`
 - `apps/server/src/cli/officialRuntimeInvocation.ts`
 
-`officialRuntimeUpdatePolicy.ts` owns both advertised capability and update admission, including refusal guidance before any injected adapter runs. `cloud/selfUpdate.ts` translates that decision into the existing desktop preparation and commit effects. `officialRuntimeInvocation.ts` owns package-runner cache recognition and shell-safe follow-up formatting; `cli/invocation.ts` supplies current HostProcess and installation inputs.
+`officialRuntimeUpdatePolicy.ts` owns both advertised capability and update admission, including refusal guidance before any injected adapter runs. `cloud/selfUpdate.ts` translates that decision into the existing desktop preparation and commit effects. `officialRuntimeInvocation.ts` owns package-runner cache recognition and shell-safe follow-up formatting; `cli/invocation.ts` supplies current HostProcess and installation inputs. [Browser setup](../apps/server/src/preview/ServerBrowser.ts) directs recovery to the installed CLI. [SSH launch](../packages/ssh/src/tunnel.ts) checks the remote home owner and preserves a server that is still migrating.
 
 The web `runtimeUpdateGuidance.ts` owner permits only desktop-controlled update capability. `versionSkew.ts` and `ServerUpdateAction.tsx` adapt it to current version comparison and presentation. Headless and legacy service descriptors show deployment-manager guidance. Onboarding commands use the already-installed runtime and never invoke a public package runner. The server workspace build CLI has no package publication subcommand.
 

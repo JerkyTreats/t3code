@@ -55,6 +55,14 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
           path: yield* pathWithT3,
         }),
       ).toBe('sudo env "PATH=$PATH" t3 browser setup');
+      const bin = yield* pathWithT3;
+      expect(
+        yield* rootCommand({
+          node: "/usr/bin/node",
+          entry: "/opt/example/t3/dist/bin.mjs",
+          path: bin,
+        }),
+      ).toBe(`sudo ${bin}/t3 browser setup`);
     }),
   );
 

@@ -9,8 +9,8 @@ import {
   restoreElements,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
-import { msg, T } from "gt-react";
-import { m } from "~/i18n/messages";
+import { msg, T, useMessages } from "gt-react";
+
 import "@excalidraw/excalidraw/index.css";
 import type {
   ExcalidrawImperativeAPI,
@@ -759,6 +759,7 @@ export default function ExcalidrawBoard({
     | undefined;
 }) {
   const { resolvedTheme } = useTheme();
+  const m = useMessages();
   const storageKey = draft ? DRAFT_STORAGE_KEY : boardStorageKey(storageId);
   const anchorsKey =
     workspaceMode && canvasThread !== null

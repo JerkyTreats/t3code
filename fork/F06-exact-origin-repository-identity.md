@@ -25,12 +25,16 @@ The 2026-10-23 intake approved origin-only behavior for upstream paths that sele
 - Pull recovery after a ref-lock failure retries against literal origin (`F06.D2`).
 - Review-guide generation fetches literal origin rather than a remote discovered by fetch URL (`F06.D3`).
 - MCP pull request link and watch tools reject a pull request URL outside the exact origin repository before it becomes linked or watched thread state (`F06.D3`).
+- Draft conversion and label updates after creation share a fresh `resolveChangeRequestHandle` for the checkout that opened the pull request. `originCreatedPullRequestKey` rejects a returned URL outside that origin before either action runs.
 - Change requests an agent opens from a shell are linked only through `originCreatedPullRequestKey`. `PullRequestSyncReactor.ts` resolves the thread's project, and a foreign URL, a missing project or a missing origin identity links nothing (`F06.D3`).
 - Forgejo merge requests host-side source-branch deletion only when the head branch is inside the origin repository (`F06.D4`).
 - GitCafe reviewer and label mutations resolve the origin target before any request (`F06.D4`).
 - GitCafe API redirects keep the repository scope of the request they answer. A renumbered pull request is followed within its origin repository; a read or a method-preserving write redirected into another repository on the host, or from a host-wide path into a repository, is refused before it is sent. `gitCafeRedirectKeepsRepository` in `originGitCafePolicy.ts` owns the rule (`F06.D4`).
 - GitCafe author search reads host-wide people, not repository data. It still binds the origin target first, so it runs only against the exact origin's host (`F06.D4`).
 - GitHub media that a change request body links is fetched with the github.com credential only for the exact github.com origin of the repository at the media claim's `cwd`. `originAdmitsGitHubMedia` in `originHostedProviderPolicy.ts` checks the owner and repository named by `github.com`, `raw.githubusercontent.com` and `media.githubusercontent.com/media/` URLs, including legacy repository asset URLs, before every hop the credential would be sent to, so a redirect cannot leave the admitted repository. A missing identity, a non-origin remote or another host refuses before the credential is read or any request is made. The asset route resolves the context through `RepositoryIdentityResolver` and `originContextOfIdentity`. Uncredentialed hops to presigned object stores keep upstream behavior. Carve-out: account-scoped `/user-attachments/` uploads name no repository and keep upstream behavior (`F06.D4`). Rendering an upload through GitHub's SSO signed-URL path uses the github.com credential only when the client-supplied repository is the exact github.com origin repository; `originAdmitsGitHubMediaRepository` owns that check, and any other repository falls back to the plain fetch.
+- `AgentSourceControlEnvironment` refreshes the checkout identity and passes the bound origin to the GitHub driver. `gitHubAgentRepository` compares the effective fetch locator, including the port, with that origin. The driver injects `GH_TOKEN` only when the repository selected by `gh` agrees and the credential belongs to the most specific configured login. `RuntimePolicy` skips the lookup when provider settings are unreadable or an instance sets `GH_TOKEN`, `GITHUB_TOKEN`, `GH_HOST` or `GH_REPO` (`F06.D4`).
+- `gitLabMediaFetch` compares the upload host, port and full project path with `gitLabRepositoryTargetFromOrigin` before credential lookup. Numeric project IDs cannot establish this match. Only the admitted API URL receives credentials (`F06.D4`).
+- GitHub artifact reads and Bitbucket pipeline logs carry the selected origin locator. Stack links and CI reruns use `requireMutationProject` before provider calls (`F06.D3`).
 - Repository creation and HTTPS clone retry validate both returned clone targets before add, push or clone (`F06.D5`).
 
 ## Owner Boundaries
@@ -55,8 +59,10 @@ foreign URLs and mismatched numbers do not become linked product state.
 
 `apps/server/src/pullRequest/PullRequestService.ts` retains upstream repository batching,
 per-repository cursors, cached reads, and individual fallback after a batched read fails. The
-origin-derived project selector binds every repository before the batch is formed. Batching does
-not grant mutation authority: `requireMutationProject` separately revalidates current origin
+origin-derived project selector binds every repository before the batch is formed.
+`originBatchRows` in `originHostedProviderPolicy.ts` filters GitHub search results to those repositories
+before a mergeability lookup can use their node IDs. GitHub artifact reads use the same repository
+account as the pull request. `requireMutationProject` revalidates current origin
 through `OriginRepositoryMutationAuthority` before permission or provider mutation calls.
 The authority, `bindOriginProviderContext` and `requireOriginCreationRepository` derive the expected
 repository key with the registry's `repositoryKeyFromRemote`, the primitive the identity resolver
@@ -74,6 +80,7 @@ Passing origin validation does not itself authorize publication or a hosted muta
 
 ## Evidence
 
+- `gitHubAgentEnvironment.test.ts` exercises missing and changed origins, conflicting CLI settings and account precedence. `gitLabMediaFetch.test.ts` checks foreign project and port refusals and same-host redirects. `PullRequestService.test.ts` exercises mutation refusal for stack links and CI reruns.
 - `originOnlySourceControlPolicy.test.ts` and `sourceControlContextPolicy.test.ts` execute literal selection, absent-origin refusal and replacement registry binding with zero provider calls after failed authorization.
 - `originGitPolicy.test.ts` executes URL agreement, port separation and redirect refusal through a replacement command host. `GitVcsDriverCore.test.ts` exercises the current real driver, explicit origin mutations, branch base and alias mechanics, origin status and ref filtering.
 - `OriginRepositoryMutationAuthority.test.ts` exercises stale identity, missing origin, all push targets, both redirect sources and an Azure SSH origin against its projected web-spelled key; `sourceControlContextPolicy.test.ts` binds the same origin through the live authority. `PullRequestService.test.ts` verifies authorization before permission or provider calls, including custom-port hosts. Label and host-backed viewed-file writes execute the actual authority against changed repository and port fixtures, producing zero provider mutations on refusal and retaining the admitted origin locator on success. GitLab and Azure viewed-file and file-revision read fixtures retain the exact origin locator and custom port without hosted-mutation admission. Environment-backed viewed-file bookkeeping and read caching retain their upstream behavior.

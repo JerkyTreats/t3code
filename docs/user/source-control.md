@@ -59,25 +59,32 @@ over that choice; a host turned off stays off either way.
 For GitHub Enterprise, sign in with `gh auth login --hostname YOUR_HOST`. T3 Code treats a
 custom server name as GitHub once it has a credential for that host.
 
+#### Several GitHub accounts
+
+On web and desktop, choose a login per owner in **Settings → Source control & issues → GitHub**
+or per repository in a project's **Source control** settings. Update all clients first.
+Older clients can erase these choices when they change a host's account.
+
+For GitHub API calls, T3 Code tries the repository login, owner login, host login, then the active
+`gh` login. Saved tokens and environment tokens still take precedence.
+
+On github.com and GHE.com, supported agents receive the selected login as `GH_TOKEN` only when
+`gh` targets the checkout's exact `origin` and the most specific configured login is available.
+Check `GH_REPO`, `GH_HOST` and `gh repo set-default` if an agent uses a different login.
+T3 Code skips login selection when a provider instance sets `GH_HOST`, `GH_REPO`, `GH_TOKEN` or
+`GITHUB_TOKEN`. Restart the agent session after changing logins. Git clone, fetch and push use
+Git's credentials.
+
 ### Forgejo and Gitea
 
-Install [Forgejo CLI (`fj`)](https://codeberg.org/forgejo-contrib/forgejo-cli) or
-[Gitea CLI (`tea`)](https://gitea.com/gitea/tea) 0.16 or later on your T3 Code server.
-Sign in with `fj --host https://your-server auth add-token` or `tea login add`.
-Repeat for each server you use, including Codeberg.
+Install [Forgejo CLI](https://codeberg.org/forgejo-contrib/forgejo-cli) 0.6 or later and run
+`fj --host https://your-server auth add-token`. For a server under a URL subpath or without an
+`fj` login, install [Gitea CLI](https://gitea.com/gitea/cli) 2.0 or later and run
+`gt auth login --host https://your-server`. Sign in again if you previously used `tea`.
 
-T3 Code prefers a matching `fj` login and falls back to `tea` when `fj` is unavailable
-or has no login for that server. Once an account is selected, failed actions stay on that
-account. Settings shows the detected CLI. Forgejo and Gitea share one integration entry.
-Servers hosted under a URL subpath, such as `https://example.com/forgejo`, use `tea` because
-fj does not preserve the subpath when checking its account.
-
-When cloning or publishing, use a full repository URL to select a specific server.
-You can use `owner/repo` when only one fj server is configured, or with your default `tea`
-login when fj is unavailable or unconfigured. With multiple fj servers, use the full URL.
-If you have multiple `tea` accounts on one server, select one with
-`tea login default <login-name>`. Git push and clone also need Git credentials or an SSH key
-for that server.
+Select the server when cloning or publishing. Use `gt auth switch <user> --host https://your-server`
+to change accounts. If the SSH hostname differs from the web hostname, run
+`gt config set ssh_host <ssh-host> --host https://your-server`.
 
 ### GitLab
 
@@ -86,6 +93,10 @@ Install [GitLab CLI](https://gitlab.com/gitlab-org/cli), then sign in:
 ```bash
 glab auth login
 ```
+
+On GitLab 17.4 or later, T3 Code uses this login to load private uploads whose URL names
+the exact project and host of `origin`. Open the merge request in GitLab for uploads identified
+only by numeric project ID.
 
 ### Bitbucket
 
@@ -96,6 +107,10 @@ Open **Settings → Source control & issues**, expand **Bitbucket**, and enter o
 - **Atlassian account email** and **API token**: an Atlassian API token for your account. It can
   reach every repository you can. Give it read/write access to repositories and pull requests, plus
   user read access (`read:user:bitbucket`) and workspace read access (`read:workspace:bitbucket`).
+
+For pipeline logs, grant Pipelines read access (`read:pipeline:bitbucket` for API tokens).
+For reruns, grant write access (`write:pipeline:bitbucket`). To publish repositories, use a
+workspace token with `repository:admin` or an API token with `admin:repository:bitbucket`.
 
 A field saves when you leave it, and applies right away. The access token wins when both are saved.
 Credentials are saved on the environment's server, so select a remote environment to configure
@@ -173,6 +188,12 @@ folders. You can still change the destination before cloning.
 For a local Git repository without a remote, **Publish Repository** creates a hosted repository,
 adds it as `origin`, and pushes your commits. If there are no commits yet, it creates the remote;
 make your first commit before pushing.
+
+## Show Git actions
+
+On web and desktop, enable **Git actions** in **Settings → Appearance → Thread details**
+or the thread details context menu. Choose **Cancel** during **Push** or **Commit & push**
+to stop the action. Completed commits and any push already accepted by the remote remain.
 
 ## Create a pull request
 
@@ -301,6 +322,9 @@ and their marks follow the same rules as on web and desktop.
 
 ## Troubleshooting
 
+- If background fetch or **Start from origin** fails to authenticate, check whether your Git
+  credential helper uses `GIT_ASKPASS`. T3 Code clears it for noninteractive fetches.
+  For a helper that never prompts, set `T3CODE_GIT_PRESERVE_ASKPASS=1` in the server environment.
 - **Not authenticated:** run the provider's login command on the server, then rescan. For Bitbucket,
   check the credentials saved in Settings → Source control & issues, or confirm the running server received
   the environment variables.
@@ -312,7 +336,7 @@ and their marks follow the same rules as on web and desktop.
 
 ## Linked pull requests
 
-A thread can hold several pull requests, including reviews from another repository on the same host.
+A thread can link several pull requests from its project's origin.
 Use **Link pull request** in the command palette or **Linked items** panel, or right-click a
 pull request link in the conversation. Creating a pull request from Git actions links it automatically,
 and so does an agent creating one with `gh pr create` or `glab mr create`. Agents can link other
@@ -362,9 +386,6 @@ a teammate approves, the thread stays in **Working** until the pull request merg
 watch stays on and still wakes the agent on new comments, failed checks or conflicts, and a watched
 thread never auto-settles.
 
-Cross-repository links use a project on the same host. Azure DevOps reviews require a project checked
-out from the matching organization and repository.
-
 ## Issues
 
 The Issues page lists the issues of every project whose `origin` remote is on GitHub, GitLab, Azure
@@ -382,6 +403,8 @@ Settings → Source control & issues, then pick one or more teams for that proje
 another team at any time to add it; uncheck every team to unbind the project. Each team's
 issues appear in the Linear group of the issue list, sorted with the rest by last update, and
 each can be loaded further on its own. Agents file new issues in the first team picked unless you name another bound team.
+A full Linear issue URL lets any thread open or change that issue within your account permissions,
+including threads without a project.
 
 To list Jira Cloud issues, connect your site (`yourteam.atlassian.net`), account email, and an
 [API token](https://id.atlassian.com/manage-profile/security/api-tokens) under Settings → Source

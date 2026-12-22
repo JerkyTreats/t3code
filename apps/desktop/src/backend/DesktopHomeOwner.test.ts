@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -193,4 +194,21 @@ describe("DesktopHomeOwner.awaitHomeAvailable", () => {
       }).pipe(Effect.scoped),
     ),
   );
+});
+
+describe("DesktopHomeOwner.homeOwnedMessage", () => {
+  it("identifies a managed owner without proposing a CLI install or update", () => {
+    const message = DesktopHomeOwner.homeOwnedMessage(
+      Option.some({ pid: 24684, port: 3773, serviceManaged: true, serverVersion: "0.1.16" }),
+      "/workspace/home",
+    );
+    assert.include(message, "24684");
+    for (const detail of [
+      message,
+      DesktopHomeOwner.unknownHomeOwnerMessage("/workspace/home"),
+      DesktopHomeOwner.unknownHomeOwnerMessage(null),
+    ]) {
+      assert.notMatch(detail, /t3 (?:service|update)|npx/);
+    }
+  });
 });

@@ -218,7 +218,19 @@ upstream substrate. They do not select portal authority. Legacy access HTTP inve
 and pairing-change streams remain absent. Private operator CLI listing and internal session
 revocation events remain generic auth substrate.
 
-The current MCP composition retains separate ordinary, preview, device and pull-request endpoints. Each endpoint admits its own session capabilities and canonical tool namespace. The endpoint factory carries the current upstream session-termination setting; DELETE cannot bypass endpoint admission or terminate another endpoint's session. Runtime discovery includes ordinary workflow and review-guide tools without restoring embedded access inventory. Endpoint admission runs first; upstream's `T3-Mode-Limit` narrowing and the Linked environments switch apply after it, on every endpoint. `McpHttpServer.layerTools` merges the same toolkits without a transport for context-budget measurement. Peer forwarding to a linked environment calls only its `/mcp` endpoint, so a forwarded pull request tool reaching a fork peer fails closed instead of reaching `/mcp/pull-requests`. These are accepted transport and capability mechanics around the shared authority owner, rather than new portal-authority decisions.
+[MCP endpoint admission](../apps/server/src/mcp/McpEndpointAdmission.ts) checks the credential
+source and capability on every request, including DELETE. Each endpoint owns its session
+registry. The ordinary endpoint serves orchestration, workflow, canvas and page state tools.
+The preview endpoint serves browser tools and preview controls. The device endpoint serves
+device tools. The pull-request endpoint serves pull requests, review guides and issues.
+Preview and device access require provider credentials. Peer forwarding targets only `/mcp`,
+so it cannot reach a fork peer's forge tools.
+
+[Provider attachments](../packages/provider-core/src/server/mcpSession.ts) select servers by
+granted capability. The ACP bridge keeps separate negotiated sessions and closes connections
+whose credentials or endpoints change. Pi routes each registered tool and its alias through
+the same authenticated connection. [AgentContextBudget](../apps/server/src/provider/AgentContextBudget.test.ts)
+measures the registered toolkits together.
 
 These focused tests prove owner behavior and replacement-host admission. The broad server
 integration and full repository gates remain separate required evidence before acceptance.

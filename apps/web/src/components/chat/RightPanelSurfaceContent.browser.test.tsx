@@ -64,6 +64,7 @@ function renderSurface(
     <RightPanelSurfaceContent
       serverThreadRef={threadRef}
       surface={surface}
+      surfaces={[surface]}
       card={card}
       activeSurfaceId="files"
       threadRef={threadRef}

@@ -242,7 +242,10 @@ function harness(input: {
   const layer = Layer.mergeAll(
     host,
     appSignedOut,
-    Layer.mock(GitHubRest.GitHubRest)(input.api ?? {}),
+    Layer.mock(GitHubRest.GitHubRest)({
+      withRepositoryAccount: (_input, effect) => effect,
+      ...input.api,
+    }),
     policy,
     Layer.succeed(HttpClient.HttpClient, graphQlHttp(graphql, graphqlCalls)),
     NodeServices.layer,
@@ -474,27 +477,28 @@ describe("GitHubSourceControlProvider repository resolution", () => {
   );
 });
 
+const restNode = (number: number, mergedAt: string | null) => ({
+  number,
+  title: `PR ${number}`,
+  html_url: `https://github.com/acme/web/pull/${number}`,
+  state: mergedAt === null ? "open" : "closed",
+  merged_at: mergedAt,
+  closed_at: mergedAt,
+  updated_at: "2026-01-02T00:00:00Z",
+  base: { ref: "main", repo: { full_name: "acme/web" } },
+  head: {
+    ref: "main",
+    sha: "f".repeat(40),
+    repo: { name: "web", full_name: "me/web", owner: { login: "me", type: "User" } },
+  },
+});
+
 describe("GitHubSourceControlProvider change request lookups by head", () => {
   const remotes = remotesOutput(["origin", "git@github.com:acme/web.git"]);
 
   it.effect("filters an owner:branch selector by owner through REST", () => {
     const paths: string[] = [];
     const reserves: Array<boolean | undefined> = [];
-    const restNode = (number: number, mergedAt: string | null) => ({
-      number,
-      title: `PR ${number}`,
-      html_url: `https://github.com/acme/web/pull/${number}`,
-      state: mergedAt === null ? "open" : "closed",
-      merged_at: mergedAt,
-      closed_at: mergedAt,
-      updated_at: "2026-01-02T00:00:00Z",
-      base: { ref: "main", repo: { full_name: "acme/web" } },
-      head: {
-        ref: "main",
-        sha: "f".repeat(40),
-        repo: { name: "web", full_name: "me/web", owner: { login: "me", type: "User" } },
-      },
-    });
     const { layer, graphqlCalls } = harness({
       remotes,
       api: {
@@ -704,7 +708,8 @@ describe("GitHubSourceControlProvider writes", () => {
         rest: (input) =>
           Effect.sync(() => {
             requests.push(input);
-            return restResponse({ number: 1 }, 201);
+            // The first reply names no more than its number.
+            return restResponse(requests.length === 1 ? { number: 1 } : restNode(9, null), 201);
           }),
       },
     });
@@ -713,7 +718,7 @@ describe("GitHubSourceControlProvider writes", () => {
       const bodyFile = yield* fs.makeTempFileScoped({ suffix: ".md" });
       yield* fs.writeFileString(bodyFile, "Body");
       const gh = yield* GitHubSourceControlProvider.make;
-      yield* gh.createChangeRequest({
+      const unread = yield* gh.createChangeRequest({
         context: githubContext("github.com"),
         cwd: "/repo",
         baseRefName: "main",
@@ -721,6 +726,7 @@ describe("GitHubSourceControlProvider writes", () => {
         title: "Title",
         bodyFile,
       });
+      assert.isUndefined(unread);
       assert.strictEqual(requests[0]!.method, "POST");
       assert.strictEqual(requests[0]!.path, "repos/acme/web/pulls");
       assert.strictEqual(requests[0]!.allowReserve, true);
@@ -731,7 +737,7 @@ describe("GitHubSourceControlProvider writes", () => {
         body: "Body",
         maintainer_can_modify: true,
       });
-      yield* gh.createChangeRequest({
+      const opened = yield* gh.createChangeRequest({
         context: githubContext("github.com"),
         cwd: "/repo",
         baseRefName: "main",
@@ -741,6 +747,7 @@ describe("GitHubSourceControlProvider writes", () => {
         draft: true,
       });
       assert.strictEqual((requests[1]!.body as { draft?: unknown }).draft, true);
+      assert.include(opened, { number: 9, url: "https://github.com/acme/web/pull/9" });
     }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)));
   });
 

@@ -8,10 +8,9 @@ initial anchor. Creation and manual sorting keep their existing behavior.
 `project-activity.order` is owned by
 `packages/client-runtime/src/state/projectActivity.ts`. The owner takes shell
 timestamps and returns a sortable timestamp without using mutable update time.
-Web sidebar and landing project groups consume it through the private project
-timestamp helper in `Sidebar.logic.ts`, which upstream no longer exports;
-the desktop shell shares that client. Mobile home project scopes consume the
-same owner through `homeThreadList.ts`.
+The web and desktop sidebar rank projects through `useSidebarProjectGroups.ts`.
+The landing page uses `Sidebar.logic.ts`. Both use `getProjectThreadSortTimestamp`,
+as do mobile project filters through `packages/client-runtime/src/state/homeProjectScopes.ts`.
 
 The upstream shell contract, projection queries, and client presentation models
 are substrate for the optional `latestPublishedResponseAt` scalar. The server
@@ -34,5 +33,5 @@ and `homeThreadList.test.ts` exercise the web and mobile adapters with synthetic
 shells. `ProjectionStore.test.ts` compares persisted shell reads with an
 independently reconstructed projection through commentary, streaming,
 publication, later updates, and providers without phase metadata.
-`CodexAdapterV2.test.ts` verifies native phase preservation. The direct owner
+`CodexAdapter.test.ts` verifies native phase preservation. The direct owner
 tests bypass the sidebar host and provide host-replacement evidence.

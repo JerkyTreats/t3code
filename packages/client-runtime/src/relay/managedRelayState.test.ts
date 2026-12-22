@@ -1,5 +1,6 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import {
+  type RelayHostRequest,
   type RelayClientDeviceRecord,
   type RelayClientEnvironmentRecord,
 } from "@t3tools/contracts/relay";
@@ -17,6 +18,7 @@ import {
   ManagedRelaySessionError,
   managedRelaySessionAtom,
   setManagedRelaySession,
+  verifiedHostRequestCode,
 } from "./managedRelayState.ts";
 
 let registry = AtomRegistry.make();
@@ -99,6 +101,25 @@ function clerkToken(expiresAtSeconds: number): string {
     btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
   return `${encode({ alg: "RS256" })}.${encode({ exp: expiresAtSeconds })}.c2lnbmF0dXJl`;
 }
+
+it("only displays a host request code for the matching public key", () => {
+  const first: RelayHostRequest = {
+    requestId: "hr_1234567890abcdef",
+    environmentId: environment.environmentId,
+    environmentPublicKey: "YWJj",
+    hostKeyThumbprint: "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0",
+    reported: { hostName: "studio", platform: "linux", arch: "x64", version: "1" },
+    status: "pending",
+    managedTunnelsEnabled: true,
+    observed: null,
+    createdAt: environment.linkedAt,
+    lastSeenAt: environment.linkedAt,
+    expiresAt: "2099-01-01T00:00:00.000Z",
+    decidedAt: null,
+  };
+  expect(verifiedHostRequestCode(first)).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/u);
+  expect(verifiedHostRequestCode({ ...first, environmentPublicKey: "YWJk" })).toBeNull();
+});
 
 describe("createManagedRelayQueryManager", () => {
   afterEach(resetRegistry);

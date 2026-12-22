@@ -130,8 +130,9 @@ diagrams and cards beside the turn that asked, and the user draws or writes note
 - `apps/web/src/browser/BrowserSurfaceSlot.tsx`: `presentBrowserSurfaceSlots`, which the board
   calls while a browser card moves (D7); `browser/ServerBrowserSurface.tsx`: sizes the streamed
   page by layout size, not the zoomed rect (D7).
-- `apps/web/src/terminal/ghostty/surface.ts` with `lib/rasterScale.ts`: sizes the terminal's
-  backing store by its CSS zoom and refits when a card's raster zoom changes (D7).
+- `apps/web/src/terminal/ghostty/host.ts` supplies the card’s CSS zoom and resize notifications
+  through `GhosttyHost` in `packages/terminal-ghostty/src/host.ts`. The terminal surface in
+  `packages/terminal-ghostty/src/surface.ts` refits its backing store when the zoom changes (D7).
 - `apps/web/src/components/chat/MarkdownFileLink.tsx`: "Preview in canvas" (D7).
 - `apps/web/src/components/chat/AssistantCitationChip.tsx`: reveals any cited board element (D5).
 - `apps/web/src/components/chat/MessagesTimeline.tsx`: renders turn cards instead of the list
@@ -141,8 +142,10 @@ diagrams and cards beside the turn that asked, and the user draws or writes note
 - `packages/contracts/src/rpc.ts` and `clientRpcPermissions.ts`, `apps/server/src/ws.ts`: the two
   canvas RPCs and the save scope (D2).
 - `apps/server/src/orchestration-v2/runtimeLayer.ts`: provides `ThreadCanvasStore`.
-- `apps/server/src/orchestration-v2/ProviderTurnStartService.ts`: adds the unseen-marks note to a
-  turn (D4).
+- [TurnCanvasDelivery](../apps/server/src/orchestration-v2/TurnCanvasDelivery.ts) combines unseen
+  marks with preview file edits for turn starts and steering (D4). Codex and Claude receive
+  sketch pictures. Other drivers receive the text summary. Slash commands leave the changes
+  pending. The turn services acknowledge changes after the provider accepts the prompt.
 - `apps/server/src/mcp/McpHttpServer.ts`: registers the canvas toolkit on the orchestration
   endpoint (D3).
 - `apps/server/src/htmlRender/HtmlRender.ts` and `apps/server/src/mcp/toolkits/html/handlers.ts`:
@@ -171,6 +174,8 @@ behavior, or give agents any file, network or command authority beyond upstream'
 
 - `apps/server/src/canvas/*.test.ts`: scene merge and tombstones, placement, diagram layout,
   preview page, shared parent canvas and store delivery.
+- [ProviderTurnDelivery tests](../apps/server/src/orchestration-v2/ProviderTurnDelivery.test.ts)
+  replay refused prompts, queued steering, slash commands and edits made during delivery.
 - `apps/server/src/canvas/ThreadCanvasStore.test.ts`: page state reveal moves the bound html
   cards.
 - `apps/server/src/mcp/McpCanvasToolkit.test.ts`: the three tools end to end on the orchestration

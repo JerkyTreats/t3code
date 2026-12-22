@@ -1,10 +1,11 @@
 import { removeAgentCredits } from "@t3tools/source-control-core/server/mergeMessage";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind, VcsProcessExitError } from "@t3tools/contracts";
 import { requireGitLabPullRequestTarget } from "@t3tools/source-control-core/server/fork/originHostedProviderPolicy";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
 import type {
   PullRequestActor,
   PullRequestCapabilities,
@@ -107,6 +108,8 @@ const READ_CACHE_CAPACITY = 256;
 /** A host's GitLab version only changes on upgrade. */
 const GRAPHQL_LIST_SUPPORT_TTL = Duration.hours(1);
 
+const isVcsProcessExitError = Schema.is(VcsProcessExitError);
+
 function gitLabProviderFailure(
   error: GitLabPullRequestCli.GitLabPullRequestCliError,
 ): PullRequestProviderFailure {
@@ -114,6 +117,13 @@ function gitLabProviderFailure(
   if (error._tag === "GitLabCliAuthenticationError") return { reason: "unauthenticated" };
   if (error._tag === "GitLabCliRateLimitError") return { reason: "rate-limited" };
   if (error._tag === "GitLabMergeRequestNotFoundError") return { reason: "not-found" };
+  if (
+    error._tag === "GitLabCliCommandError" &&
+    isVcsProcessExitError(error.cause) &&
+    error.cause.failureKind === "not-found"
+  ) {
+    return { reason: "not-found" };
+  }
   return { reason: "failed" };
 }
 
@@ -546,9 +556,10 @@ export const make = Effect.gen(function* () {
     // through on, and access granted or withdrawn within the minute must count.
     getViewerPermissions: (input) =>
       onOrigin("getViewerPermissions", input, (input) =>
-        cli
-          .getMergeRequestDetail({ ...input, downstreamChecks: false })
-          .pipe(Effect.mapError(fail("getViewerPermissions")), Effect.map(gitLabViewerPermissions)),
+        cli.getMergeRequestDetail({ ...input, downstreamChecks: false }).pipe(
+          Effect.mapError(fail("getViewerPermissions")),
+          Effect.map((detail) => ({ ...gitLabViewerPermissions(detail), headSha: detail.headSha })),
+        ),
       ),
 
     forgetChangeRequestReads,

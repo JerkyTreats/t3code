@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { assert, it } from "@effect/vitest";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -138,31 +139,23 @@ const layerNoopProjectEnrichment = Layer.effect(
   }),
 );
 
-const layerUnusedSourceControlRegistry = Layer.succeed(
-  SourceControlProviderRegistry.SourceControlProviderRegistry,
-  SourceControlProviderRegistry.SourceControlProviderRegistry.of({
-    resolveLink: () => Effect.die("unused"),
-    get: () => Effect.die("unused"),
-    resolveHandle: () => Effect.die("unused"),
-    resolveChangeRequestHandle: () => Effect.die("unused"),
-    resolve: () => Effect.die("unused"),
-    discover: Effect.succeed([]),
-  }),
-);
-
 const layerRuntime = (dbPath: string) => {
-  const layerPlatform = Layer.mergeAll(
-    NodeServices.layer,
-    NodeCrypto.layer,
-    FetchHttpClient.layer,
-    layerUnusedSourceControlRegistry,
-  );
+  const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer);
   const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
     prefix: "t3-project-upgrade-",
   });
   const layerVcs = Layer.mergeAll(VcsDriverRegistry.layer, GitVcsDriver.layer).pipe(
     Layer.provide(VcsProcess.layer),
     Layer.provide(layerServerConfig),
+    Layer.provide(layerPlatform),
+  );
+  const layerSourceControlRegistry = Layer.effect(
+    SourceControlProviderRegistry.SourceControlProviderRegistry,
+    SourceControlProviderRegistry.makeWithProviders([]),
+  ).pipe(
+    Layer.provide(Layer.mergeAll(layerVcs, VcsProcess.layer, TestSourceControlHost.layer())),
+    Layer.provide(layerServerConfig),
+    Layer.provide(ServerSettings.layerTest()),
     Layer.provide(layerPlatform),
   );
   const layerCheckpointStore = CheckpointStore.layer.pipe(Layer.provide(layerVcs));
@@ -198,6 +191,7 @@ const layerRuntime = (dbPath: string) => {
       ),
     ),
     Layer.provide(layerNoTaskFolders),
+    Layer.provide(layerSourceControlRegistry),
     Layer.provide(layerPlatform),
   );
 };
@@ -308,6 +302,34 @@ it.live("keeps project settings through the V2 migrations and the first V2 boot"
           [167, "IssueThreadIndex"],
           [168, "ScheduledTaskSendMode"],
           [169, "SubagentResultTransferIndex"],
+          [170, "EffectOutboxPruneIndex"],
+          [171, "WorkflowStepThreadIndex"],
+          [172, "HomeWidgets"],
+          [173, "HomeWidgetInlineWorkOutput"],
+          [174, "ActiveThreadGroupIndex"],
+          [175, "WebhookTaskDueIndex"],
+          [176, "GuestShareLookupIndex"],
+          [177, "RunUpdatedEventIndex"],
+          [178, "WorkflowRunsByWorkflowIndex"],
+          [179, "WorkflowExpiryIndexes"],
+          [180, "WorkflowRunningStepIndex"],
+          [181, "FreshContextRunIndex"],
+          [182, "WorkflowRunsParentWaitIndex"],
+          [183, "LiveRunForkIndex"],
+          [184, "ProjectSettledThreadsIndex"],
+          [185, "TimelineHistoryReadIndexes"],
+          [186, "LegacyCommandReceiptsIndex"],
+          [187, "ThreadMessageCjkSearch"],
+          [188, "ProviderThreadNativeIdIndex"],
+          [189, "ProviderTurnUsageIndex"],
+          [190, "PendingMergeBackTransferIndex"],
+          [191, "RemoteDelegatedTaskIndex"],
+          [192, "TurnPlanningIndexes"],
+          [193, "LiveWindowReadIndexes"],
+          [194, "TaskFolderBaseBranch"],
+          [195, "DeletedThreadWorktreeIndex"],
+          [196, "PullRequestWatchCandidateIndex"],
+          [197, "RemoteResultIndex"],
         ]);
         assert.deepEqual(yield* readSettings, expectedSettings);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));

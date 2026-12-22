@@ -479,7 +479,8 @@ describe("Linux production topology installer", () => {
             ...legacyThreadDependencies(legacyArtifact),
             beforeManagedWrite: async (file) => {
               if (file.id !== "app-image-link") return;
-              await NodeFSP.rm(file.path);
+              // Keep the original inode allocated until the replacement has its own identity.
+              await NodeFSP.rename(file.path, `${file.path}.displaced`);
               await NodeFSP.writeFile(file.path, legacyArtifact, { mode: 0o755 });
               await NodeFSP.chmod(file.path, 0o755);
               replacementInode = (await NodeFSP.lstat(file.path)).ino;
@@ -815,7 +816,7 @@ describe("Linux production topology installer", () => {
             injected = true;
             installedContent = await NodeFSP.readFile(file.path);
             const mode = (await NodeFSP.lstat(file.path)).mode & 0o777;
-            await NodeFSP.rm(file.path);
+            await NodeFSP.rename(file.path, `${file.path}.displaced`);
             await NodeFSP.writeFile(file.path, installedContent, { mode });
             replacementInode = (await NodeFSP.lstat(file.path)).ino;
           },
@@ -842,7 +843,7 @@ describe("Linux production topology installer", () => {
             if (file.id !== "current" || injected) return;
             injected = true;
             installedTarget = await NodeFSP.readlink(file.path);
-            await NodeFSP.rm(file.path);
+            await NodeFSP.rename(file.path, `${file.path}.displaced`);
             await NodeFSP.symlink(installedTarget, file.path);
             replacementInode = (await NodeFSP.lstat(file.path)).ino;
           },
@@ -865,7 +866,7 @@ describe("Linux production topology installer", () => {
         installLinuxThread(component, {
           afterArtifactPromotion: async (targetRoot) => {
             racedRoot = targetRoot;
-            await NodeFSP.rm(targetRoot, { recursive: true });
+            await NodeFSP.rename(targetRoot, `${targetRoot}.displaced`);
             await NodeFSP.mkdir(targetRoot);
             await NodeFSP.writeFile(NodePath.join(targetRoot, "foreign.txt"), "foreign root\n");
           },
@@ -919,7 +920,7 @@ describe("Linux production topology installer", () => {
               if (file.id !== "verifier") return;
               const installedContent = await NodeFSP.readFile(hostPaths.launcherPath);
               const installedMode = (await NodeFSP.lstat(hostPaths.launcherPath)).mode & 0o777;
-              await NodeFSP.rm(hostPaths.launcherPath);
+              await NodeFSP.rename(hostPaths.launcherPath, `${hostPaths.launcherPath}.displaced`);
               await NodeFSP.writeFile(hostPaths.launcherPath, installedContent, {
                 mode: installedMode,
               });

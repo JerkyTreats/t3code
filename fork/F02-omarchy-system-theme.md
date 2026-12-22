@@ -39,6 +39,7 @@ Project the current Omarchy desktop theme into upstream semantic theme roles onl
 - `apps/desktop/src/preload.ts`
 - `apps/web/src/hooks/useTheme.ts`
 - `apps/web/src/themePalette.ts`
+- `packages/shared/src/themeColors.ts` supplies color conversion, contrast and status colors.
 - `packages/contracts/src/ipc.ts`
 
 ## Upstream Substrate

@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Build configuration must synchronously resolve the source revision before defining bundle constants.
 import "vite-plus/test/config";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
@@ -18,6 +20,16 @@ import {
 } from "../../scripts/lib/cli-external-packages.ts";
 
 export { shouldBundleCliDependency };
+
+const sourceDir = NodePath.join(import.meta.dirname, "src");
+const serverAssets = Object.fromEntries(
+  NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
+    .sort()
+    .map((file) => [
+      file.replaceAll("\\", "/"),
+      NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
+    ]),
+);
 
 const repoEnv = loadRepoEnv();
 const releaseCommit =
@@ -143,6 +155,13 @@ export default mergeConfig(
       },
       define: {
         __T3CODE_BUILD_VERSION__: JSON.stringify(cliBuildVersion),
+        __T3CODE_SERVER_ASSETS__: JSON.stringify(serverAssets),
+        __T3CODE_PI_MCP_EXTENSION__: JSON.stringify(
+          NodeFS.readFileSync(
+            new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),
+            "utf8",
+          ),
+        ),
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __T3CODE_BUILD_RELAY_URL__: JSON.stringify(repoEnv.T3CODE_RELAY_URL?.trim() ?? ""),

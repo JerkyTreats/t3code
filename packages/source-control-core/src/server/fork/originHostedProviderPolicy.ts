@@ -4,7 +4,7 @@ import { azureDevOpsRepositoryTargetFromOrigin } from "./AzureDevOpsRepositoryTa
 import { gitLabRepositoryTargetFromOrigin } from "./GitLabRepositoryTarget.ts";
 import { SourceControlProviderError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
+import { normalizeGitRemoteMutationTarget, parseGitRemoteRepository } from "@t3tools/shared/git";
 import * as SourceControlProvider from "../SourceControlProvider.ts";
 import {
   gitLabRepositoryTargetFromContext,
@@ -91,6 +91,32 @@ function repositoryFromContext(
   const [host, ...path] = canonical.split("/");
   if (!host || path.length < 2) return null;
   return [host, ...path].join("/");
+}
+
+/** Filter search results before their node IDs start additional hosted reads. */
+export function originBatchRows<Item extends { readonly repository: string }>(
+  repositories: ReadonlyArray<string>,
+  rows: ReadonlyArray<Item>,
+): ReadonlyArray<Item> {
+  const admitted = new Set(repositories.map((repository) => repository.toLowerCase()));
+  return rows.filter((row) => admitted.has(row.repository.toLowerCase()));
+}
+
+/** Only the checkout's live origin can select the GitHub login passed to an agent. */
+export function gitHubAgentRepository(
+  context: SourceControlProvider.SourceControlProviderContext,
+  remotes: ReadonlyArray<{ readonly name: string; readonly url: string }>,
+) {
+  const expected = repositoryFromContext(context);
+  const origin = selectOriginRemote(remotes);
+  if (
+    !expected ||
+    !origin ||
+    !parseGitRemoteRepository(origin.url) ||
+    normalizeGitRemoteMutationTarget(origin.url) !== expected
+  )
+    return null;
+  return gitHubRepositoryTargetFromSelector(expected);
 }
 
 export function requireGitHubRepository(input: {

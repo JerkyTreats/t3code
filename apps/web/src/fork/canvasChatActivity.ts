@@ -1,5 +1,4 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { type M, mSource, msg } from "gt-react";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
@@ -28,7 +27,7 @@ export function chatActivityOf(shell: ChatActivityInput): ChatActivity {
   return { state: "idle" };
 }
 
-export function chatActivityLabel(activity: ChatActivity): string {
+export function chatActivityLabel(activity: ChatActivity, m: M = mSource): string {
   switch (activity.state) {
     case "working":
       return m(msg("Working"));

@@ -10,7 +10,6 @@ import * as Option from "effect/Option";
 
 import { originCreatedPullRequestKey } from "../fork/sourceControlContextPolicy.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 
 export interface CreatedPullRequestKey {
@@ -20,15 +19,20 @@ export interface CreatedPullRequestKey {
   readonly url: string;
 }
 
+function isLinkable(result: Pick<GitRunStackedActionResult, "pr">): result is {
+  readonly pr: GitRunStackedActionResult["pr"] & { readonly number: number; readonly url: string };
+} {
+  const { status, number, url } = result.pr;
+  return (status === "created" || status === "opened_existing") && number !== undefined && !!url;
+}
+
 export function createdPullRequestKey(
   result: Pick<GitRunStackedActionResult, "pr">,
   /** Of the repository the action ran in, which a tracked repository does not share with its project. */
   identity: RepositoryIdentity | null | undefined,
 ): CreatedPullRequestKey | null {
-  const { status, number, url } = result.pr;
-  if ((status !== "created" && status !== "opened_existing") || number === undefined || !url) {
-    return null;
-  }
+  if (!isLinkable(result)) return null;
+  const { number, url } = result.pr;
   // Fork F06: only a URL inside the exact origin repository becomes a thread link.
   return originCreatedPullRequestKey(identity, url, number);
 }
@@ -46,9 +50,7 @@ export const linkCreatedPullRequest: <E>(input: {
 }) => Effect.Effect<
   void,
   never,
-  | Orchestrator.OrchestratorV2
-  | ProjectService.ProjectService
-  | RepositoryIdentityResolver.RepositoryIdentityResolver
+  Orchestrator.OrchestratorV2 | RepositoryIdentityResolver.RepositoryIdentityResolver
 > = Effect.fn("linkCreatedPullRequest")(
   function* <E>(input: {
     readonly threadId: ThreadId;
@@ -56,18 +58,17 @@ export const linkCreatedPullRequest: <E>(input: {
     readonly result: Pick<GitRunStackedActionResult, "pr">;
     readonly commandId: Effect.Effect<CommandId, E>;
   }) {
-    const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+    if (!isLinkable(input.result)) return;
     const engine = yield* Orchestrator.OrchestratorV2;
-    const projects = yield* ProjectService.ProjectService;
     const thread = yield* engine
       .getThreadShell(input.threadId)
       .pipe(Effect.map(Option.fromNullishOr));
     if (Option.isNone(thread)) return;
-    const project = Option.getOrUndefined(yield* projects.getShell(thread.value.projectId));
-    const key = createdPullRequestKey(
-      input.result,
-      (yield* identities.resolve(input.cwd)) ?? project?.repositoryIdentity,
-    );
+    const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+    const identity = yield* identities
+      .resolve(input.cwd, { refresh: true })
+      .pipe(Effect.orElseSucceed(() => null));
+    const key = createdPullRequestKey(input.result, identity);
     if (key === null) return;
     const commandId = yield* input.commandId;
     yield* engine

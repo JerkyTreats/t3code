@@ -20,35 +20,62 @@ import {
 import { relayFailureReason } from "../../cloud/relayFailureReason";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { ClerkUserProfileRow } from "../clerk/ClerkUserProfilePage";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
-/** Machines asking to join this account through `t3 connect --for`. Hidden when there are none. */
-export function T3ConnectHostRequests() {
+function useHostRequestDecision(accountId: string | null) {
   const gt = useGT();
   const m = useMessages();
-  const now = Date.parse(`${useNowMinute()}:00.000Z`);
-  const requests = useManagedRelayHostRequests();
   const decide = useAtomCommand(decideManagedRelayHostRequestCommand, { reportFailure: false });
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const run = async (request: RelayHostRequest, decision: HostRequestDecision) => {
-    if (!requests.accountId || pendingId) return;
-    setPendingId(request.requestId);
-    const result = await decide({ accountId: requests.accountId, request, decision });
-    setPendingId(null);
+    if (!accountId || busy) return;
+    setBusy(true);
+    const result = await decide({ accountId, request, decision });
+    setBusy(false);
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
     const cause = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
       title: decision === "approve" ? gt`Could not add machine` : gt`Could not reject machine`,
       description:
-        relayFailureReason(cause) ?? thrownErrorMessage(cause, m) ?? gt`Try again in a moment.`,
+        relayFailureReason(cause, m) ?? thrownErrorMessage(cause, m) ?? gt`Try again in a moment.`,
     });
   };
 
+  return { busy, run };
+}
+
+function HostRequestDetails({ request }: { readonly request: RelayHostRequest }) {
+  const observed = hostRequestObservedLabel(request);
+  const { platform, arch } = request.reported;
+  return (
+    <>
+      <p>
+        <T>
+          Reported: <Var>{platform}</Var> <Var>{arch}</Var>, T3 Code{" "}
+          <Var>{request.reported.version}</Var>
+        </T>
+      </p>
+      {observed ? (
+        <p>
+          <T>
+            Seen from <Var>{observed}</Var>
+          </T>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function T3ConnectHostRequests() {
+  const m = useMessages();
+  const now = Date.parse(`${useNowMinute()}:00.000Z`);
+  const requests = useManagedRelayHostRequests();
+  const { busy, run } = useHostRequestDecision(requests.accountId);
   const list = requests.data ?? [];
   if (list.length === 0 && !requests.error) return null;
   return (
@@ -67,9 +94,7 @@ export function T3ConnectHostRequests() {
       <ul className="mt-2">
         {list.map((request) => {
           const code = verifiedHostRequestCode(request);
-          const observed = hostRequestObservedLabel(request);
-          const { hostName, platform, arch, version } = request.reported;
-          const busy = pendingId !== null;
+          const { hostName } = request.reported;
           return (
             <ClerkUserProfileRow
               key={request.requestId}
@@ -78,22 +103,12 @@ export function T3ConnectHostRequests() {
               <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1 text-xs leading-4.5 text-muted-foreground">
                   <h4 className="truncate text-sm font-medium text-foreground">{hostName}</h4>
-                  <p className="mt-1">
-                    <T>
-                      Reported: <Var>{platform}</Var> <Var>{arch}</Var>, T3 Code{" "}
-                      <Var>{version}</Var>
-                    </T>
-                  </p>
-                  {observed ? (
-                    <p>
-                      <T>
-                        Seen from <Var>{observed}</Var>
-                      </T>
-                    </p>
-                  ) : null}
+                  <div className="mt-1">
+                    <HostRequestDetails request={request} />
+                  </div>
                   <p>
                     <T>
-                      Requested <Var>{formatRelativeTimeLabel(request.createdAt, now, m)}</Var>
+                      Requested <Var>{formatRelativeTimeLabel(request.createdAt, m, now)}</Var>
                     </T>
                   </p>
                 </div>

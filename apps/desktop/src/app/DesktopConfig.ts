@@ -42,6 +42,8 @@ export const DesktopConfig = Config.all({
   standaloneServerUrl: Config.URL("T3CODE_DESKTOP_SERVER_URL").pipe(Config.option),
   legacyStagingServerUrl: Config.URL("T3CODE_DESKTOP_STAGING_SERVER_URL").pipe(Config.option),
   desktopDisplayNameOverride: trimmedString("T3CODE_DESKTOP_DISPLAY_NAME"),
+  /** Development only: its own profile, so side-by-side dev windows don't share one or its lock. */
+  userDataDirectoryOverride: trimmedString("T3CODE_DESKTOP_USER_DATA_DIR"),
   appUserModelIdOverride: trimmedString("T3CODE_DESKTOP_APP_USER_MODEL_ID"),
   devRemoteT3ServerEntryPath: trimmedString("T3CODE_DEV_REMOTE_T3_SERVER_ENTRY_PATH"),
   configuredBackendPort: Config.Port("T3CODE_PORT").pipe(Config.option),

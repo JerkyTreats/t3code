@@ -24,10 +24,6 @@ export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
 
 export type ThreadListSection = "pinned" | "active" | "working" | "snoozed" | "settled";
 
-export interface EnvironmentLookup {
-  readonly has: (environmentId: EnvironmentId) => boolean;
-}
-
 export type VisibleThreadListThread = Pick<
   EnvironmentThreadShell,
   "archivedAt" | "environmentId" | "id" | "lineage"
@@ -45,24 +41,14 @@ export interface FilterVisibleThreadListOptions {
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_THREADS: ReadonlyArray<never> = [];
 
-function firstValidTimestampMs(...candidates: ReadonlyArray<string | null | undefined>): number {
-  for (const candidate of candidates) {
-    if (candidate == null) continue;
-    const parsed = Date.parse(candidate);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-  return 0;
-}
-
 function sortSnoozedThreads<T extends { readonly snoozedUntil?: string | null | undefined }>(
   threads: readonly T[],
 ): T[] {
-  // Hermes lacks Array.prototype.toSorted.
-  return [...threads].sort(
-    (left, right) =>
-      firstValidTimestampMs(left.snoozedUntil ?? null) -
-      firstValidTimestampMs(right.snoozedUntil ?? null),
-  );
+  if (threads.length < 2) return [...threads];
+  return threads
+    .map((thread) => ({ thread, wake: Date.parse(thread.snoozedUntil ?? "") || 0 }))
+    .sort((left, right) => left.wake - right.wake)
+    .map(({ thread }) => thread);
 }
 
 /** Reuses the last sorted settled array when input elements are reference-identical. */
@@ -180,12 +166,10 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
-  readonly snoozeEnvironmentIds?: EnvironmentLookup | undefined;
-  readonly settlementEnvironmentIds?: EnvironmentLookup | undefined;
   /** Settled threads with queued offline outbox messages stay out of Settled. */
   readonly queuedThreadKeys?: ReadonlySet<string> | undefined;
   readonly workingShelfEnabled?: boolean | undefined;
-  /** Boring mode: sort active threads by user's latest message instead of order key. */
+  /** Project folders hide group headers and keep active threads in flat conversation order. */
   readonly sortActiveBySend?: boolean | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
@@ -241,13 +225,8 @@ export function partitionThreadList<T extends PartitionableThread>(
       );
       continue;
     }
-    const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
-    const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
-    const isSnoozed = supportsSnooze && effectiveSnoozed(thread, { now: input.now });
-    const isSettled =
-      supportsSettlement &&
-      thread.settledOverride === "settled" &&
-      queuedThreadKeys?.has(key) !== true;
+    const isSnoozed = effectiveSnoozed(thread, { now: input.now });
+    const isSettled = thread.settledOverride === "settled" && queuedThreadKeys?.has(key) !== true;
     const isPinned = thread.pinnedAt != null;
     const section = resolveThreadListSection({
       snoozed: isSnoozed,
@@ -271,7 +250,10 @@ export function partitionThreadList<T extends PartitionableThread>(
   // group in Pinned.
   placePinnedGroups(pinned, active);
   const pinnedThreads = adjacentGroupMembers(sortThreadsByConversation(pinned));
-  const activeThreads = adjacentGroupMembers(sortThreadsByConversation(active));
+  const activeByConversation = sortThreadsByConversation(active);
+  const activeThreads = input.sortActiveBySend
+    ? activeByConversation
+    : adjacentGroupMembers(activeByConversation);
   const workingThreads = adjacentGroupMembers(sortThreadsByConversation(working));
   const snoozedThreads = adjacentGroupMembers(sortThreadsByConversation(snoozed));
   const settledThreads = (input.sortSettled ?? sortThreadsByConversation)(settled);
@@ -509,4 +491,4 @@ export function resolveOlderSettledScopes(input: {
   });
 }
 
-export * from "./threadListV2.ts";
+export * from "./threadListLayout.ts";

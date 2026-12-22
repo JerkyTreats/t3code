@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Runs the generated runner in a real shell.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -8,6 +9,7 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { DATABASE_MIGRATION_PROGRESS_MESSAGE } from "@t3tools/shared/databaseMigrationLog";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Clock from "effect/Clock";
@@ -182,6 +184,7 @@ describe("ssh tunnel scripts", () => {
     try {
       const bin = NodePath.join(root, "bin");
       NodeFS.mkdirSync(bin);
+      NodeFS.symlinkSync(process.execPath, NodePath.join(bin, "node"));
       NodeFS.mkdirSync(NodePath.join(root, "home"));
       for (const tool of ["curl", "wget"]) {
         NodeFS.writeFileSync(
@@ -213,6 +216,7 @@ describe("ssh tunnel scripts", () => {
     try {
       const bin = NodePath.join(root, "bin");
       NodeFS.mkdirSync(bin);
+      NodeFS.symlinkSync(process.execPath, NodePath.join(bin, "node"));
       NodeFS.mkdirSync(NodePath.join(root, "home"));
       NodeFS.writeFileSync(NodePath.join(bin, "t3"), '#!/bin/sh\necho "host t3 $*"\n', {
         mode: 0o755,
@@ -227,6 +231,41 @@ describe("ssh tunnel scripts", () => {
       assert.equal(result.stdout, "host t3 serve\n");
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("retries when a readiness reply is cut off mid-body", async () => {
+    const launch = SshTunnel.buildRemoteLaunchScript({ nodeScriptPath: "/fake/server.ts" });
+    const waitReady = /node - "\$REMOTE_PORT"[^\n]*<<'NODE'\n([\s\S]*?)\nNODE\n/.exec(launch)?.[1];
+    assert.isDefined(waitReady);
+    let requests = 0;
+    const server = NodeHttp.createServer((_request, response) => {
+      requests += 1;
+      if (requests === 1) {
+        response.writeHead(200);
+        response.write("partial", () => response.socket?.destroy());
+        return;
+      }
+      response.end("ok");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as NodeNet.AddressInfo;
+      const exitCode = await new Promise<number | null>((resolve, reject) => {
+        const child = NodeChildProcess.spawn(
+          process.execPath,
+          ["-", String(port), "5000", "500", "127.0.0.1"],
+          { stdio: ["pipe", "ignore", "ignore"] },
+        );
+        child.once("error", reject);
+        child.once("exit", resolve);
+        child.stdin.end(waitReady);
+      });
+      // Ready only after a second probe gets a complete reply.
+      assert.strictEqual(exitCode, 0);
+      assert.strictEqual(requests, 2);
+    } finally {
+      server.close();
     }
   });
 
@@ -1100,7 +1139,7 @@ server.listen(Number(flag("--port") ?? 0), host, () => {
         return realSpawner.spawn(
           ChildProcess.make("setsid", ["-w", ...remoteArgs], {
             ...command.options,
-            env: { PATH: process.env.PATH ?? "", HOME: home },
+            env: { PATH: `${home}:${process.env.PATH ?? ""}`, HOME: home },
             extendEnv: false,
           }),
         );
@@ -1131,7 +1170,10 @@ server.listen(Number(flag("--port") ?? 0), host, () => {
 
   it.live("a reconnect replaces a previous server stuck shutting down", () =>
     Effect.gen(function* () {
-      const { fs, fakeServer, sshAsLocalShell, stateDir } = yield* prepare("an unrelated process");
+      const { fs, home, fakeServer, sshAsLocalShell, stateDir } =
+        yield* prepare("an unrelated process");
+      // Skip the shell's exit grace period. The fixture ignores SIGTERM indefinitely.
+      yield* fs.writeFileString(`${home}/sleep`, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
       const launch = SshTunnel.launchOrReuseRemoteServer(target, undefined, {
         nodeScriptPath: fakeServer,
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, sshAsLocalShell));
@@ -1351,6 +1393,16 @@ const canBind = (port) =>
       if (await canBind(port)) return process.stdout.write(String(port));
     }
   } else if (helper === "wait-ready") {
+    const timeout = path.join(process.env.HOME, "migration-timeouts");
+    if (fs.existsSync(timeout)) {
+      const log = path.join(process.env.HOME, ".t3/ssh-launch/test-state/server.log");
+      fs.appendFileSync(log, "${DATABASE_MIGRATION_PROGRESS_MESSAGE} (4 of 14, long step)\\n");
+      const remaining = Number(fs.readFileSync(timeout, "utf8")) - 1;
+      if (remaining > 0) fs.writeFileSync(timeout, String(remaining));
+      else fs.unlinkSync(timeout);
+      process.exitCode = 2;
+      return;
+    }
     const deadline = Date.now() + Number(b);
     while (Date.now() < deadline) {
       if (await probe(Number(a))) return;
@@ -1399,6 +1451,8 @@ const canBind = (port) =>
       const child = yield* spawner.spawn(
         ChildProcess.make("sh", args, {
           env: { HOME: home, PATH: `${bin}:${NodePath.dirname(process.execPath)}:/usr/bin:/bin` },
+          // A failed remote SSH command cannot signal the server on the other host.
+          detached: false,
           extendEnv: false,
         }),
       );
@@ -1449,16 +1503,21 @@ const canBind = (port) =>
           }),
         ),
       );
-      const connect = Effect.gen(function* () {
+      const tryConnect = Effect.gen(function* () {
         const launch = `${root}/launch.sh`;
         yield* fs.writeFileString(launch, SshTunnel.buildRemoteLaunchScript(PREINSTALLED));
-        const result = yield* runScript(home, bin, [launch, "test-state"]);
+        return yield* runScript(home, bin, [launch, "test-state"]);
+      });
+      const connect = Effect.gen(function* () {
+        const result = yield* tryConnect;
         assert.equal(result.exitCode, 0, result.stderr);
         const pid = yield* readManagedPid;
         launchedPids.add(pid);
         return pid;
       });
-      return { connect, readServerVersion };
+      const timeoutDuringMigration = (waits: number) =>
+        fs.writeFileString(`${home}/migration-timeouts`, String(waits));
+      return { connect, tryConnect, readManagedPid, readServerVersion, timeoutDuringMigration };
     });
 
   it.live.skipIf(windowsHost)(
@@ -1496,6 +1555,22 @@ const canBind = (port) =>
       assert.isTrue(yield* fs.exists(`${target}/ssh-launch/test-state`), result.stderr);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.live.skipIf(windowsHost)(
+    "reconnects to the same server after migration outlasts both waits",
+    () =>
+      Effect.gen(function* () {
+        const launch = yield* prepareLaunch("0.1.6");
+        yield* launch.timeoutDuringMigration(2);
+        const result = yield* launch.tryConnect;
+        assert.equal(result.exitCode, 1);
+        assert.include(result.stderr, "still upgrading");
+
+        const pid = yield* launch.readManagedPid;
+        assert.isTrue(isAlive(pid));
+        assert.equal(yield* launch.connect, pid);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
 
 describe("SSH launch during desktop update", () => {
@@ -1523,6 +1598,20 @@ describe("SSH launch during desktop update", () => {
       assert.equal(result.now, 0);
       assert.isFalse(result.events.some((event) => event.startsWith("kill ")));
       assert.isFalse(result.events.some((event) => event.startsWith("start ")));
+    }),
+  );
+
+  it.effect("probes a managed server its runtime record names only once on reconnect", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        recordedKind: "managed",
+        initialPort: 5999,
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.lengthOf(
+        result.events.filter((event) => event.startsWith("probe ")),
+        1,
+      );
     }),
   );
 
@@ -1610,6 +1699,30 @@ describe("SSH launch during desktop update", () => {
     }),
   );
 
+  it.effect("does not contend for the launch lock while the SSH script is incomplete", () =>
+    Effect.gen(function* () {
+      const script = yield* captureLauncher;
+      // Stop inside the last conditional so even an incremental shell reports a syntax error.
+      const end = script.lastIndexOf("\nfi\n");
+      assert.isAbove(end, 0);
+      const result = runLauncher(script.slice(0, end), {
+        launchLocks: { lock: `${process.pid}\n`, releaseAt: 1_000 },
+        allowFailure: true,
+      });
+      assert.equal(result.now, 0);
+      assert.notEqual(result.status, 0);
+    }),
+  );
+
+  it.effect("exits after reporting readiness without reading another command from SSH", () =>
+    Effect.gen(function* () {
+      // A sentinel after the script makes an extra read fail without a wall-clock timeout.
+      const result = runLauncher(`${yield* captureLauncher}\nexit 86\n`, { allowFailure: true });
+      assert.equal(result.status, 0);
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+    }),
+  );
+
   it.effect("recovers once a full disk that broke the launch lock's owner writes frees up", () =>
     Effect.gen(function* () {
       const result = runLauncher(yield* captureLauncher, {
@@ -1619,6 +1732,70 @@ describe("SSH launch during desktop update", () => {
       assert.equal(result.stderr, "");
       assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
     }),
+  );
+
+  // The claim names a boot and PID namespace, which only Linux exposes.
+  const noMachineId = !NodeFS.existsSync("/proc/self/ns/pid");
+  const bothLaunchers = Effect.gen(function* () {
+    return [
+      { preinstalled: false, script: yield* captureLauncher },
+      { preinstalled: true, script: yield* captureLauncherFor(PREINSTALLED) },
+    ];
+  });
+
+  it.effect.skipIf(noMachineId)(
+    "names the other machine whose server holds a shared home instead of waiting",
+    () =>
+      Effect.gen(function* () {
+        for (const { preinstalled, script } of yield* bothLaunchers) {
+          const result = runLauncher(script, {
+            preinstalled,
+            serverOwner: { machine: "another-boot-pid1@host-a.sqlite", held: true },
+            allowFailure: true,
+          });
+          assert.equal(result.status, 1);
+          assert.include(result.stderr, "runs on host-a, which shares this home directory");
+          assert.equal(result.now, 0);
+          assert.isFalse(result.events.some((event) => event.startsWith("start ")));
+        }
+      }),
+  );
+
+  it.effect.skipIf(noMachineId)(
+    "waits for a local server beside the claim a crashed machine left in a shared home",
+    () =>
+      Effect.gen(function* () {
+        for (const { preinstalled, script } of yield* bothLaunchers) {
+          const result = runLauncher(script, {
+            preinstalled,
+            serverOwner: { machine: "another-boot-pid1@host-a.sqlite", held: false },
+            readyAt: 3_000,
+          });
+          assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+          assert.equal(result.now, 3_000);
+        }
+      }),
+  );
+
+  it.effect.skipIf(noMachineId)(
+    "waits for this machine's server when it claimed the home under an earlier hostname",
+    () =>
+      Effect.gen(function* () {
+        const machine =
+          `${NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()}-${NodeFS.readlinkSync("/proc/self/ns/pid")}`.replace(
+            /[^a-z0-9-]/gi,
+            "",
+          );
+        for (const { preinstalled, script } of yield* bothLaunchers) {
+          const result = runLauncher(script, {
+            preinstalled,
+            serverOwner: { machine: `${machine}@earlier-name.sqlite`, held: true },
+            readyAt: 3_000,
+          });
+          assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+          assert.equal(result.now, 3_000);
+        }
+      }),
   );
 
   it.effect("starts immediately without a marker", () =>
@@ -1636,18 +1813,15 @@ describe("SSH launch during desktop update", () => {
     ["dead owner", "99999999\n", 0],
     ["empty file", "", 4_000],
   ] as const)(
-    "fails fast without deleting an abandoned recovery lock (%s)",
+    "launches without deleting an abandoned recovery lock (%s)",
     ([, breakLock, expectedNow]) =>
       Effect.gen(function* () {
         const result = runLauncher(yield* captureLauncher, {
           launchLocks: { lock: "99999999\n", breakLock },
-          allowFailure: true,
         });
-        assert.equal(result.status, 1);
+        assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
         assert.equal(result.now, expectedNow);
         assert.isTrue(result.breakLockExists);
-        assert.include(result.stderr, "A T3 server launch stopped while recovering");
-        assert.include(result.stderr, ".launch.lock.break");
       }),
   );
 

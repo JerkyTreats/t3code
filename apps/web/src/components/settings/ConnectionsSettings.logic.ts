@@ -1,10 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
 import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
 import {
   type AdvertisedEndpoint,
@@ -31,7 +31,7 @@ type WslEnableBridge = Pick<DesktopBridge, "setWslBackendEnabled" | "setWslDistr
  * means unchecked. */
 export function missingTailscaleEndpointDescription(
   state: Pick<DesktopServerExposureState, "mode" | "tailscaleServeEnabled"> | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return state && state.mode !== "network-accessible" && !state.tailscaleServeEnabled
     ? resolve(msg("Turn on Network access to detect Tailscale."))
@@ -68,7 +68,7 @@ export function isWslSettingsRowVisible(input: {
  */
 export function resolveLocalVersionStatusLabel(
   state: DesktopUpdateState | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (!state) return resolve(msg("Up to date"));
   if (state.status === "downloading") {
@@ -91,6 +91,11 @@ export function resolveLocalVersionStatusLabel(
     return state.availableVersion
       ? resolve(msg`Update ${{ version: state.availableVersion }} available`)
       : resolve(msg("Update available"));
+  }
+  if (state.status === "error") {
+    return state.errorContext === "check"
+      ? resolve(msg("Could not check for updates"))
+      : resolve(msg("Update failed"));
   }
   return resolve(msg("Up to date"));
 }
@@ -115,20 +120,30 @@ export function formatAccessTimestamp(value: string, timestampFormat: TimestampF
   return formatDateTimeTimestamp(value, timestampFormat) || value;
 }
 
+function decodeSshUriUsername(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export function parseManualDesktopSshTarget(
   input: {
     readonly host: string;
     readonly username: string;
     readonly port: string;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): DesktopSshEnvironmentTarget {
   const rawHost = input.host.trim();
   if (rawHost.length === 0) {
     throw new Error(resolve(msg("SSH host or alias is required.")));
   }
 
-  let hostname = rawHost;
+  // `ssh` also accepts its URI form, ssh://[user@]host[:port][/], with a percent-encoded user.
+  const sshUri = /^ssh:\/\/(.*?)\/?$/iu.exec(rawHost);
+  let hostname = sshUri ? sshUri[1]! : rawHost;
   let username = input.username.trim() || null;
   let port: number | null = null;
 
@@ -137,7 +152,7 @@ export function parseManualDesktopSshTarget(
     const inlineUsername = hostname.slice(0, atIndex).trim();
     hostname = hostname.slice(atIndex + 1).trim();
     if (!username && inlineUsername.length > 0) {
-      username = inlineUsername;
+      username = sshUri ? decodeSshUriUsername(inlineUsername) : inlineUsername;
     }
   }
 
@@ -212,7 +227,7 @@ export function parseRemotePairingFields(
     readonly host: string;
     readonly pairingCode: string;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   readonly host: string;
   readonly pairingCode: string;
@@ -233,11 +248,11 @@ export function parseRemotePairingFields(
 
 export function formatDesktopSshConnectionError(
   error: unknown,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const fallback = resolve(msg("Failed to connect SSH host."));
   const rawMessage =
-    error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : fallback;
+    error instanceof Error ? (thrownErrorMessage(error, resolve) ?? error.message) : fallback;
   const withoutIpcPrefix = rawMessage.replace(
     /^Error invoking remote method 'desktop:ensure-ssh-environment':\s*/u,
     "",

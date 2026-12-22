@@ -1,3 +1,5 @@
+import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
+import * as HomeWidgets from "../../../homeWidgets.ts";
 import * as ThreadCanvasStore from "../../../canvas/ThreadCanvasStore.ts";
 import * as WorkspaceCanvasStore from "../../../canvas/WorkspaceCanvasStore.ts";
 import * as PageStateStore from "../../../pageState/PageStateStore.ts";
@@ -105,7 +107,9 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(GitManager.GitManager)({}),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
-  Layer.mock(PullRequestService.PullRequestService)({}),
+  Layer.mock(HomeWidgets.HomeWidgetService)({}),
+  Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
+  Layer.mock(PullRequestService.PullRequestService)({ pollsChecks: () => false }),
   Layer.mock(TaskFolders.TaskFolders)({}),
   Layer.mock(HandoffImport.HandoffImport)({}),
   Layer.mock(HostResources.HostResources)({}),

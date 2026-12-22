@@ -1,5 +1,5 @@
 // Upstream migrations 81 through 108 execute as fork identities 105 through 132, and 109 through
-// 135 as 133 through 169 (PERSIST.D1, D3, D5).
+// 173 as 133 through 197 (PERSIST.D1, D3, D5).
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -73,7 +73,7 @@ const appended = [
   [132, "AgentFeedback"],
 ] as const;
 
-// Upstream 109 through 145 continue at fork 133 through 169 in both lineages.
+// Upstream 109 through 173 continue at fork 133 through 197 in both lineages.
 const continued = [
   [133, "IssueTrackerAccounts"],
   [134, "Workflows"],
@@ -112,6 +112,34 @@ const continued = [
   [167, "IssueThreadIndex"],
   [168, "ScheduledTaskSendMode"],
   [169, "SubagentResultTransferIndex"],
+  [170, "EffectOutboxPruneIndex"],
+  [171, "WorkflowStepThreadIndex"],
+  [172, "HomeWidgets"],
+  [173, "HomeWidgetInlineWorkOutput"],
+  [174, "ActiveThreadGroupIndex"],
+  [175, "WebhookTaskDueIndex"],
+  [176, "GuestShareLookupIndex"],
+  [177, "RunUpdatedEventIndex"],
+  [178, "WorkflowRunsByWorkflowIndex"],
+  [179, "WorkflowExpiryIndexes"],
+  [180, "WorkflowRunningStepIndex"],
+  [181, "FreshContextRunIndex"],
+  [182, "WorkflowRunsParentWaitIndex"],
+  [183, "LiveRunForkIndex"],
+  [184, "ProjectSettledThreadsIndex"],
+  [185, "TimelineHistoryReadIndexes"],
+  [186, "LegacyCommandReceiptsIndex"],
+  [187, "ThreadMessageCjkSearch"],
+  [188, "ProviderThreadNativeIdIndex"],
+  [189, "ProviderTurnUsageIndex"],
+  [190, "PendingMergeBackTransferIndex"],
+  [191, "RemoteDelegatedTaskIndex"],
+  [192, "TurnPlanningIndexes"],
+  [193, "LiveWindowReadIndexes"],
+  [194, "TaskFolderBaseBranch"],
+  [195, "DeletedThreadWorktreeIndex"],
+  [196, "PullRequestWatchCandidateIndex"],
+  [197, "RemoteResultIndex"],
 ] as const;
 
 const seedRetainedData = Effect.fn("seedUpstream81To108RetainedData")(function* () {
@@ -172,15 +200,15 @@ const schemaNames = Effect.fn("readSchemaNames")(function* () {
   return new Set(rows.map((row) => row.name));
 });
 
-it("appends upstream 81 through 145 in source order after fork 104 as the fork head", () => {
+it("appends upstream 81 through 173 in source order after fork 104 as the fork head", () => {
   const ids = migrationManifest.map(([id]) => id);
   const start = ids.indexOf(105);
   assert.deepStrictEqual(migrationManifest.slice(start), [...appended, ...continued]);
   assert.equal(ids.indexOf(104) + 1, start);
-  assert.equal(Math.max(...ids), 169);
+  assert.equal(Math.max(...ids), 197);
 });
 
-it.effect("continues fork 104 through 169, retains data, and reopens without new migrations", () =>
+it.effect("continues fork 104 through 197, retains data, and reopens without new migrations", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -251,7 +279,7 @@ it.effect("continues fork 104 through 169, retains data, and reopens without new
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("carries 105 through 169 through a replacement migration runner", () =>
+it.effect("carries 105 through 197 through a replacement migration runner", () =>
   Effect.gen(function* () {
     const independentRunner = Migrator.make({});
     yield* independentRunner({ loader: makeMigrationLoader(104) });
@@ -264,9 +292,15 @@ it.effect("carries 105 through 169 through a replacement migration runner", () =
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect.each([114, 120, 121])(
-  "continues the history with deferred Connect migrations from %s without rewriting its journal",
-  (throughId) =>
+it.effect.each([
+  { throughId: 114, deferred: true },
+  { throughId: 120, deferred: true },
+  { throughId: 121, deferred: true },
+  { throughId: 169, deferred: true },
+  { throughId: 169, deferred: false },
+])(
+  "continues from $throughId with deferred Connect migrations $deferred without rewriting the journal",
+  ({ throughId, deferred }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -278,15 +312,17 @@ it.effect.each([114, 120, 121])(
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations({ toMigrationInclusive: 113 });
         yield* seedRetainedData();
-        yield* independentRunner({
-          loader: Migrator.fromRecord(
-            Object.fromEntries(
-              lateConnectEntries
-                .filter(([id]) => id <= throughId)
-                .map(([id, name, migration]) => [`${id}_${name}`, migration]),
+        if (deferred)
+          yield* independentRunner({
+            loader: Migrator.fromRecord(
+              Object.fromEntries(
+                lateConnectEntries
+                  .filter(([id]) => id <= throughId)
+                  .map(([id, name, migration]) => [`${id}_${name}`, migration]),
+              ),
             ),
-          ),
-        });
+          });
+        if (throughId === 169) yield* runMigrations({ toMigrationInclusive: throughId });
         return {
           retained: yield* readRetainedData(),
           journal: yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
@@ -300,8 +336,8 @@ it.effect.each([114, 120, 121])(
           ...lateConnectEntries
             .filter(([id]) => id > throughId)
             .map(([id, name]) => [id, name] as const),
-          ...appended.filter(([id]) => id >= 123),
-          ...continued,
+          ...appended.filter(([id]) => id >= 123 && id > throughId),
+          ...continued.filter(([id]) => id > throughId),
         ]);
         assert.deepStrictEqual(yield* readRetainedData(), before.retained);
         assert.deepStrictEqual(
@@ -376,7 +412,7 @@ it.effect.each([
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect("rolls back only the failing migration in 105 through 169 and resumes after it", () =>
+it.effect("rolls back only the failing migration in 105 through 197 and resumes after it", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

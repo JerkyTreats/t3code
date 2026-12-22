@@ -2,51 +2,105 @@
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { vi } from "vite-plus/test";
 
-import { makeCli } from "./binCli.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import * as NetService from "@t3tools/shared/Net";
+import * as Effect from "effect/Effect";
+import type { Command } from "effect/cli";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
+import * as TestConsole from "effect/testing/TestConsole";
+
+import { makeCli, runCliWith } from "./binCli.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
 } from "./serverRuntimeState.ts";
 
-// Command registration authority is independent of server startup wiring.
-vi.mock("./server.ts", () => ({ runServer: Effect.void }));
+const CliTestLayer = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  NetService.layer,
+  FetchHttpClient.layer,
+);
 
-it("keeps package acquisition and service launch commands outside the CLI", () => {
-  const commands = makeCli({ cloudEnabled: false }).subcommands.flatMap((group) =>
-    group.commands.map((command) => command.name),
-  );
-  for (const command of [
-    "install",
-    "up",
-    "status",
-    "update",
-    "uninstall",
-    "service",
-    "__service-launcher",
-    "__service-preflight",
-  ]) {
-    assert.notInclude(commands, command);
-  }
-  for (const command of [
-    "acp-mcp-bridge",
-    "acp-mcp-call",
-    "__claude-history",
-    "__ssh-helper",
-    "serve",
-    "pair",
-    "feedback",
-  ]) {
-    assert.include(commands, command);
-  }
-});
+it.effect("root help stubs describe each subcommand like the subcommand itself", () =>
+  Effect.gen(function* () {
+    const describe = (cli: Command.Command.Any) =>
+      cli.subcommands
+        .flatMap((group) => group.commands)
+        .map(({ name, description, shortDescription }) => ({
+          name,
+          description,
+          shortDescription,
+        }));
+    const stubs = describe(yield* makeCli({ args: [], cloudEnabled: true }));
+    const loaded = describe(yield* makeCli({ cloudEnabled: true }));
+    assert.deepStrictEqual(stubs, loaded);
+  }),
+);
+
+it.effect("makeCli eagerly loads real subcommands for --wizard=true", () =>
+  Effect.gen(function* () {
+    const cli = yield* makeCli({ args: ["--wizard=true"] });
+    const threadSubcommand = cli.subcommands
+      .flatMap((group) => group.commands)
+      .find((command) => command.name === "thread");
+    assert.isDefined(threadSubcommand);
+    const nestedNames = threadSubcommand.subcommands.flatMap((group) =>
+      group.commands.map((command) => command.name),
+    );
+    assert.include(nestedNames, "show");
+    assert.include(nestedNames, "list");
+  }),
+);
+
+it.effect("runCliWith renders full subcommand help for `t3 --help true thread`", () =>
+  Effect.gen(function* () {
+    yield* runCliWith(["--help", "true", "thread"], { version: "0.0.0" });
+    const output = (yield* TestConsole.logLines).map(String).join("\n");
+
+    assert.include(output, "t3 thread");
+    assert.include(output, "list");
+    assert.include(output, "show");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
+it.effect("keeps package acquisition and service launch commands outside the CLI", () =>
+  Effect.gen(function* () {
+    const commands = (yield* makeCli({ cloudEnabled: false })).subcommands.flatMap((group) =>
+      group.commands.map((command) => command.name),
+    );
+    for (const command of [
+      "install",
+      "up",
+      "status",
+      "update",
+      "uninstall",
+      "service",
+      "__service-launcher",
+      "__service-preflight",
+    ]) {
+      assert.notInclude(commands, command);
+    }
+    for (const command of [
+      "acp-mcp-bridge",
+      "acp-mcp-call",
+      "__claude-history",
+      "__ssh-helper",
+      "serve",
+      "pair",
+      "feedback",
+    ]) {
+      assert.include(commands, command);
+    }
+  }),
+);
 
 it.live("keeps migration logs out of JSON thread output", () =>
   Effect.gen(function* () {

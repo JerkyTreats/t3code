@@ -4,7 +4,6 @@
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
-import * as NodePath from "node:path";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -14,7 +13,7 @@ import { Argument, Command } from "effect/cli";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
-import { isServerOwnershipHeld, isSqliteLockHeld } from "../serverOwnership.ts";
+import { isHomeOwned, ownerElsewhere } from "../serverOwnerMachine.ts";
 import { serverVersion } from "../serverVersion.ts";
 
 const canBind = (port: number) =>
@@ -219,9 +218,20 @@ const homeOwned = Command.make("home-owned", {
 }).pipe(
   Command.withHandler(({ baseDir }) =>
     Effect.sync(() => {
-      const statePath = NodePath.join(baseDir, "userdata", "server-runtime.json");
-      const serving = NodePath.join(baseDir, "runtime", "service-serving.lock");
-      if (!(isSqliteLockHeld(serving) || isServerOwnershipHeld(statePath))) process.exitCode = 1;
+      if (!isHomeOwned(baseDir)) process.exitCode = 1;
+    }),
+  ),
+);
+
+/** Prints the hostname of another machine whose server holds this home, or exits 1. */
+const ownerElsewhereCommand = Command.make("owner-elsewhere", {
+  baseDir: Argument.String("base-dir"),
+}).pipe(
+  Command.withHandler(({ baseDir }) =>
+    Effect.sync(() => {
+      const hostname = ownerElsewhere(baseDir);
+      if (hostname === undefined) process.exitCode = 1;
+      else process.stdout.write(hostname);
     }),
   ),
 );
@@ -234,6 +244,7 @@ export const sshHelperCommand = Command.make("__ssh-helper").pipe(
     runtimePort,
     updateRemaining,
     homeOwned,
+    ownerElsewhereCommand,
     keepServer,
   ]),
 );

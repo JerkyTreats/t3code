@@ -455,7 +455,7 @@ it.effect.each(forkMigrationStates)("upgrades the released historical %s prefix"
         return { migrationId, name: historicalNames.get(migrationId)! };
       }),
     );
-    assert.deepStrictEqual(latest, [{ migrationId: 169, name: "SubagentResultTransferIndex" }]);
+    assert.deepStrictEqual(latest, [{ migrationId: 197, name: "RemoteResultIndex" }]);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 

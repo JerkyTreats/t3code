@@ -30,7 +30,7 @@ export function missingDatabaseError(databasePath: string) {
 }
 
 /** Read the history startup will see. An unreadable history is unknown. */
-export function recordedMigrations(
+function recordedMigrations(
   databasePath: string,
 ): ReadonlyArray<{ readonly id: number; readonly name: string }> | Migrator.MigrationError | null {
   let db: NodeSqlite.DatabaseSync;

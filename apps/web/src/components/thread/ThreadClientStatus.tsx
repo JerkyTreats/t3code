@@ -1,5 +1,4 @@
-import { msg, useGT } from "gt-react";
-import { m } from "~/i18n/messages";
+import { useGT } from "gt-react";
 import { tickTextContent } from "~/lib/tickTextContent";
 
 export function formatElapsedTime(startedAt: string, nowMs: number): string | null {
@@ -17,16 +16,9 @@ export function formatElapsedTime(startedAt: string, nowMs: number): string | nu
   return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
 }
 
-function ElapsedTime({
-  label = m(msg("Working for")),
-  startedAt,
-}: {
-  readonly label?: string;
-  readonly startedAt: string;
-}) {
+function ElapsedTime({ startedAt }: { readonly startedAt: string }) {
   return (
     <span className="inline-flex gap-1 tabular-nums">
-      <span>{label} </span>
       <span ref={tickTextContent((nowMs) => formatElapsedTime(startedAt, nowMs) ?? "0s", true)} />
     </span>
   );
@@ -59,7 +51,7 @@ export function ThreadClientStatus({
         {connectionLabel && isWorking ? " · " : null}
         {isWorking ? gt`Working · ${{ model: modelLabel || gt`Model unavailable` }}` : null}
       </span>
-      {isWorking && startedAt ? <ElapsedTime label="" startedAt={startedAt} /> : null}
+      {isWorking && startedAt ? <ElapsedTime startedAt={startedAt} /> : null}
     </div>
   );
 }

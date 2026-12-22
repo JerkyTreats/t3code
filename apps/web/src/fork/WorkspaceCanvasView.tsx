@@ -26,8 +26,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { FrameIcon, Maximize2Icon, MessageSquarePlusIcon, PencilIcon } from "lucide-react";
 import { lazy, type RefObject, Suspense, useEffect, useRef, useState } from "react";
-import { T, useGT } from "gt-react";
-import { m } from "~/i18n/messages";
+import { T, useGT, useMessages } from "gt-react";
 
 import type { ChatComposerHandle } from "../components/chat/ChatComposer";
 import { useDiffPanelStore } from "../diffPanelStore";
@@ -115,6 +114,7 @@ function WorkspaceCanvasBoard(props: {
 }) {
   const { environmentId, canvasId } = props;
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const { canvases, loaded, failed } = useEnvironmentWorkspaceCanvases(environmentId);
   const canvasRecord: WorkspaceCanvasRecord | null =
@@ -369,7 +369,12 @@ function WorkspaceCanvasBoard(props: {
     if (!launched) return;
     void launched.result.then((opened) => {
       if (opened._tag === "Success")
-        void terminalActions.writeToTerminal(launched.terminalId, `${command}\r`);
+        void terminalActions.writeToTerminal(launched.terminalId, `${command}\r`, () => {
+          toastManager.add({
+            type: "error",
+            title: gt`Could not send the command to the terminal`,
+          });
+        });
     });
   });
 
@@ -431,6 +436,7 @@ function WorkspaceCanvasBoard(props: {
         threadRef={boardThreadRef}
         environmentId={environmentId}
         surface={surface}
+        surfaces={[surface]}
         card={card}
         activeSurfaceId={null}
         visible

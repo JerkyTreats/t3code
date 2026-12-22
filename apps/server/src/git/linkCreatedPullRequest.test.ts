@@ -18,7 +18,6 @@ import {
   type PullRequestTestThread,
   v2PullRequestThread,
 } from "../../testkit/PullRequestFixtures.ts";
-import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { createdPullRequestKey, linkCreatedPullRequest } from "./linkCreatedPullRequest.ts";
 
@@ -75,7 +74,6 @@ const layerDependenciesFor = (
   threadShell: PullRequestTestThread | null = thread,
 ) =>
   Layer.mergeAll(
-    // Only the tracked repository answers: anywhere else falls back to the project's identity.
     Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
       resolve: (cwd) =>
         Effect.succeed(
@@ -91,11 +89,10 @@ const layerDependenciesFor = (
                 displayName: "Platform/Tracked",
                 name: "Tracked",
               }
-            : null,
+            : cwd === "/work/project"
+              ? (project.repositoryIdentity ?? null)
+              : null,
         ),
-    }),
-    Layer.mock(ProjectService.ProjectService)({
-      getShell: () => Effect.succeedSome(project),
     }),
     Layer.mock(Orchestrator.OrchestratorV2)({
       getThreadShell: () => Effect.succeed(threadShell ? v2PullRequestThread(threadShell) : null),

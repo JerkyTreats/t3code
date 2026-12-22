@@ -63,6 +63,7 @@ it.effect(
           slug: "first",
           name: "Cached first",
           isCustom: false,
+          supportsAudioInput: true,
           capabilities: { optionDescriptors: [] },
         },
         { slug: "not-entitled", name: "Cached other", isCustom: false, capabilities: null },
@@ -78,6 +79,7 @@ it.effect(
         ],
       );
       assert.deepEqual(a[1]!.capabilities, native[0]!.capabilities);
+      assert.isNotTrue(a[1]!.supportsAudioInput);
       assert.deepEqual(a[0]!.capabilities?.optionDescriptors, [
         {
           id: "reasoningEffort",
@@ -120,6 +122,8 @@ it.effect("retains account-owned qualified model ids and their native capabiliti
       { slug, name: "Native name", isCustom: false, capabilities },
       { slug: "gpt-6.1-sol", name: "Other wire id", isCustom: false, capabilities: null },
     ]).pipe(Effect.provideService(HttpClient.HttpClient, http));
-    assert.deepEqual(models, [{ slug, name: "GPT-6.1 Sol", isCustom: false, capabilities }]);
+    assert.deepEqual(models, [
+      { slug, name: "GPT-6.1 Sol", isCustom: false, supportsAudioInput: false, capabilities },
+    ]);
   }),
 );

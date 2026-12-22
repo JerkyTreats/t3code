@@ -1,0 +1,47 @@
+# T3 Code upstream intake through 3f171066c9
+
+## Objective and acceptance
+
+Integrate [upstream 3f171066c9](https://github.com/pingdotgg/t3code/commit/3f171066c966c71addf125cfbc5f79898634b5b2) with [fork main 949523755a](https://github.com/JerkyTreats/t3code/commit/949523755a9687d43414278a0628abf9722fcbc5) on `intake/upstream-20261221`. The [previous upstream intake](https://github.com/pingdotgg/t3code/commit/d74b36b35beea8b5bf88aa4fedd5282e4935e908) is the common ancestor. The source range contains 3,032 incoming commits. Provider compatibility uses upstream 0.1.17 independently of the fork release version.
+
+The [reconciliation policy](../governance/upstream_merge_policy.md), [fork isolation policy](../governance/fork_isolation_policy.md), [patch guide](../patch.md) and [solo delivery workflow](../.codex/skills/solo-vertical-delivery/SKILL.md) govern this local merge. The rehearsal and merge produced the same 610 conflicted paths. The decision baseline includes clean merges, renamed hosts, removed tests and both database lineages. The original checkout remains on main. Publication and deployment need separate authorization.
+
+## Integration and verification
+
+| Decision                                                                                                                                                                           | Implementation and observable outcome                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Replay [persistence](../fork/persistence-compatibility.md)                                                                                                                         | ForkMigrationPlan maps upstream 146–173 to 170–197. Both supported journals through 169 preserve all existing columns, append the same 28 entries and reopen without pending work. The runner reports long migrations and prefetches for 163, 173 and 177.                   |
+| Override legacy deletion                                                                                                                                                           | ProjectionMaintenance applies online and offline v2 cleanup while retaining imported history. The snapshot worker checks the copied journal before publication. Missing database files with a WAL require recovery before opening.                                           |
+| Replay and constrain [F06](../fork/F06-exact-origin-repository-identity.md)                                                                                                        | Git, provider routing, link and watch commands use the folder's origin. Hosted mutations recheck the target. Agent credential selection checks the origin, account and provider overrides. GitLab media checks the endpoint and repository path.                             |
+| Override embedded access under [F17](../fork/F17-settings-admin.md)                                                                                                                | The external administrator boundary controls devices. The split WebSocket dispatcher checks session admission and operation scopes. Pairing checks the caller under the revocation lock. MCP endpoint grants continue to bound tools and sessions. Agent feedback stays off. |
+| Override acquisition under [F01](../fork/F01-exact-origin-desktop-release.md), [F16](../fork/F16-official-linux-desktop-launcher.md) and [F20](../fork/F20-origin-server-image.md) | Desktop and server builds retain fork release authority. The lazy CLI registry and SSH runner use installed runtimes. CI consumes NUL-separated paths and checks generated HTML. The reviewed action digest binds that change.                                               |
+| Replay [F27](../fork/F27-t3-thread.md)                                                                                                                                             | Thread retains its separate shell, profile, launch path and ticket admission. The server records the originating surface through the extracted dispatcher.                                                                                                                   |
+| Replay F02–F04, F22 and F23                                                                                                                                                        | Desktop theme, capture, prompt context, Mermaid rendering and preview shortcuts use the current client entry points. Shared thread list logic preserves conversation order and project activity on web and mobile. React Native remains the mobile client.                   |
+| Replay [F32](../fork/F32-thread-canvas.md), [F33](../fork/F33-page-state.md) and [F34](../fork/F34-workspace-canvas.md)                                                            | TurnCanvasDelivery supplies canvas context at start and steer. The generated HTML bridge delivers page state to mounted frames. The terminal host supplies raster scaling. Thread and workspace canvases retain separate storage.                                            |
+| Accept upstream runtime changes                                                                                                                                                    | Provider adapters, turn delivery, timeline reads, search indexes, widgets, workflows and the CLI loader use the upstream implementation with the protected decisions above. Queued turns record the selected interaction mode.                                               |
+
+## Resolution evidence
+
+The frozen baseline covers 851 conflict records. Of 405 proposed exclusions, 404 paths are absent. [Migration query tests](../apps/server/src/persistence/Migrations.test.ts) retain two upstream checks for delivery ordering and native thread lookup against the fork schema. The 219 potential decision conflicts span 114 files. The one file taken unchanged from upstream in that set, `TimelineUserMessageRow.tsx`, differed from the ancestor on the fork only by a comment. The other 227 records cover test, dependency and mechanical changes.
+
+[GitHub artifact reads](../packages/source-control-github/src/server/GitHubPullRequestProvider.ts) use the repository account. The wrong-account fixture fails without that routing. [ACP session imports](../apps/server/src/provider/ImportedAcpThreadLaunchInput.ts) record the admitted client surface on creation and preserve existing owners. Browser recovery uses the installed CLI with a single `browser setup` command. SSH reconnect keeps the migrating server and replaces a stopped listener whose process ignores shutdown.
+
+A synthetic database at 169 with a 128 MiB payload issued four prefetch reads, reached 197, retained the payload, cleared progress and restored in-memory temporary storage. Reopening it scheduled no migrations. A second upgrade without a subprocess spawner retained every preexisting journal column and the full payload.
+
+## Recovery
+
+Before activation, preserve a matching release and offline database backup. The 169 runner accepted the original journal and refused the upgraded copy at 170, `EffectOutboxPruneIndex`. Restoring it requires its matching pre-upgrade database and reconciliation of subsequent writes, attachments and device revocations. Keep a single writer during cutover.
+
+## Gate evidence
+
+The frozen install (`pnpm install --frozen-lockfile`), `pnpm fmt`, `pnpm lint`, `pnpm typecheck`, `vp run knip:check`, `pnpm html-render:generate --check` and `pnpm test:release-safety` passed. `pnpm lint:mobile` passed Kotlin lint and Detekt. The mobile check skipped SwiftLint because it was unavailable. The Linux desktop helper compiled against temporary libsecret development packages and passed with a synthetic secret service.
+
+The installer fixtures rename the displaced file before replacement so the original inode remains allocated. Immediate unlink and recreation on ext4 reused the same inode in a separate probe. The existing installer cannot distinguish a replacement with matching device, inode, mode and content. Avoid concurrent changes to installation paths during rollback.
+
+The scoped MCP dry run constructed all 154 canvas, visual preview, device and pull request cases. An unfiltered dry run stopped at `feedback-auto-other-mcp-guard`, which references a missing Linear tool. Paid model scoring was waived for this intake.
+
+The workspace `pnpm test` run passed web, desktop, mobile and the shared packages. The server account model capability expectation and link-label paging fixture passed focused reruns after correction. The full rerun follows local integration.
+
+## Commit Effects
+
+If applied, this commit integrates upstream T3 Code through 3f171066c9, advances both supported database histories to migration 197 and preserves the fork’s device controls, exact-origin checks, Thread and canvases.

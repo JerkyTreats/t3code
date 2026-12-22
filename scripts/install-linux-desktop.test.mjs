@@ -1386,7 +1386,8 @@ cat >"$T3_ACTIVATION_PATH"
             injected = true;
             installedContent = await NodeFSP.readFile(filePath);
             const mode = (await NodeFSP.lstat(filePath)).mode & 0o777;
-            await NodeFSP.rm(filePath);
+            // Keep the original inode allocated until the replacement has its own identity.
+            await NodeFSP.rename(filePath, `${filePath}.displaced`);
             await NodeFSP.writeFile(filePath, installedContent, { mode });
             replacementInode = (await NodeFSP.lstat(filePath)).ino;
           },
@@ -1413,7 +1414,7 @@ cat >"$T3_ACTIVATION_PATH"
             injected = true;
             installedContent = await NodeFSP.readFile(filePath);
             const mode = (await NodeFSP.lstat(filePath)).mode & 0o777;
-            await NodeFSP.rm(filePath);
+            await NodeFSP.rename(filePath, `${filePath}.displaced`);
             await NodeFSP.writeFile(filePath, installedContent, { mode });
             replacementInode = (await NodeFSP.lstat(filePath)).ino;
           },
@@ -1435,7 +1436,7 @@ cat >"$T3_ACTIVATION_PATH"
         installLinuxDesktop(installInput(value), {
           afterArtifactPromotion: async (targetRoot) => {
             racedRoot = targetRoot;
-            await NodeFSP.rm(targetRoot, { recursive: true });
+            await NodeFSP.rename(targetRoot, `${targetRoot}.displaced`);
             await NodeFSP.mkdir(targetRoot);
             await NodeFSP.writeFile(NodePath.join(targetRoot, "foreign.txt"), "foreign root\n");
           },

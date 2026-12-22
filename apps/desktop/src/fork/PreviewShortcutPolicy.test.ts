@@ -47,6 +47,12 @@ describe("exact platform browser chords", () => {
         control: platform !== "darwin",
       } as Electron.Input;
       expect(PreviewShortcutPolicy.previewBrowserActionForShortcut(input, platform)).toBe(action);
+      expect(
+        PreviewShortcutPolicy.previewBrowserActionForShortcut(
+          { ...input, key: "е", code: "Key" + key.toUpperCase() },
+          platform,
+        ),
+      ).toBe(action);
       for (const override of [
         { type: "keyUp" },
         { alt: true },
@@ -70,6 +76,12 @@ describe("exact platform browser chords", () => {
       control: platform !== "darwin",
     } as Electron.Input;
     expect(PreviewShortcutPolicy.isPreviewRefreshShortcut(refresh, platform)).toBe(true);
+    expect(
+      PreviewShortcutPolicy.isPreviewRefreshShortcut(
+        { ...refresh, key: "к", code: "KeyR" },
+        platform,
+      ),
+    ).toBe(true);
     expect(
       PreviewShortcutPolicy.isPreviewRefreshShortcut(
         { ...refresh, meta: true, control: true },

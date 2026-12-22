@@ -30,7 +30,12 @@ import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/project
 import { newProjectId } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { usePrimaryEnvironment } from "../../state/environments";
-import { readProjects, waitForProject, useProjects, useThreadShells } from "../../state/entities";
+import {
+  readProjects,
+  waitForProject,
+  useProjects,
+  useVisibleThreadShells,
+} from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentShell } from "../../state/shell";
@@ -245,7 +250,7 @@ export function ThreadClientActivationCoordinator(props: {
     primaryEnvironmentId === null ? null : environmentShell.stateAtom(primaryEnvironmentId),
   );
   const projects = useProjects();
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
   const openDraft = useNewThreadHandler();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const resolveProject = async (directory: string) => {

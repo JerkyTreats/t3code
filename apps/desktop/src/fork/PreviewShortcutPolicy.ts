@@ -1,3 +1,4 @@
+import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import type { DesktopPreviewBrowserAction } from "@t3tools/contracts";
 
 /** Exact platform chords are fork policy; the guest host only contains and routes their effects. */
@@ -12,12 +13,23 @@ const PREVIEW_BROWSER_SHORTCUTS: ReadonlyArray<{
   { action: "preview.focusUrl", key: "l", shift: false },
 ]);
 
+const shortcutKeys = (input: Electron.Input) =>
+  resolveEventKeys({
+    key: input.key,
+    code: input.code,
+    metaKey: input.meta,
+    ctrlKey: input.control,
+    shiftKey: input.shift,
+    altKey: input.alt,
+  });
+
 export const isPreviewRefreshShortcut = (
   input: Electron.Input,
   platform: NodeJS.Platform,
 ): boolean =>
   input.type === "keyDown" &&
-  input.key.toLowerCase() === "r" &&
+  /^\p{L}$/u.test(input.key) &&
+  shortcutKeys(input).has("r") &&
   input.meta === (platform === "darwin") &&
   input.control === (platform !== "darwin") &&
   !input.shift &&
@@ -30,9 +42,11 @@ export const previewBrowserActionForShortcut = (
   if (input.type !== "keyDown" || input.alt) return null;
   const useMeta = platform === "darwin";
   if (input.meta !== useMeta || input.control === useMeta) return null;
+  if (!/^\p{L}$/u.test(input.key)) return null;
+  const keys = shortcutKeys(input);
   return (
     PREVIEW_BROWSER_SHORTCUTS.find(
-      (shortcut) => shortcut.key === input.key.toLowerCase() && shortcut.shift === input.shift,
+      (shortcut) => keys.has(shortcut.key) && shortcut.shift === input.shift,
     )?.action ?? null
   );
 };

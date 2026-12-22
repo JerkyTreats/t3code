@@ -1,5 +1,4 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { type M, mSource, msg } from "gt-react";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 
 export function composerAttachmentScope(input: {
@@ -40,13 +39,16 @@ export class ComposerAttachmentAdmission {
     this.onChange({ pending: this.pending, capturing: this.capturing });
   }
 
-  async captureScreenshot(input: {
-    scope: string;
-    occupied: number;
-    capture: () => Promise<File | null>;
-    admit: (file: File, reservation: ComposerAttachmentReservation) => Promise<void>;
-    reportError: (message: string) => void;
-  }): Promise<void> {
+  async captureScreenshot(
+    input: {
+      scope: string;
+      occupied: number;
+      capture: () => Promise<File | null>;
+      admit: (file: File, reservation: ComposerAttachmentReservation) => Promise<void>;
+      reportError: (message: string) => void;
+    },
+    m: M = mSource,
+  ): Promise<void> {
     if (this.capturing || input.scope !== this.scope || input.scope !== this.readScope?.()) return;
     const reservation = this.reserve(input.scope, input.occupied);
     if (!reservation) {

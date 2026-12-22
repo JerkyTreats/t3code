@@ -346,7 +346,7 @@ const closeReason = (setup: PreviewStreamHostSetup) => {
   const reason = encodeHostSetup(setup);
   return Buffer.byteLength(reason) <= 123
     ? reason
-    : encodeHostSetup({ need: setup.need, command: "sudo npx t3 browser setup" });
+    : encodeHostSetup({ need: setup.need, command: "sudo t3 browser setup" });
 };
 
 // The request span already covers this download route.
@@ -366,7 +366,11 @@ const serveDownload = Effect.fnUntraced(function* (
       download: true,
       fileName: download.value.fileName,
     }),
-  });
+  }).pipe(
+    Effect.catchReason("PlatformError", "NotFound", () =>
+      Effect.succeed(HttpServerResponse.text("Not Found", { status: 404 })),
+    ),
+  );
 });
 
 const UPLOAD_MAX_FILE_BYTES = 100 * 1024 * 1024;

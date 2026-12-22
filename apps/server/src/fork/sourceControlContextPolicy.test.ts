@@ -97,7 +97,6 @@ it.effect(
           Effect.sync(() => {
             providerCalls += 1;
             expect(input.context).toEqual(context);
-            return { url: "https://github.example.test:8443/acme/web/pull/1" };
           }),
         listChangeRequests: () => Effect.die("unused"),
         getChangeRequest: () => Effect.die("unused"),
@@ -159,7 +158,6 @@ it.effect("binding authorizes an Azure SSH origin through the live origin author
       createChangeRequest: () =>
         Effect.sync(() => {
           created += 1;
-          return { url: "https://dev.azure.com/acme/platform/_git/web/pullrequest/1" };
         }),
       listChangeRequests: () => Effect.die("unused"),
       getChangeRequest: () => Effect.die("unused"),

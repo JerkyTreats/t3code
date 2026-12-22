@@ -312,6 +312,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 
         // Inside the renewed window, so only the revocation can refuse it.
         expect(yield* serverAuth.revokeSession(sessionId)).toBe(true);
+        const links = yield* serverAuth.listPairingLinks();
+        expect(
+          yield* serverAuth.issuePairingCredential({}, undefined, sessionId).pipe(Effect.flip),
+        ).toMatchObject({
+          _tag: "ServerAuthInvalidCredentialError",
+          credentialFailureReason: "session_revoked",
+        });
+        expect(yield* serverAuth.listPairingLinks()).toEqual(links);
         expect(yield* refused(renewed.access_token, key.thumbprint)).toMatchObject({
           _tag: "ServerAuthInvalidCredentialError",
           credentialFailureReason: "session_revoked",

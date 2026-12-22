@@ -354,7 +354,8 @@ describe("Quattro production host file installer", () => {
               } else if (mutation === "mode") {
                 await NodeFSP.chmod(paths.launcherPath, 0o700);
               } else {
-                await NodeFSP.rm(paths.launcherPath);
+                // Keep the original inode allocated until the replacement has its own identity.
+                await NodeFSP.rename(paths.launcherPath, `${paths.launcherPath}.displaced`);
                 await NodeFSP.writeFile(paths.launcherPath, installedContent, {
                   mode: installedMode,
                 });

@@ -148,7 +148,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           acceptSingleInstanceHandoff: () => Effect.succeed(false),
         }),
         Effect.provideService(DesktopLifecycle.DesktopLifecycle, {
-          register: Effect.void,
+          register: () => Effect.void,
           relaunch: () => Effect.void,
         }),
         Effect.provideService(DesktopClerk.DesktopClerk, {

@@ -1,5 +1,5 @@
-import { msg, T, useGT } from "gt-react";
-import { m } from "~/i18n/messages";
+import { msg, T, useGT, useMessages } from "gt-react";
+
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   formatWorkingDurationLabel,
@@ -49,6 +49,7 @@ export function ChatCardStatus(props: {
   readonly children: ReactNode;
 }) {
   const { environmentId, threadId } = props;
+  const m = useMessages();
   const shell = useQuietThreadShell(scopeThreadRef(environmentId, threadId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
@@ -95,7 +96,7 @@ export function ChatCardStatus(props: {
         data-canvas-chat-status={activity.state}
       >
         <ChatDot threadId={threadId} activity={activity} />
-        <span className="min-w-0 truncate">{chatActivityLabel(activity)}</span>
+        <span className="min-w-0 truncate">{chatActivityLabel(activity, m)}</span>
         {startedAt === null ? null : <WorkingFor startedAt={startedAt} />}
         <span className="flex-1" />
         {canStop ? (
@@ -160,6 +161,7 @@ export function BoardActivityStrip(props: {
       : [{ threadId, title: shell.title, activity: chatActivityOf(shell) }];
   });
   const gt = useGT();
+  const m = useMessages();
   const summary = boardActivityOf(chats);
   if (summary === null) return null;
   return (
@@ -174,7 +176,7 @@ export function BoardActivityStrip(props: {
               <button
                 type="button"
                 className="flex size-5 cursor-pointer items-center justify-center rounded-full hover:bg-accent"
-                aria-label={gt`Show ${{ title: chat.title }}: ${{ status: chatActivityLabel(chat.activity) }}`}
+                aria-label={gt`Show ${{ title: chat.title }}: ${{ status: chatActivityLabel(chat.activity, m) }}`}
                 onClick={() => props.onShowChat(chat.threadId)}
               />
             }
@@ -182,7 +184,7 @@ export function BoardActivityStrip(props: {
             <ChatDot threadId={chat.threadId} activity={chat.activity} />
           </TooltipTrigger>
           <TooltipPopup side="top">
-            {chat.title}: {chatActivityLabel(chat.activity)}
+            {chat.title}: {chatActivityLabel(chat.activity, m)}
           </TooltipPopup>
         </Tooltip>
       ))}

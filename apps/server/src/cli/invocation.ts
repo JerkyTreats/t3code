@@ -143,7 +143,7 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
       if (!cwdDependent && !outsideSystemPath)
         return { command: withArgs(command), launcher: false };
       const quoted = hostShellWord(platform, path.resolve(onPath));
-      return { command: withArgs(`${quoted} ${subcommand}`), launcher: false };
+      return { command: withArgs(`${quoted} ${first}`), launcher: false };
     }
   }
   const launcher = yield* resolveInstallLauncher;

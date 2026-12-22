@@ -130,7 +130,7 @@ describe("settingInheritanceLayers", () => {
 });
 
 describe("settingInheritanceLayers agent feedback", () => {
-  it("labels agent feedback modes as the Labs picker does", () => {
+  it("labels agent feedback modes for a saved preference and the disabled default", () => {
     const settings = { ...DEFAULT_SERVER_SETTINGS, agentFeedback: { mode: "on-request" as const } };
     const layers = settingInheritanceLayers(
       {

@@ -76,8 +76,19 @@ function recall<V>(cache: Map<string, V>, key: string): V | undefined {
   return held;
 }
 
+/** Equal Git blob IDs prove a pure rename has no changed bytes, even for binary files. */
+function isIdenticalRename(change: AzureDevOpsChangeEntry): boolean {
+  return (
+    change.changeKind === "rename-pure" &&
+    change.originalObjectId !== null &&
+    change.originalObjectId.length > 0 &&
+    change.originalObjectId === change.objectId
+  );
+}
+
 /** The blobs a file's two sides need, as the change list names them. */
 function blobIdsOf(change: AzureDevOpsChangeEntry): ReadonlyArray<string> {
+  if (isIdenticalRename(change)) return [];
   const ids: string[] = [];
   if (change.changeKind !== "new" && change.originalObjectId !== null) {
     ids.push(change.originalObjectId);
@@ -509,39 +520,37 @@ export const make = Effect.gen(function* () {
           operation: "getChangeRequest",
         });
         const location = pullRequest.location;
-        const iterations =
+        const readIterationsAndChanges =
           location === null
-            ? []
-            : yield* cli
+            ? Effect.succeed({ headSha: undefined, changedFiles: 0 })
+            : cli
                 .listIterations({
                   cwd: input.cwd,
                   organization: target.organization,
                   location,
                   number: input.number,
                 })
-                .pipe(Effect.orElseSucceed(() => []));
-        // The trial merge's lastMergeSourceCommit can lag behind a new source push.
-        const headSha = iterations.at(-1)?.headCommit;
-        const changedFiles =
+                .pipe(
+                  Effect.orElseSucceed(() => []),
+                  Effect.flatMap((iterations) => {
+                    // The trial merge's lastMergeSourceCommit can lag behind a new source push.
+                    const headSha = iterations.at(-1)?.headCommit;
+                    return listLatestChanges({
+                      cwd: input.cwd,
+                      organization: target.organization,
+                      location,
+                      number: input.number,
+                      iterations,
+                    }).pipe(
+                      Effect.map((listed) => ({ headSha, changedFiles: listed.changes.length })),
+                      Effect.orElseSucceed(() => ({ headSha, changedFiles: 0 })),
+                    );
+                  }),
+                );
+        const readLabels =
           location === null
-            ? 0
-            : yield* listLatestChanges({
-                cwd: input.cwd,
-                organization: target.organization,
-                location,
-                number: input.number,
-                iterations,
-              }).pipe(
-                Effect.map((listed) => listed.changes.length),
-                Effect.orElseSucceed(() => 0),
-              );
-        const checks = yield* readChecks(input, target, pullRequest).pipe(
-          Effect.orElseSucceed(() => []),
-        );
-        const labels =
-          location === null
-            ? pullRequest.labels
-            : yield* cli
+            ? Effect.succeed(pullRequest.labels)
+            : cli
                 .listLabels({
                   cwd: input.cwd,
                   organization: target.organization,
@@ -549,6 +558,14 @@ export const make = Effect.gen(function* () {
                   number: input.number,
                 })
                 .pipe(Effect.orElseSucceed(() => pullRequest.labels));
+        const [{ headSha, changedFiles }, checks, labels] = yield* Effect.all(
+          [
+            readIterationsAndChanges,
+            readChecks(input, target, pullRequest).pipe(Effect.orElseSucceed(() => [])),
+            readLabels,
+          ],
+          { concurrency: 3 },
+        );
         const detail: ProviderChangeRequestDetail = {
           ...toChangeRequest(pullRequest),
           labels,
@@ -654,6 +671,7 @@ export const make = Effect.gen(function* () {
         let blobs: ReadonlyMap<string, AzureDevOpsItemContent> = new Map();
         let blobsUntil = index;
         const fromBlobs = (change: AzureDevOpsChangeEntry): AzureDevOpsFileTexts | null => {
+          if (isIdenticalRename(change)) return { oldContents: "", newContents: "", binary: false };
           const side = (id: string | null) =>
             id === null ? undefined : blobs.get(id.toLowerCase());
           const oldItem = change.changeKind === "new" ? EMPTY_ITEM : side(change.originalObjectId);

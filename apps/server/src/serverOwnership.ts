@@ -18,6 +18,12 @@ import {
 } from "./legacyServerOwner.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import {
+  isSqliteBusy,
+  isSqliteLockHeld,
+  lockOwnerMachine,
+  ownershipLockPath,
+} from "./serverOwnerMachine.ts";
+import {
   clearPersistedServerRuntimeState,
   isProcessAlive,
   persistServerRuntimeState,
@@ -46,11 +52,6 @@ export class ServerOwnershipError extends Schema.TaggedError<ServerOwnershipErro
   }
 }
 
-const isSqliteBusy = (cause: unknown) =>
-  cause instanceof Error &&
-  (("errcode" in cause && cause.errcode === 5) ||
-    ("code" in cause && cause.code === "SQLITE_BUSY"));
-
 // Pre-lock servers publish only runtime state; require start-time proof of PID reuse before treating it as stale.
 const legacyOwnerIsLive = Effect.fn("legacyOwnerIsLive")(function* (
   state: PersistedServerRuntimeState,
@@ -73,8 +74,6 @@ const legacyOwnerIsLive = Effect.fn("legacyOwnerIsLive")(function* (
     platform,
   );
 });
-
-const ownershipLockPath = (stateDir: string) => NodePath.join(stateDir, "server-owner.sqlite");
 
 /**
  * The lock is an exclusive transaction on `server-owner.sqlite`, which never
@@ -111,20 +110,6 @@ const openOwnershipLock = (stateDir: string) =>
         ? new ServerAlreadyRunningError({ stateDir })
         : new ServerOwnershipError({ stateDir, cause }),
   });
-
-/** Whether a live process holds an exclusive SQLite lock on `lockPath`. Read-only, so it never creates the file. */
-export const isSqliteLockHeld = (lockPath: string): boolean => {
-  let db: NodeSqlite.DatabaseSync | undefined;
-  try {
-    db = new NodeSqlite.DatabaseSync(lockPath, { readOnly: true, timeout: 0 });
-    db.prepare("SELECT 1 FROM sqlite_schema").get();
-    return false;
-  } catch (cause) {
-    return isSqliteBusy(cause);
-  } finally {
-    db?.close();
-  }
-};
 
 /** Whether a running server holds the ownership lock. */
 export const isServerOwnershipHeld = (statePath: string): boolean =>
@@ -210,4 +195,24 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
     publish: (state: PersistedServerRuntimeState) =>
       persistServerRuntimeState({ path: statePath, state: { ...state, ownerId } }),
   };
+});
+/** Whether a server other than the one on `stateDir` runs on `baseDir`; mirrors the state directories `deriveServerPaths` picks. */
+export const isOtherServerOnBaseDir = (baseDir: string, stateDir: string): boolean =>
+  ["userdata", "dev"].some((name) => {
+    const candidate = NodePath.resolve(baseDir, name);
+    return (
+      candidate !== NodePath.resolve(stateDir) &&
+      isServerOwnershipHeld(NodePath.join(candidate, "server-runtime.json"))
+    );
+  });
+
+/** Name this machine as the owner's until the scope closes. Only a server does: a command holds the home briefly. */
+export const claimServerOwnerMachine = Effect.fn("claimServerOwnerMachine")(function* (
+  statePath: string,
+) {
+  const hostname = yield* HostProcess.Hostname;
+  yield* Effect.acquireRelease(
+    Effect.sync(() => lockOwnerMachine(NodePath.dirname(statePath), hostname)),
+    (lock) => Effect.sync(() => lock?.close()),
+  );
 });

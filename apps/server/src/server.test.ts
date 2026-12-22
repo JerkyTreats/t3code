@@ -71,8 +71,8 @@ import {
   withAdmittedWebSocketConnection,
   serveAdmittedWebSocketConnection,
   readClientConnectionOrigin,
-  makeImportedAcpThreadLaunchInput,
 } from "./ws.ts";
+import { makeImportedAcpThreadLaunchInput } from "./provider/ImportedAcpThreadLaunchInput.ts";
 import type { ThreadLaunchInput } from "./orchestration-v2/ThreadLaunchService.ts";
 
 class AuthorityTestApi extends HttpApi.make("environment")

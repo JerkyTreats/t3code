@@ -1,7 +1,8 @@
 import { SourceControlProviderKind } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
+import type * as VcsDriver from "../vcs/VcsDriver.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -25,7 +26,6 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
-import type * as VcsDriver from "../vcs/VcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
@@ -185,7 +185,15 @@ function makeRegistry(input: {
           },
         }),
         input.settings
-          ? Layer.mock(ServerSettings.ServerSettingsService)(input.settings)
+          ? Layer.effect(
+              ServerSettings.ServerSettingsService,
+              Effect.map(ServerSettings.ServerSettingsService, (base) =>
+                ServerSettings.ServerSettingsService.of({
+                  ...base,
+                  ...input.settings,
+                }),
+              ),
+            ).pipe(Layer.provide(ServerSettings.ServerSettingsService.layerTest()))
           : ServerSettings.ServerSettingsService.layerTest(),
         ServerConfig.layerTest(process.cwd(), {
           prefix: "t3-source-control-registry-test-",
@@ -195,7 +203,7 @@ function makeRegistry(input: {
   );
 }
 
-const signedIn = (host: string) => () =>
+const signedIn = (host: string) =>
   Effect.succeed(TestSourceControlHost.processOutput(`  ✓ Logged in to ${host} as user\n`));
 
 it.effect("routes an unknown remote to the integration that claims its server", () =>
@@ -205,7 +213,7 @@ it.effect("routes an unknown remote to the integration that claims its server", 
       remotes: [{ name: "origin", url: "git@self-hosted.example.test:group/project.git" }],
       run: (input) => {
         asked.push([input.command, ...input.args].join(" "));
-        return signedIn("self-hosted.example.test")();
+        return signedIn("self-hosted.example.test");
       },
     });
 
@@ -239,7 +247,7 @@ it.effect("asks only the host that claims a remote to place it", () =>
       ],
       run: (input) => {
         asked.push(input.command);
-        return signedIn("codeberg.org")();
+        return signedIn("codeberg.org");
       },
     });
 
@@ -270,17 +278,16 @@ it.effect("leaves an unknown remote at its server's address without running a mi
   }).pipe(Effect.provideService(SpawnExecutableResolution, () => undefined)),
 );
 
-it.effect.each([["github.com:team/project.git", "github"]] as const)(
-  "reads the host of an SSH remote that leaves its user to ssh config: %s",
-  ([url, expected]) =>
-    Effect.gen(function* () {
-      const registry = yield* makeRegistry({ remotes: [{ name: "origin", url }] });
+it.effect("reads the host of an SSH remote that leaves its user to ssh config", () =>
+  Effect.gen(function* () {
+    const url = "github.com:team/project.git";
+    const registry = yield* makeRegistry({ remotes: [{ name: "origin", url }] });
 
-      const handle = yield* registry.resolveHandle({ cwd: "/repo" });
+    const handle = yield* registry.resolveHandle({ cwd: "/repo" });
 
-      assert.strictEqual(handle.provider.kind, kind(expected));
-      assert.strictEqual(handle.context?.remoteUrl, url);
-    }),
+    assert.strictEqual(handle.provider.kind, kind("github"));
+    assert.strictEqual(handle.context?.remoteUrl, url);
+  }),
 );
 
 // Fork F06: a caller hint, a non-origin remote, or a foreign link never becomes product authority.
@@ -288,7 +295,7 @@ it.effect("does not let a caller-selected context override exact origin", () =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry({
       remotes: [{ name: "origin", url: "git@github.com:fork/project.git" }],
-      run: signedIn("self-hosted.example.test"),
+      run: () => signedIn("self-hosted.example.test"),
     });
 
     const handle = yield* registry.resolveHandle({

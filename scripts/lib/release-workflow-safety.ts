@@ -40,7 +40,7 @@ const REVIEWED_LOCAL_ACTIONS: ReadonlyMap<string, string> = new Map([
   ],
   [
     "./.github/actions/ci-changes",
-    "dabc08e4f809692c9a6443d0e3c9444e7411e5c34e0b7e05f642ab10ef2a663c",
+    "a3b4a0a91bfeac878a4a7accaafcf0ae1d6efae0a49fa1c34c989fec3d92c223",
   ],
 ]);
 const UPSTREAM_TARGET_PATTERN = /(?:github\.com\/|ghcr\.io\/)?pingdotgg\/t3code/iu;
@@ -93,6 +93,7 @@ const READ_ONLY_RUN_SOURCES = new Set([
   "vp run --filter @t3tools/source-control-github generate --check",
   "vp run --filter t3 generate --check",
   "vp run --filter @t3tools/issue-tracker-linear generate --check",
+  "vp run html-render:generate --check",
   "vp run i18n:check",
   "cargo fmt --manifest-path native/resource-monitor/Cargo.toml -- --check",
   "cargo test --locked --manifest-path native/resource-monitor/Cargo.toml",
