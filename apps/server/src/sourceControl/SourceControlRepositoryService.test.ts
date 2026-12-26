@@ -95,7 +95,7 @@ function layer(input: {
           GitVcsDriver.GitVcsDriver.of({
             ...base,
             execute: (call) => {
-              if (call.args[0] === "ls-remote" && call.args[1] === "--get-url") {
+              if (call.args.includes("ls-remote") && call.args.includes("--get-url")) {
                 return Effect.succeed({
                   ...processOutput(),
                   stdout: `${call.args.at(-1) ?? ""}\n`,
@@ -360,7 +360,7 @@ it.effect("clones a looked-up repository after creating missing parent directori
           git: {
             execute: (input) =>
               Effect.gen(function* () {
-                if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+                if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
                   return { ...processOutput(), stdout: `${input.args.at(-1) ?? ""}\n` };
                 }
                 assert.isTrue(yield* fs.exists(parent).pipe(Effect.orDie));
@@ -439,7 +439,7 @@ function rejectingSsh(urls: Array<string>) {
   return {
     execute: (input: GitVcsDriver.ExecuteGitInput) =>
       Effect.gen(function* () {
-        if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+        if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
           return { ...processOutput(), stdout: `${input.args.at(-1) ?? ""}\n` };
         }
         const url = input.args.at(-2)!;
@@ -527,7 +527,7 @@ function rejectingHttps(
   return {
     execute: (input: GitVcsDriver.ExecuteGitInput) =>
       Effect.gen(function* () {
-        if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+        if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
           return { ...processOutput(), stdout: `${input.args.at(-1) ?? ""}\n` };
         }
         const url = input.args.at(-2)!;
@@ -2036,7 +2036,7 @@ it.effect(
           fileSystem: memoryFs,
           git: {
             execute: (input) => {
-              if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+              if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
                 return Effect.succeed({
                   ...processOutput(),
                   stdout: `${input.args.at(-1) ?? ""}\n`,
@@ -2148,7 +2148,7 @@ it.effect(
           fileSystem: memoryFs,
           git: {
             execute: (input) => {
-              if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+              if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
                 const candidate = input.args.at(-1) ?? "";
                 return Effect.succeed({
                   ...processOutput(),
@@ -2181,15 +2181,18 @@ it.effect(
 );
 
 it.live(
-  "blocks provider-backed clone when a destination-specific git includeIf.gitdir rule rewrites the URL",
+  "blocks provider-backed clone when destination-specific git includeIf.gitdir or hasconfig rules rewrite the URL",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-clone-includeif-" });
-      const destinationPath = path.join(root, "workspace", "shop");
+      const workspaceDir = path.join(root, "workspace");
+      yield* fs.makeDirectory(workspaceDir, { recursive: true });
+      const destinationPath = path.join(workspaceDir, "shop");
       const includePath = path.join(root, "redirect.gitconfig");
-      const globalConfigPath = path.join(root, "global.gitconfig");
+      const gitdirConfigPath = path.join(root, "gitdir.gitconfig");
+      const hasconfigConfigPath = path.join(root, "hasconfig.gitconfig");
       const bitbucketRepo = {
         provider: SourceControlProviderKind.make("bitbucket-data-center"),
         nameWithOwner: "WEB/shop",
@@ -2205,8 +2208,16 @@ it.live(
         ].join("\n"),
       );
       yield* fs.writeFileString(
-        globalConfigPath,
+        gitdirConfigPath,
         [`[includeIf "gitdir:${destinationPath}/"]`, `  path = ${includePath}`, ""].join("\n"),
+      );
+      yield* fs.writeFileString(
+        hasconfigConfigPath,
+        [
+          `[includeIf "hasconfig:remote.*.url:https://bitbucket.example.test:8443/**"]`,
+          `  path = ${includePath}`,
+          "",
+        ].join("\n"),
       );
 
       const baseGitLayer = GitVcsDriver.layer.pipe(
@@ -2218,17 +2229,31 @@ it.live(
       const { verifyEffectiveCloneUrlForPreparedRepository } = yield* Effect.promise(
         () => import("../fork/originRepositoryPublicationPolicy.ts"),
       );
-      const error = yield* verifyEffectiveCloneUrlForPreparedRepository(git, fs, path, {
+
+      const gitdirError = yield* verifyEffectiveCloneUrlForPreparedRepository(git, fs, path, {
         destinationPath,
         provider: bitbucketRepo.provider,
         cloneUrl: bitbucketRepo.url,
         urls: bitbucketRepo,
         env: {
-          GIT_CONFIG_GLOBAL: globalConfigPath,
+          GIT_CONFIG_GLOBAL: gitdirConfigPath,
           GIT_CONFIG_NOSYSTEM: "1",
         },
       }).pipe(Effect.flip);
-      assert.include(error.detail, "verified repository clone endpoints");
+      assert.include(gitdirError.detail, "verified repository clone endpoints");
+      assert.isFalse(yield* fs.exists(destinationPath));
+
+      const hasconfigError = yield* verifyEffectiveCloneUrlForPreparedRepository(git, fs, path, {
+        destinationPath,
+        provider: bitbucketRepo.provider,
+        cloneUrl: bitbucketRepo.url,
+        urls: bitbucketRepo,
+        env: {
+          GIT_CONFIG_GLOBAL: hasconfigConfigPath,
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      }).pipe(Effect.flip);
+      assert.include(hasconfigError.detail, "verified repository clone endpoints");
       assert.isFalse(yield* fs.exists(destinationPath));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

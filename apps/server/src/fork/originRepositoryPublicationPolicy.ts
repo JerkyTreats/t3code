@@ -9,6 +9,8 @@ import {
   SourceControlRepositoryError,
   type SourceControlRepositoryCloneUrls,
 } from "@t3tools/contracts/sourceControl";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect FileSystem lacks directory-only rmdir(2) that refuses to unlink files or symlinks.
+import * as NodeFSP from "node:fs/promises";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -385,16 +387,14 @@ export function verifyExistingOriginMatchesValidatedCloneUrls(input: {
 }
 
 /**
- * Fork F06: resolves Git's effective clone destination in the exact destination-repository
- * configuration context (`GIT_DIR=<destinationPath>/.git`, matching `git clone`'s post-init
- * `includeIf.gitdir` evaluation with zero network I/O) and verifies that a provider-backed clone
- * stays bound to the server-validated hosted repository endpoints.
+ * Fork F06: verifies a provider-backed clone URL in the destination repository's `GIT_DIR` and
+ * `remote.origin.url` config context (zero network I/O) before `git clone` runs.
  */
 export const verifyEffectiveCloneUrlForPreparedRepository = Effect.fn(
   "OriginPublicationPolicy.verifyEffectiveCloneUrlForPreparedRepository",
 )(function* (
   git: Pick<GitVcsDriver.GitVcsDriver["Service"], "execute">,
-  fileSystem: Pick<FileSystem.FileSystem, "exists" | "makeDirectory" | "remove">,
+  fileSystem: Pick<FileSystem.FileSystem, "makeDirectory">,
   path: Pick<Path.Path, "dirname" | "join">,
   input: {
     readonly destinationPath: string;
@@ -405,11 +405,17 @@ export const verifyEffectiveCloneUrlForPreparedRepository = Effect.fn(
   },
 ) {
   const normalizedCloneUrl = input.cloneUrl.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/?#]+)\?/i, "$1/?");
-  const destinationExisted = yield* fileSystem
-    .exists(input.destinationPath)
-    .pipe(Effect.orElseSucceed(() => false));
-  if (!destinationExisted) {
-    yield* fileSystem.makeDirectory(input.destinationPath, { recursive: true }).pipe(
+  // Acquire directory ownership atomically via non-recursive mkdir so a concurrent creator's
+  // existing directory is never mistaken for ours, and remove only an empty directory we created
+  // via POSIX rmdir(2) so a replacement file or symlink cannot be unlinked.
+  const createdDestination = yield* fileSystem
+    .makeDirectory(input.destinationPath, { recursive: false })
+    .pipe(
+      Effect.as(true),
+      Effect.catchIf(
+        (cause) => cause.reason._tag === "AlreadyExists",
+        () => Effect.succeed(false),
+      ),
       Effect.mapError(
         (cause) =>
           new SourceControlRepositoryError({
@@ -421,12 +427,18 @@ export const verifyEffectiveCloneUrlForPreparedRepository = Effect.fn(
           }),
       ),
     );
-  }
   const resolved = yield* git
     .execute({
       operation: "OriginPublicationPolicy.effectiveCloneUrl",
       cwd: path.dirname(input.destinationPath),
-      args: ["ls-remote", "--get-url", "--", normalizedCloneUrl],
+      args: [
+        "-c",
+        `remote.origin.url=${normalizedCloneUrl}`,
+        "ls-remote",
+        "--get-url",
+        "--",
+        normalizedCloneUrl,
+      ],
       timeoutMs: 5_000,
       maxOutputBytes: 64 * 1024,
       env: {
@@ -436,9 +448,12 @@ export const verifyEffectiveCloneUrlForPreparedRepository = Effect.fn(
     })
     .pipe(
       Effect.ensuring(
-        destinationExisted
-          ? Effect.void
-          : fileSystem.remove(input.destinationPath, { recursive: false }).pipe(Effect.ignore),
+        createdDestination
+          ? Effect.tryPromise({
+              try: () => NodeFSP.rmdir(input.destinationPath),
+              catch: () => undefined,
+            }).pipe(Effect.ignore)
+          : Effect.void,
       ),
       Effect.mapError(
         (cause) =>

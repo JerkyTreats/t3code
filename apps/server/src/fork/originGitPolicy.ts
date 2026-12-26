@@ -81,7 +81,11 @@ export function originRemoteTargetsMatch(
     }
     return false;
   }
-  if (options?.provider !== undefined && options.provider !== "unknown") {
+  if (
+    options?.provider !== undefined &&
+    options.provider !== "unknown" &&
+    options.provider !== "bitbucket"
+  ) {
     return true;
   }
   const recognizedExpected = builtInSourceControlDefinitions.recognizeRemote(expectedUrl);
@@ -89,6 +93,9 @@ export function originRemoteTargetsMatch(
   const isRecognizedBitbucketDataCenter =
     recognizedExpected?.kind === "bitbucket-data-center" ||
     recognizedLive?.kind === "bitbucket-data-center";
+  if (options?.provider === "bitbucket" && !isRecognizedBitbucketDataCenter) {
+    return true;
+  }
   const isKnownNonBitbucket = (kind: SourceControlProviderKind | undefined) =>
     kind !== undefined && kind !== "unknown" && kind !== "bitbucket-data-center";
   if (

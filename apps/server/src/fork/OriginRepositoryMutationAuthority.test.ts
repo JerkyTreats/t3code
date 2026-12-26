@@ -191,6 +191,31 @@ it.effect(
         }),
       );
       assert.strictEqual(spoofedSshPush.reason, "push-url-disagrees");
+
+      const fallbackBitbucketMalformedPushAuthority = yield* makeAuthority((input) =>
+        Effect.succeed(
+          output(
+            input.args.includes("--push")
+              ? "https://bitbucket.example.test/bitbucket//scm/web/shop.git\n"
+              : "https://bitbucket.example.test/Bitbucket/scm/web/shop.git\n",
+          ),
+        ),
+      );
+      const fallbackBitbucketMalformedPush = yield* Effect.flip(
+        fallbackBitbucketMalformedPushAuthority.authorize({
+          cwd: "/workspace",
+          expectedIdentity: {
+            canonicalKey: "bitbucket.example.test/bitbucket/scm/web/shop",
+            locator: {
+              source: "git-remote",
+              remoteName: "origin",
+              remoteUrl: "https://bitbucket.example.test/Bitbucket/scm/web/shop.git",
+            },
+            provider: SourceControlProviderKind.make("bitbucket"),
+          },
+        }),
+      );
+      assert.strictEqual(fallbackBitbucketMalformedPush.reason, "push-url-disagrees");
     }),
 );
 
