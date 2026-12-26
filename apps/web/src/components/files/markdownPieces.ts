@@ -1,3 +1,4 @@
+import { markdownTopLevelBlocks, type MarkdownTopLevelBlock } from "@t3tools/shared/markdownBlocks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
 import type { ElementContent, Nodes, Root, RootContent } from "hast";
@@ -117,10 +118,14 @@ function plainText(node: Nodes): string {
 
 type Content = Pick<MarkdownPiece, "tree" | "source" | "start">;
 
-function toContent(tree: Root, file: string): Content {
+function toContent(
+  tree: Root,
+  file: string,
+  span?: { readonly start: number; readonly end: number },
+): Content {
   const positioned: Nodes[] = [];
-  let first = file.length;
-  let last = 0;
+  let first = span ? span.start : file.length;
+  let last = span ? span.end : 0;
   const visit = (node: Nodes) => {
     if (node.position) {
       positioned.push(node);
@@ -131,7 +136,7 @@ function toContent(tree: Root, file: string): Content {
   };
   visit(tree);
   const start = first < last ? file.lastIndexOf("\n", first - 1) + 1 : 0;
-  const lineEnd = file.indexOf("\n", last);
+  const lineEnd = last > 0 && file[last - 1] === "\n" ? last : file.indexOf("\n", last);
   const end = first < last ? (lineEnd === -1 ? file.length : lineEnd) : 0;
   const point = (offset: number) => ({
     line: 1,
@@ -209,7 +214,20 @@ export function markdownPieces(markdown: string, math: boolean): readonly Markdo
   };
   const isCut = (index: number) =>
     blocks[index]!.tagName === undefined || isLargeWrapper(blocks[index]!);
-  return groups(blocks, isCut).flatMap(([first, last]): MarkdownPiece[] => {
+  const pieceGroups = groups(blocks, isCut);
+  let topLevelBlocks: ReadonlyArray<MarkdownTopLevelBlock> | null | undefined;
+  const spanFor = (first: number, last: number) => {
+    if (first === 0 && last === blocks.length) return { start: 0, end: text.length };
+    if (topLevelBlocks === undefined) {
+      const parsed = markdownTopLevelBlocks(text, { math });
+      topLevelBlocks = parsed.length === blocks.length ? parsed : null;
+    }
+    if (topLevelBlocks === null) return undefined;
+    const opening = topLevelBlocks[first];
+    const closing = topLevelBlocks[last - 1];
+    return opening && closing ? { start: opening.start, end: closing.end } : undefined;
+  };
+  return pieceGroups.flatMap(([first, last]): MarkdownPiece[] => {
     if (isCut(first)) {
       const parts = cut(read(first, last, math).children);
       return parts.map((children) => {
@@ -228,7 +246,7 @@ export function markdownPieces(markdown: string, math: boolean): readonly Markdo
     return [
       new LazyPiece(
         size,
-        (mathSearch) => toContent(read(first, last, mathSearch), text),
+        (mathSearch) => toContent(read(first, last, mathSearch), text, spanFor(first, last)),
         () => headingIds(first, last),
       ),
     ];

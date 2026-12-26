@@ -23,6 +23,7 @@ vi.mock("~/localApi", () => ({
 }));
 
 vi.mock("~/components/preview/previewBridge", () => ({
+  guestRequests: new Map(),
   previewBridge: {
     createTab: mocks.createTab,
     closeTab: mocks.closeTab,

@@ -929,6 +929,7 @@ describe("rendered Markdown block edits", () => {
         cwd: "/workspace",
         relativePath: "notes.md",
         contents: "# Notes\n\nChanged\nthis.\n\n- [ ] Task\n",
+        ifRevisions: [],
         threadId: threadRef.threadId,
       },
     });
