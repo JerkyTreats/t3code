@@ -506,11 +506,7 @@ export const make = Effect.gen(function* () {
     {
       capacity: 4,
       timeToLive: (exit) =>
-        Exit.isFailure(exit)
-          ? Duration.zero
-          : exit.value === null
-            ? Duration.minutes(1)
-            : Duration.hours(1),
+        Exit.isFailure(exit) || exit.value === null ? Duration.zero : Duration.hours(1),
     },
   );
 

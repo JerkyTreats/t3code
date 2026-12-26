@@ -6,6 +6,7 @@ import {
   originCloneRetryUrl,
   publicationRepositoryTarget,
   preflightPublication,
+  validateProviderEndpoint,
   validateRepositoryCloneUrls,
   verifyExistingOriginMatchesValidatedCloneUrls,
 } from "./originRepositoryPublicationPolicy.ts";
@@ -229,5 +230,52 @@ it.effect(
         }).pipe(Effect.flip);
         assert.include(rogueError.detail, "verified repository clone endpoints");
       }
+
+      // Effective push URLs are also checked against validated clone endpoints.
+      const roguePushError = yield* verifyExistingOriginMatchesValidatedCloneUrls({
+        provider: bitbucketDc,
+        existingOriginUrl: "https://acme.test:8443/Bitbucket/scm/web/shop.git",
+        existingOriginPushUrls: ["https://acme.test:8443/bitbucket//scm/web/shop.git"],
+        urls: validUrls,
+      }).pipe(Effect.flip);
+      assert.include(roguePushError.detail, "verified repository clone endpoints");
+
+      // Mounted self-hosted bitbucket.* endpoints are admitted for bitbucket-data-center,
+      // while bitbucket.org remains refused.
+      const mountedBitbucket = yield* validateProviderEndpoint({
+        operation: "lookupRepository",
+        provider: bitbucketDc,
+        providerBaseUrl: "https://bitbucket.example.test:8443/Bitbucket",
+      });
+      assert.strictEqual(mountedBitbucket.baseUrl, "https://bitbucket.example.test:8443/Bitbucket");
+      const cloudRejected = yield* validateProviderEndpoint({
+        operation: "lookupRepository",
+        provider: bitbucketDc,
+        providerBaseUrl: "https://bitbucket.org/Bitbucket",
+      }).pipe(Effect.flip);
+      assert.include(cloudRejected.detail, "does not match");
+
+      // Validated SSH -> HTTPS clone fallback is admitted for the exact looked-up pair,
+      // while unverified direct-URL SSH retries stay refused.
+      assert.strictEqual(
+        originCloneRetryUrl({
+          provider: bitbucketDc,
+          cloneUrl: validUrls.sshUrl,
+          retryUrl: validUrls.url,
+          validatedHttpsUrl: validUrls.url,
+          validatedSshUrl: validUrls.sshUrl,
+        }),
+        validUrls.url,
+      );
+      assert.strictEqual(
+        originCloneRetryUrl({
+          provider: bitbucketDc,
+          cloneUrl: validUrls.sshUrl,
+          retryUrl: validUrls.url,
+          validatedHttpsUrl: null,
+          validatedSshUrl: null,
+        }),
+        null,
+      );
     }),
 );

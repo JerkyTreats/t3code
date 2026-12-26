@@ -570,6 +570,8 @@ export const make = Effect.gen(function* () {
         retryUrl: candidate.url,
         validatedHttpsUrl:
           candidate.protocol === "https" ? (prepared.repository?.url ?? null) : null,
+        validatedSshUrl:
+          candidate.protocol === "https" ? (prepared.repository?.sshUrl ?? null) : null,
       }) !== null
         ? candidate
         : null;
@@ -683,11 +685,17 @@ export const make = Effect.gen(function* () {
         });
       }
       const provider = yield* providers.get(providerKind);
-      const verifiedSshAuthority = provider.verifiedSshAuthority
+      const preCreateVerifiedSshAuthority = provider.verifiedSshAuthority
         ? yield* provider.verifiedSshAuthority()
         : null;
-      const { existingOriginUrl, existingOriginTarget, existingOriginContext } =
-        yield* preflightPublication(git, input, requestedTarget, { verifiedSshAuthority });
+      const {
+        existingOriginUrl,
+        existingOriginPushUrls,
+        existingOriginTarget,
+        existingOriginContext,
+      } = yield* preflightPublication(git, input, requestedTarget, {
+        verifiedSshAuthority: preCreateVerifiedSshAuthority,
+      });
       const urls =
         existingOriginUrl === null
           ? yield* provider.createRepository({
@@ -703,6 +711,14 @@ export const make = Effect.gen(function* () {
               providerBaseUrl: publicationProvider.baseUrl,
               repository: exactRepositorySelector(existingOriginTarget!),
             });
+      // On an initially empty Bitbucket Data Center server, SSH endpoint discovery only becomes
+      // populated once the first repository exists; re-query after creation so valid SSH links
+      // are verified against the live server rather than stale pre-creation null.
+      const verifiedSshAuthority =
+        preCreateVerifiedSshAuthority ??
+        (existingOriginUrl === null && provider.verifiedSshAuthority
+          ? yield* provider.verifiedSshAuthority()
+          : null);
       yield* validateRepositoryCloneUrls({
         operation: "publishRepository",
         provider: providerKind,
@@ -714,6 +730,7 @@ export const make = Effect.gen(function* () {
         yield* verifyExistingOriginMatchesValidatedCloneUrls({
           provider: providerKind,
           existingOriginUrl,
+          existingOriginPushUrls,
           urls,
         });
       }

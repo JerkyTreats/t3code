@@ -1787,3 +1787,58 @@ it.effect("publish succeeds with status remote_added when the local repo has no 
     ),
   );
 });
+
+it.effect(
+  "publishes and looks up a mounted bitbucket.* Data Center repo on an initially empty server",
+  () => {
+    let created = false;
+    const bitbucketUrls = {
+      nameWithOwner: "WEB/shop",
+      url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
+      sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
+    };
+    const provider = makeProvider({
+      kind: SourceControlProviderKind.make("bitbucket-data-center"),
+      verifiedSshAuthority: () =>
+        Effect.sync(() => (created ? "ssh.bitbucket.example.test:7999" : null)),
+      createRepository: () =>
+        Effect.sync(() => {
+          created = true;
+          return bitbucketUrls;
+        }),
+      getRepositoryCloneUrls: () => Effect.succeed(bitbucketUrls),
+    });
+    return Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const published = yield* service.publishRepository({
+        cwd: "/workspace",
+        provider: SourceControlProviderKind.make("bitbucket-data-center"),
+        providerBaseUrl: "https://bitbucket.example.test:8443/Bitbucket",
+        repository: "WEB/shop",
+        visibility: "private",
+        remoteName: "origin",
+        protocol: "https",
+      });
+      assert.strictEqual(published.status, "pushed");
+      assert.strictEqual(published.remoteUrl, bitbucketUrls.url);
+
+      const lookedUp = yield* service.lookupRepository({
+        cwd: "/workspace",
+        provider: SourceControlProviderKind.make("bitbucket-data-center"),
+        providerBaseUrl: "https://bitbucket.example.test:8443/Bitbucket",
+        repository: "WEB/shop",
+      });
+      assert.strictEqual(lookedUp.url, bitbucketUrls.url);
+      assert.strictEqual(lookedUp.sshUrl, bitbucketUrls.sshUrl);
+    }).pipe(
+      Effect.provide(
+        layer({
+          provider,
+          git: {
+            readConfigValue: () => Effect.succeed(null),
+          },
+        }),
+      ),
+    );
+  },
+);

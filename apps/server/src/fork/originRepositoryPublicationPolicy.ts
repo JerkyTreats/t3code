@@ -79,7 +79,18 @@ export function validateProviderEndpoint(input: {
   }
 
   const detected = sourceControlDefinitions.recognizeRemote(providerBaseUrl);
-  if (detected === null || (detected.kind !== "unknown" && detected.kind !== input.provider)) {
+  const host = parsed.hostname.toLowerCase();
+  const isBitbucketCloudHost = host === "bitbucket.org" || host.endsWith(".bitbucket.org");
+  const compatibleBitbucketDataCenterHost =
+    input.provider === "bitbucket-data-center" &&
+    detected?.kind === "bitbucket" &&
+    !isBitbucketCloudHost;
+  if (
+    detected === null ||
+    (detected.kind !== "unknown" &&
+      detected.kind !== input.provider &&
+      !compatibleBitbucketDataCenterHost)
+  ) {
     return Effect.fail(
       new SourceControlRepositoryError({
         operation: input.operation,
@@ -328,26 +339,28 @@ export function validateRepositoryCloneUrls(input: {
 export function verifyExistingOriginMatchesValidatedCloneUrls(input: {
   readonly provider: SourceControlProviderKind;
   readonly existingOriginUrl: string;
+  readonly existingOriginPushUrls?: ReadonlyArray<string>;
   readonly urls: SourceControlRepositoryCloneUrls;
 }): Effect.Effect<void, SourceControlRepositoryError> {
-  const existing = remoteRepositoryTarget({
-    remoteUrl: input.existingOriginUrl,
-    provider: input.provider,
-  });
   const validatedTargets = [input.urls.url, input.urls.sshUrl].map((remoteUrl) =>
     remoteRepositoryTarget({ remoteUrl, provider: input.provider }),
   );
-  const matches =
-    existing !== null &&
-    validatedTargets.some((candidate) => {
-      if (candidate === null || candidate.kind !== existing.kind) return false;
-      if (candidate.kind === "bitbucket-data-center" && existing.kind === "bitbucket-data-center") {
-        if (candidate.transport !== existing.transport) return false;
-        return publicationTargetMatchesRemote(candidate, existing);
-      }
-      return publicationTargetMatchesRemote(candidate, existing);
-    });
-  if (matches) return Effect.void;
+  const urlMatchesValidated = (remoteUrl: string): boolean => {
+    const target = remoteRepositoryTarget({ remoteUrl, provider: input.provider });
+    return (
+      target !== null &&
+      validatedTargets.some((candidate) => {
+        if (candidate === null || candidate.kind !== target.kind) return false;
+        if (candidate.kind === "bitbucket-data-center" && target.kind === "bitbucket-data-center") {
+          if (candidate.transport !== target.transport) return false;
+          return publicationTargetMatchesRemote(candidate, target);
+        }
+        return publicationTargetMatchesRemote(candidate, target);
+      })
+    );
+  };
+  const effectiveUrls = [input.existingOriginUrl, ...(input.existingOriginPushUrls ?? [])];
+  if (effectiveUrls.every(urlMatchesValidated)) return Effect.void;
   return Effect.fail(
     new SourceControlRepositoryError({
       operation: "publishRepository",
@@ -368,6 +381,7 @@ export function originCloneRetryUrl(input: {
   readonly cloneUrl: string;
   readonly retryUrl: string | null;
   readonly validatedHttpsUrl: string | null;
+  readonly validatedSshUrl?: string | null;
 }): string | null {
   if (input.retryUrl === null) return null;
   // A clone by URL names no provider; the URL's own provider spells its repository target, so
@@ -378,14 +392,42 @@ export function originCloneRetryUrl(input: {
       : input.provider;
   const original = remoteRepositoryTarget({ remoteUrl: input.cloneUrl, provider });
   const retry = remoteRepositoryTarget({ remoteUrl: input.retryUrl, provider });
-  if (original === null || !publicationTargetMatchesRemote(original, retry)) return null;
+  if (original === null || retry === null) return null;
   if (input.validatedHttpsUrl !== null) {
     const validated = remoteRepositoryTarget({
       remoteUrl: input.validatedHttpsUrl,
       provider,
     });
     if (validated === null || !publicationTargetMatchesRemote(validated, retry)) return null;
+    // Admit the exact validated SSH -> HTTPS pair returned together by lookupRepository (including
+    // verified Bitbucket Data Center separate SSH hosts/ports), while keeping unverified direct
+    // retries strictly bound to publicationTargetMatchesRemote.
+    if (
+      input.validatedSshUrl != null &&
+      input.cloneUrl === input.validatedSshUrl &&
+      input.retryUrl === input.validatedHttpsUrl
+    ) {
+      const validatedSsh = remoteRepositoryTarget({
+        remoteUrl: input.validatedSshUrl,
+        provider,
+      });
+      if (
+        validatedSsh !== null &&
+        validatedSsh.kind === original.kind &&
+        publicationTargetMatchesRemote(validatedSsh, original) &&
+        validatedSsh.kind === validated.kind &&
+        (validatedSsh.kind === "azure-devops"
+          ? validated.kind === "azure-devops" &&
+            validatedSsh.target.repository.toLowerCase() ===
+              validated.target.repository.toLowerCase()
+          : validated.kind !== "azure-devops" && validatedSsh.repository === validated.repository)
+      ) {
+        return input.retryUrl;
+      }
+      return null;
+    }
   }
+  if (!publicationTargetMatchesRemote(original, retry)) return null;
   return input.retryUrl;
 }
 
@@ -574,6 +616,11 @@ export const preflightPublication = Effect.fn("OriginPublicationPolicy.preflight
           "Origin-only policy rejected origin because its push URL differs from its fetch URL.",
       });
     }
-    return { existingOriginUrl, existingOriginTarget, existingOriginContext };
+    return {
+      existingOriginUrl,
+      existingOriginPushUrls,
+      existingOriginTarget,
+      existingOriginContext,
+    };
   },
 );

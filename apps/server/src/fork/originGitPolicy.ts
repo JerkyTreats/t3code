@@ -35,8 +35,16 @@ export function originRemoteTargetsMatch(expectedUrl: string, liveUrl: string): 
   }
   const expectedBitbucket = parseBitbucketDataCenterOriginRemote(expectedUrl);
   const liveBitbucket = parseBitbucketDataCenterOriginRemote(liveUrl);
-  if (expectedBitbucket?.transport === "http" && liveBitbucket?.transport === "http") {
-    return liveBitbucket.mount === expectedBitbucket.mount;
+  if (expectedBitbucket?.transport === "http" || liveBitbucket?.transport === "http") {
+    if (expectedBitbucket?.transport === "http" && liveBitbucket?.transport === "http") {
+      return liveBitbucket.mount === expectedBitbucket.mount;
+    }
+    // Fail closed if either HTTP side failed strict Bitbucket parsing (e.g. empty path segments
+    // like `/bitbucket//scm/...`) rather than falling back to lowercased generic normalization.
+    const otherUrl = expectedBitbucket?.transport === "http" ? liveUrl : expectedUrl;
+    if (/^https?:\/\//iu.test(otherUrl.trim())) {
+      return false;
+    }
   }
   return true;
 }
