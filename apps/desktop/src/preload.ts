@@ -1,19 +1,17 @@
-import { DesktopLauncherActivation } from "@t3tools/contracts/desktopLauncher";
-import {
-  DesktopSystemThemeSchema,
-  DesktopScreenshotCaptureSchema,
-  DesktopPreviewBrowserActionEventSchema,
-} from "@t3tools/contracts/ipc";
-import * as Schema from "effect/Schema";
+import type { DesktopLauncherActivation } from "@t3tools/contracts/desktopLauncher";
 import type {
   DesktopBridge,
   DesktopPreviewAnnotationVoiceEvent,
+  DesktopPreviewBrowserAction,
+  DesktopPreviewBrowserActionEvent,
   DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
   DesktopPreviewPointerEvent,
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewTabState,
+  DesktopScreenshotCapture,
   DesktopSnapShotEvent,
+  DesktopSystemTheme,
 } from "@t3tools/contracts/ipc";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
@@ -116,9 +114,187 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 // Toggling this setting relaunches the app; cache per window to avoid repeated sync IPC.
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
-const decodeSystemTheme = Schema.decodeUnknownSync(Schema.NullOr(DesktopSystemThemeSchema));
-const decodeScreenshot = Schema.decodeUnknownSync(Schema.NullOr(DesktopScreenshotCaptureSchema));
-const decodePreviewAction = Schema.decodeUnknownSync(DesktopPreviewBrowserActionEventSchema);
+const DESKTOP_SYSTEM_THEME_NAME_MAX_CHARS = 128;
+const DESKTOP_SYSTEM_THEME_MAX_COLORS = 64;
+const DESKTOP_SYSTEM_THEME_COLOR_KEY_MAX_CHARS = 64;
+const DESKTOP_SYSTEM_THEME_COLOR_VALUE_MAX_CHARS = 256;
+const DESKTOP_SYSTEM_THEME_COLOR_KEY_PATTERN = /^[a-z][a-z0-9_-]*$/u;
+const DESKTOP_SCREENSHOT_NAME_MAX_CHARS = 255;
+const DESKTOP_SCREENSHOT_CAPTURE_MAX_BYTES = 10 * 1024 * 1024;
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10] as const;
+const PREVIEW_BROWSER_ACTIONS = new Set<DesktopPreviewBrowserAction>([
+  "preview.new",
+  "preview.close",
+  "preview.reopenClosed",
+  "preview.focusUrl",
+]);
+const LAUNCHER_ACTIVATION_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const LAUNCHER_WORKSPACE_MAX_CHARS = 4_096;
+const LAUNCHER_PROMPT_MAX_CHARS = 65_536;
+const LAUNCHER_ACTIVATION_KEYS = new Set<string>([
+  "activationId",
+  "contractVersion",
+  "workspace",
+  "action",
+  "prompt",
+]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isTrimmedNonEmptyString(value: unknown, maxLength?: number): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.trim() === value &&
+    (maxLength === undefined || value.length <= maxLength)
+  );
+}
+
+function decodeSystemTheme(value: unknown): DesktopSystemTheme | null {
+  if (value === null) return null;
+  if (!isPlainRecord(value)) throw new TypeError("Invalid desktop system theme.");
+  const { source, name, mode, colors } = value;
+  if (source !== "omarchy") throw new TypeError("Invalid desktop system theme source.");
+  if (!isTrimmedNonEmptyString(name, DESKTOP_SYSTEM_THEME_NAME_MAX_CHARS)) {
+    throw new TypeError("Invalid desktop system theme name.");
+  }
+  if (mode !== "light" && mode !== "dark") {
+    throw new TypeError("Invalid desktop system theme mode.");
+  }
+  if (!isPlainRecord(colors)) throw new TypeError("Invalid desktop system theme colors.");
+  const keys = Object.keys(colors);
+  if (keys.length > DESKTOP_SYSTEM_THEME_MAX_COLORS) {
+    throw new TypeError("Desktop system theme exceeds maximum color count.");
+  }
+  const validatedColors: Record<string, string> = {};
+  for (const key of keys) {
+    if (
+      key.length === 0 ||
+      key.length > DESKTOP_SYSTEM_THEME_COLOR_KEY_MAX_CHARS ||
+      !DESKTOP_SYSTEM_THEME_COLOR_KEY_PATTERN.test(key)
+    ) {
+      throw new TypeError("Desktop system theme contains an invalid color key.");
+    }
+    const colorValue = colors[key];
+    if (
+      typeof colorValue !== "string" ||
+      colorValue.length === 0 ||
+      colorValue.length > DESKTOP_SYSTEM_THEME_COLOR_VALUE_MAX_CHARS
+    ) {
+      throw new TypeError("Desktop system theme contains an invalid color value.");
+    }
+    validatedColors[key] = colorValue;
+  }
+  const { background, foreground, accent } = validatedColors;
+  if (background === undefined || foreground === undefined || accent === undefined) {
+    throw new TypeError("Desktop system theme is missing required colors.");
+  }
+  return {
+    source,
+    name,
+    mode,
+    colors: { ...validatedColors, background, foreground, accent },
+  };
+}
+
+function decodeScreenshot(value: unknown): DesktopScreenshotCapture | null {
+  if (value === null) return null;
+  if (!isPlainRecord(value)) throw new TypeError("Invalid desktop screenshot capture.");
+  const { name, mimeType, data } = value;
+  if (!isTrimmedNonEmptyString(name, DESKTOP_SCREENSHOT_NAME_MAX_CHARS)) {
+    throw new TypeError("Invalid desktop screenshot name.");
+  }
+  if (mimeType !== "image/png") {
+    throw new TypeError("Invalid desktop screenshot mimeType.");
+  }
+  if (
+    !(data instanceof Uint8Array) ||
+    data.byteLength < PNG_SIGNATURE.length ||
+    data.byteLength > DESKTOP_SCREENSHOT_CAPTURE_MAX_BYTES ||
+    !PNG_SIGNATURE.every((byte, index) => data[index] === byte)
+  ) {
+    throw new TypeError("Invalid desktop screenshot PNG payload.");
+  }
+  return { name, mimeType, data };
+}
+
+function decodePreviewAction(value: unknown): DesktopPreviewBrowserActionEvent {
+  if (!isPlainRecord(value)) throw new TypeError("Invalid preview browser action event.");
+  const { action, tabId } = value;
+  if (
+    typeof action !== "string" ||
+    !PREVIEW_BROWSER_ACTIONS.has(action as DesktopPreviewBrowserAction)
+  ) {
+    throw new TypeError("Invalid preview browser action.");
+  }
+  if (!isTrimmedNonEmptyString(tabId)) {
+    throw new TypeError("Invalid preview browser tabId.");
+  }
+  return { action: action as DesktopPreviewBrowserAction, tabId };
+}
+
+function decodeLauncherActivation(value: unknown): DesktopLauncherActivation | null {
+  if (value === null) return null;
+  if (!isPlainRecord(value)) throw new TypeError("Invalid launcher activation.");
+  if (
+    !Reflect.ownKeys(value).every(
+      (key) => typeof key === "string" && LAUNCHER_ACTIVATION_KEYS.has(key),
+    )
+  ) {
+    throw new TypeError("Launcher activation contains an unexpected field.");
+  }
+  const { activationId, contractVersion, workspace, action } = value;
+  if (typeof activationId !== "string" || !LAUNCHER_ACTIVATION_ID_PATTERN.test(activationId)) {
+    throw new TypeError("Invalid launcher activationId.");
+  }
+  if (contractVersion !== 1) {
+    throw new TypeError("Invalid launcher contractVersion.");
+  }
+  if (
+    typeof workspace !== "string" ||
+    workspace.length === 0 ||
+    workspace.length > LAUNCHER_WORKSPACE_MAX_CHARS ||
+    !workspace.startsWith("/") ||
+    workspace.includes("\0")
+  ) {
+    throw new TypeError("Invalid launcher workspace.");
+  }
+  if (action !== "open" && action !== "submit") {
+    throw new TypeError("Invalid launcher action.");
+  }
+  const hasPrompt = Object.hasOwn(value, "prompt");
+  let prompt: string | undefined;
+  if (hasPrompt) {
+    const rawPrompt = value.prompt;
+    if (
+      typeof rawPrompt !== "string" ||
+      rawPrompt.length === 0 ||
+      rawPrompt.length > LAUNCHER_PROMPT_MAX_CHARS ||
+      rawPrompt.includes("\0")
+    ) {
+      throw new TypeError("Invalid launcher prompt.");
+    }
+    prompt = rawPrompt;
+  }
+  if (action === "submit" && prompt === undefined) {
+    throw new TypeError("Submit activation requires a prompt.");
+  }
+  return {
+    activationId,
+    contractVersion,
+    workspace,
+    action,
+    ...(prompt !== undefined ? { prompt } : {}),
+  };
+}
+
+function decodeBoolean(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new TypeError("Expected boolean.");
+  return value;
+}
 
 function screenshotCaptureAvailable(): boolean {
   try {
@@ -228,11 +404,11 @@ const desktopBridge: DesktopBridge = {
   takeLauncherActivation: () =>
     ipcRenderer
       .invoke(IpcChannels.TAKE_LAUNCHER_ACTIVATION_CHANNEL, undefined)
-      .then(Schema.decodeUnknownSync(Schema.NullOr(DesktopLauncherActivation))),
+      .then(decodeLauncherActivation),
   completeLauncherActivation: (completion) =>
     ipcRenderer
       .invoke(IpcChannels.COMPLETE_LAUNCHER_ACTIVATION_CHANNEL, completion)
-      .then(Schema.decodeUnknownSync(Schema.Boolean)),
+      .then(decodeBoolean),
   getLocalEnvironmentEnabled: () => {
     cachedLocalEnvironmentEnabled ??=
       ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false;

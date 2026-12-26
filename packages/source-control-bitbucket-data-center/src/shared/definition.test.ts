@@ -97,4 +97,73 @@ describe("Bitbucket Data Center addresses", () => {
       expect(admits(own, { ...link, repository: "web/other" })).toBe(false);
     }
   });
+
+  it("isolates mounted installations and ports across HTTP and SSH origins", () => {
+    const bb1Link = registry.parseChangeRequestUrl(
+      "https://git.acme.test:8443/bb1/projects/WEB/repos/shop/pull-requests/7",
+    )!.link;
+    const bb2Link = registry.parseChangeRequestUrl(
+      "https://git.acme.test:8443/bb2/projects/WEB/repos/shop/pull-requests/7",
+    )!.link;
+    const rootLink = registry.parseChangeRequestUrl(
+      "https://git.acme.test:8443/projects/WEB/repos/shop/pull-requests/7",
+    )!.link;
+    const otherPortLink = registry.parseChangeRequestUrl(
+      "https://git.acme.test:9443/bb1/projects/WEB/repos/shop/pull-requests/7",
+    )!.link;
+
+    expect(bb1Link.mount).toBe("/bb1");
+    expect(bb2Link.mount).toBe("/bb2");
+    expect(rootLink.mount).toBeUndefined();
+    expect(
+      registry.isSameChangeRequest(
+        "https://git.acme.test:8443/bb1/projects/WEB/repos/shop/pull-requests/7",
+        "https://git.acme.test:8443/bb2/projects/WEB/repos/shop/pull-requests/7",
+      ),
+    ).toBe(false);
+
+    const httpMounted = {
+      canonicalKey: "git.acme.test/web/shop",
+      displayName: "WEB/shop",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "https://git.acme.test:8443/bb1/scm/web/shop.git",
+      },
+    };
+    const sshMountedRefined = {
+      canonicalKey: "git.acme.test/web/shop",
+      displayName: "WEB/shop",
+      webUrl: "https://git.acme.test:8443/bb1/projects/WEB/repos/shop",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "ssh://git@git.acme.test:7999/web/shop.git",
+      },
+    };
+    const sshUnrefined = {
+      canonicalKey: "git.acme.test/web/shop",
+      displayName: "WEB/shop",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "ssh://git@git.acme.test:7999/web/shop.git",
+      },
+    };
+
+    for (const admits of [
+      definition.isChangeRequestInRepository,
+      definition.canReadChangeRequestOnHost,
+    ]) {
+      for (const identity of [httpMounted, sshMountedRefined]) {
+        expect(admits(identity, bb1Link)).toBe(true);
+        expect(admits(identity, bb2Link)).toBe(false);
+        expect(admits(identity, rootLink)).toBe(false);
+        expect(admits(identity, otherPortLink)).toBe(false);
+      }
+      // Unrefined SSH remotes cannot claim a mounted or non-default-port installation.
+      expect(admits(sshUnrefined, bb1Link)).toBe(false);
+      expect(admits(sshUnrefined, rootLink)).toBe(false);
+    }
+  });
 });

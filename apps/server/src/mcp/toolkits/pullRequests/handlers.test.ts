@@ -49,6 +49,7 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
@@ -168,6 +169,7 @@ interface HarnessOptions {
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
+  readonly resolveRepositoryIdentity?: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"];
 }
 
 const NO_GUIDE: PullRequestReviewGuideResult = { guide: null, run: null, currentHeadSha: "head-1" };
@@ -233,6 +235,14 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
         ...realProjects,
         getShell: () => Effect.succeedSome(project),
         listShells: () => Effect.succeed(options.projects ?? [project]),
+      }),
+    ),
+    Layer.succeed(
+      RepositoryIdentityResolver.RepositoryIdentityResolver,
+      RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+        resolve:
+          options.resolveRepositoryIdentity ??
+          (() => Effect.succeed(project.repositoryIdentity ?? null)),
       }),
     ),
     Layer.succeed(
@@ -1629,6 +1639,125 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         yield* harness.call("pull_request_create", { title: "Add tools", body: "Adds tools." });
         expect(opened).toEqual(["/workspace/project/site"]);
       }),
+    );
+
+    it.effect(
+      "refuses to link or stack a foreign URL returned by pull_request_create while preserving creation reporting",
+      () =>
+        Effect.gen(function* () {
+          let stackCalls = 0;
+          const resolvedCwds: Array<{
+            readonly cwd: string;
+            readonly refresh: boolean | undefined;
+          }> = [];
+          const harness = yield* makeHarness({
+            resolveRepositoryIdentity: (cwd, opts) =>
+              Effect.sync(() => {
+                resolvedCwds.push({ cwd, refresh: opts?.refresh });
+                return makeProject().repositoryIdentity ?? null;
+              }),
+            pullRequests: {
+              linkStack: () =>
+                Effect.sync(() => {
+                  stackCalls += 1;
+                  return null;
+                }),
+            },
+            git: {
+              createPullRequest: (input) =>
+                Effect.succeed({
+                  status: "created" as const,
+                  url: "https://github.com/foreign/repo/pull/99",
+                  number: 99,
+                  baseBranch: "main",
+                  headBranch: "tools",
+                  title: input.title,
+                }),
+            },
+          });
+
+          const result = yield* harness.call("pull_request_create", {
+            title: "Add tools",
+            body: "Adds tools.",
+          });
+
+          expect(result).toMatchObject({
+            host: "github.com",
+            repository: "foreign/repo",
+            number: 99,
+            url: "https://github.com/foreign/repo/pull/99",
+            created: true,
+            note: expect.stringContaining("not linked"),
+          });
+          expect(resolvedCwds).toEqual([{ cwd: "/workspace/project", refresh: true }]);
+          expect(yield* Ref.get(harness.commands)).toEqual([]);
+          expect(stackCalls).toBe(0);
+        }),
+    );
+
+    it.effect(
+      "validates pull_request_create links against the live identity of a tracked-folder checkout",
+      () =>
+        Effect.gen(function* () {
+          const trackedIdentity = {
+            canonicalKey: "github.com/t3tools/site",
+            locator: {
+              source: "git-remote" as const,
+              remoteName: "origin",
+              remoteUrl: "git@github.com:t3tools/site.git",
+            },
+            provider: SourceControlProviderKind.make("github"),
+            displayName: "t3tools/site",
+            owner: "t3tools",
+            name: "site",
+          };
+          const resolvedCwds: Array<string> = [];
+          const harness = yield* makeHarness({
+            project: {
+              ...makeProject(null),
+              trackedFolders: [{ path: "/workspace/project/site", name: "site", discovered: true }],
+            },
+            resolveRepositoryIdentity: (cwd) =>
+              Effect.sync(() => {
+                resolvedCwds.push(cwd);
+                return cwd === "/workspace/project/site" ? trackedIdentity : null;
+              }),
+            git: {
+              createPullRequest: (input) =>
+                Effect.succeed({
+                  status: "created" as const,
+                  url: "https://github.com/t3tools/site/pull/15",
+                  number: 15,
+                  baseBranch: "main",
+                  headBranch: "site-fix",
+                  title: input.title,
+                }),
+            },
+          });
+
+          const result = yield* harness.call("pull_request_create", {
+            title: "Site fix",
+            body: "Fixes site.",
+          });
+
+          expect(result).toMatchObject({
+            host: "github.com",
+            repository: "t3tools/site",
+            number: 15,
+            url: "https://github.com/t3tools/site/pull/15",
+            created: true,
+          });
+          expect(resolvedCwds).toEqual(["/workspace/project/site"]);
+          expect(yield* Ref.get(harness.commands)).toMatchObject([
+            {
+              type: "thread.pull-request.link",
+              host: "github.com",
+              repository: "t3tools/site",
+              number: 15,
+              source: "created",
+            },
+          ]);
+        }),
     );
 
     it.effect("opens a PR from a project folder that is a repository without a remote", () =>

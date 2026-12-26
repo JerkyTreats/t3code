@@ -23,10 +23,12 @@ import { icon } from "./icon.ts";
 import {
   canonicalRepositoryName,
   httpCloneUrl,
+  normalizeMountPath,
   parseHttpClonePath,
   parseRepositoryPath,
   parseTwoSegmentPath,
   parseWebPath,
+  type RepositoryAddress,
   repositoryName,
   repositoryWebPath,
 } from "./repositoryAddress.ts";
@@ -101,12 +103,15 @@ function canonicalRepositoryKey(key: string): string | null {
 
 function parseChangeRequestUrl(url: URL): ParsedChangeRequestUrl | null {
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.username !== "" || url.password !== "") return null;
   const page = parseWebPath(url.pathname);
   const number = Number(CHANGE_REQUEST_PAGE.exec(page?.rest ?? "")?.[1]);
+  const mount = page === null ? "" : normalizeMountPath(page.mount);
   return page && Number.isSafeInteger(number) && number > 0
     ? {
         host: url.hostname.toLowerCase(),
         authority: url.host.toLowerCase(),
+        ...(mount === "" ? {} : { mount }),
         repository: canonicalRepositoryName(page),
         number,
         repositoryUrl: `${url.origin}${page.webPath}`,
@@ -114,59 +119,118 @@ function parseChangeRequestUrl(url: URL): ParsedChangeRequestUrl | null {
     : null;
 }
 
-function parseSshRepositoryPath(remoteUrl: string): string | null {
+export type BitbucketDataCenterOriginRemote =
+  | {
+      readonly transport: "http";
+      readonly authority: string;
+      readonly hostname: string;
+      readonly mount: string;
+      readonly repository: RepositoryAddress;
+      readonly repositoryName: string;
+      readonly canonicalRepository: string;
+    }
+  | {
+      readonly transport: "ssh";
+      readonly hostname: string;
+      readonly port: string | null;
+      readonly repository: RepositoryAddress;
+      readonly repositoryName: string;
+      readonly canonicalRepository: string;
+    };
+
+/**
+ * Cohesive Bitbucket Data Center F06 origin remote parser shared across client admission,
+ * server remote recognition, and MCP/thread link validation.
+ */
+export function parseBitbucketDataCenterOriginRemote(
+  remoteUrl: string,
+): BitbucketDataCenterOriginRemote | null {
   const trimmed = remoteUrl.trim();
-  if (/^ssh:\/\//iu.test(trimmed)) {
-    const parsed = parseUrl(trimmed);
-    return parsed?.pathname ?? null;
+  if (trimmed.length === 0) return null;
+
+  if (isSshRemoteUrl(trimmed)) {
+    const hostname = parseGitRemoteHost(trimmed)?.hostname.toLowerCase();
+    if (!hostname) return null;
+    const url = /^ssh:\/\//iu.test(trimmed) ? parseUrl(trimmed) : null;
+    const colon = trimmed.indexOf(":");
+    const path = url === null ? (colon > 0 ? trimmed.slice(colon + 1) : null) : url.pathname;
+    const repository = path === null ? null : parseTwoSegmentPath(path);
+    if (repository === null) return null;
+    return {
+      transport: "ssh",
+      hostname,
+      port: url?.port || null,
+      repository,
+      repositoryName: repositoryName(repository),
+      canonicalRepository: canonicalRepositoryName(repository),
+    };
   }
-  const colon = trimmed.indexOf(":");
-  return colon > 0 ? trimmed.slice(colon + 1) : null;
+
+  const remote = httpUrl(trimmed);
+  if (remote === null) return null;
+  const repository = parseHttpClonePath(remote.pathname) ?? parseWebPath(remote.pathname);
+  if (repository === null) return null;
+  return {
+    transport: "http",
+    authority: remote.host.toLowerCase(),
+    hostname: remote.hostname.toLowerCase(),
+    mount: normalizeMountPath(repository.mount),
+    repository,
+    repositoryName: repositoryName(repository),
+    canonicalRepository: canonicalRepositoryName(repository),
+  };
+}
+
+/** Native Bitbucket Data Center `PROJECT/slug` selector derived from an origin remote URL. */
+export function bitbucketDataCenterOriginRepository(remoteUrl: string): string | null {
+  return parseBitbucketDataCenterOriginRemote(remoteUrl)?.repositoryName ?? null;
+}
+
+function expectedLinkMount(link: ChangeRequestLink | CommitLink): string {
+  if (link.mount !== undefined) return normalizeMountPath(link.mount);
+  if ("repositoryUrl" in link && typeof link.repositoryUrl === "string") {
+    const parsed = httpUrl(link.repositoryUrl);
+    const repository = parsed && parseWebPath(parsed.pathname);
+    if (repository !== null) return normalizeMountPath(repository.mount);
+  }
+  return "";
 }
 
 /**
  * Fork F06: membership and host-read admission require the checkout's exact origin locator,
- * preserving host, port, and repository identity across Bitbucket Data Center HTTP and SSH forms.
+ * preserving host, port, installation mount path, and repository identity across Bitbucket Data
+ * Center HTTP and SSH forms.
  */
 function originAdmitsBitbucketDataCenterChangeRequest(
   identity: ChangeRequestProjectIdentity,
   link: ChangeRequestLink | CommitLink,
 ): boolean {
   if (identity.locator?.remoteName !== "origin") return false;
-  const remoteUrl = identity.locator.remoteUrl.trim();
-  if (remoteUrl.length === 0) return false;
+  const parsedRemote = parseBitbucketDataCenterOriginRemote(identity.locator.remoteUrl);
+  if (parsedRemote === null) return false;
   const expectedAuthority = (link.authority ?? link.host).toLowerCase();
   const expectedRepository = link.repository.toLowerCase();
+  const expectedMount = expectedLinkMount(link);
 
-  if (isSshRemoteUrl(remoteUrl)) {
-    const sshHost = parseGitRemoteHost(remoteUrl)?.hostname.toLowerCase();
-    const sshPath = parseSshRepositoryPath(remoteUrl);
-    const sshRepository = sshPath === null ? null : parseTwoSegmentPath(sshPath);
-    if (!sshHost || sshRepository === null) return false;
-    const canonicalSsh = canonicalRepositoryName(sshRepository);
-    if (canonicalSsh !== expectedRepository) return false;
+  if (parsedRemote.canonicalRepository !== expectedRepository) return false;
+
+  if (parsedRemote.transport === "ssh") {
     if (identity.webUrl) {
       const web = httpUrl(identity.webUrl);
       if (web === null || web.username !== "" || web.password !== "") return false;
       const webRepository = parseWebPath(web.pathname);
       if (webRepository === null) return false;
       return (
-        web.hostname.toLowerCase() === sshHost &&
+        web.hostname.toLowerCase() === parsedRemote.hostname &&
         web.host.toLowerCase() === expectedAuthority &&
-        canonicalRepositoryName(webRepository) === canonicalSsh
+        normalizeMountPath(webRepository.mount) === expectedMount &&
+        canonicalRepositoryName(webRepository) === parsedRemote.canonicalRepository
       );
     }
-    return sshHost === expectedAuthority;
+    return expectedMount === "" && parsedRemote.hostname === expectedAuthority;
   }
 
-  const remote = httpUrl(remoteUrl);
-  if (remote === null) return false;
-  const repository = parseHttpClonePath(remote.pathname) ?? parseWebPath(remote.pathname);
-  return (
-    repository !== null &&
-    remote.host.toLowerCase() === expectedAuthority &&
-    canonicalRepositoryName(repository) === expectedRepository
-  );
+  return parsedRemote.authority === expectedAuthority && parsedRemote.mount === expectedMount;
 }
 
 /** The repository's browser URL, from an HTTP remote when the server has not resolved one. */
@@ -218,12 +282,15 @@ export const definition = defineSourceControl({
   },
   parseCommitUrl: (url) => {
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.username !== "" || url.password !== "") return null;
     const page = parseWebPath(url.pathname);
     const sha = COMMIT_PAGE.exec(page?.rest ?? "")?.[1];
+    const mount = page === null ? "" : normalizeMountPath(page.mount);
     return page && sha
       ? {
           host: url.hostname.toLowerCase(),
           authority: url.host.toLowerCase(),
+          ...(mount === "" ? {} : { mount }),
           repository: canonicalRepositoryName(page),
           sha: sha.toLowerCase(),
         }

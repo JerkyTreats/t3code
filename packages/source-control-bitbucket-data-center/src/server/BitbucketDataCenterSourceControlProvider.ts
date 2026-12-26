@@ -10,7 +10,6 @@ import {
   parseGitRemoteHost,
   unknownRemoteProvider,
 } from "@t3tools/source-control-core/shared/definition";
-import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { sanitizeBranchFragment } from "@t3tools/shared/git";
 import * as Cache from "effect/Cache";
 import * as DateTime from "effect/DateTime";
@@ -184,37 +183,41 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const getPullRequest = Effect.fn("BitbucketDataCenterSourceControlProvider.getPullRequest")(
-    function* (input: Parameters<Service["getChangeRequest"]>[0]) {
-      const reference = input.reference.trim();
-      const url = URL.parse(reference);
-      const linked = url && definition.parseChangeRequestUrl(url);
-      const number = linked?.number ?? Number(/^#?(\d+)$/u.exec(reference)?.[1]);
-      if (!Number.isSafeInteger(number)) {
-        return yield* fail("getPullRequest", "Name a pull request by its number or URL.");
+  const getOriginPullRequest = Effect.fn(
+    "BitbucketDataCenterSourceControlProvider.getOriginPullRequest",
+  )(function* (input: Parameters<Service["getChangeRequest"]>[0]) {
+    const reference = input.reference.trim();
+    const url = URL.parse(reference);
+    const linked = url && definition.parseChangeRequestUrl(url);
+    const number = linked?.number ?? Number(/^#?(\d+)$/u.exec(reference)?.[1]);
+    if (!Number.isSafeInteger(number) || number <= 0) {
+      return yield* fail("getPullRequest", "Name a pull request by its number or URL.");
+    }
+    const originRepository = yield* resolveRepository(input);
+    if (linked) {
+      const linkedRepository = yield* api.repositoryOfRemote(linked.repositoryUrl);
+      if (
+        linkedRepository === null ||
+        canonicalRepositoryName(linkedRepository) !== canonicalRepositoryName(originRepository)
+      ) {
+        return yield* fail(
+          "getPullRequest",
+          "Origin-only policy requires a pull request number or URL in the exact origin repository.",
+        );
       }
-      const originRepository = yield* resolveRepository(input);
-      if (linked) {
-        const linkedRepository = yield* api.repositoryOfRemote(linked.repositoryUrl);
-        if (
-          linkedRepository === null ||
-          canonicalRepositoryName(linkedRepository) !== canonicalRepositoryName(originRepository)
-        ) {
-          return yield* fail(
-            "getPullRequest",
-            "Origin-only policy requires a pull request number or URL in the exact origin repository.",
-          );
-        }
-      }
-      return yield* api.json(
-        {
-          operation: "getPullRequest",
-          path: `${repositoryPath(originRepository)}/pull-requests/${number}`,
-        },
-        PullRequest,
-      );
-    },
-  );
+    }
+    const pullRequest = yield* api.json(
+      {
+        operation: "getPullRequest",
+        path: `${repositoryPath(originRepository)}/pull-requests/${number}`,
+      },
+      PullRequest,
+    );
+    return { originRepository, pullRequest };
+  });
+
+  const getPullRequest = (input: Parameters<Service["getChangeRequest"]>[0]) =>
+    getOriginPullRequest(input).pipe(Effect.map(({ pullRequest }) => pullRequest));
 
   const forks = yield* Cache.makeWith(
     (path: string) =>
@@ -521,37 +524,70 @@ export const make = Effect.gen(function* () {
       "BitbucketDataCenterSourceControlProvider.checkoutChangeRequest",
     )(
       function* (input) {
-        const pullRequest = yield* getPullRequest(input);
+        const { originRepository, pullRequest } = yield* getOriginPullRequest(input);
         const head = pullRequest.fromRef;
-        const crossRepository = isCrossRepository(pullRequest);
-        const sameRemote =
-          input.context?.remoteName === "origin" &&
-          canonicalRepositoryName(
-            (yield* api.repositoryOfRemote(input.context.remoteUrl)) ?? {
-              mount: "",
-              project: "",
-              slug: "",
-            },
-          ) === repositoryNameOf(head.repository).toLowerCase();
-        const urls = cloneUrls(head.repository);
-        const originUrl =
-          input.context?.remoteUrl ??
-          (yield* git
-            .readConfigValue(input.cwd, "remote.origin.url")
-            .pipe(Effect.orElseSucceed(() => null)));
-        const remoteName =
-          sameRemote && input.context !== undefined
-            ? input.context.remoteName
-            : yield* git.ensureRemote({
-                cwd: input.cwd,
-                preferredName: head.repository.project.key.toLowerCase(),
-                url: originUrl !== null && isSshRemoteUrl(originUrl) ? urls.sshUrl : urls.url,
-              });
+        const base = pullRequest.toRef;
+        const originCanonical = canonicalRepositoryName(originRepository);
+        const baseCanonical = canonicalRepositoryName({
+          mount: "",
+          project: base.repository.project.key.trim(),
+          slug: base.repository.slug.trim(),
+        });
+        const headCanonical = canonicalRepositoryName({
+          mount: "",
+          project: head.repository.project.key.trim(),
+          slug: head.repository.slug.trim(),
+        });
+        if (
+          !Number.isSafeInteger(pullRequest.id) ||
+          pullRequest.id <= 0 ||
+          baseCanonical !== originCanonical ||
+          head.displayId.trim().length === 0
+        ) {
+          return yield* fail(
+            "checkoutChangeRequest",
+            "Origin-only policy could not verify the pull request checkout target against origin.",
+          );
+        }
+        const crossRepository = isCrossRepository(pullRequest) || headCanonical !== originCanonical;
         const localBranch = crossRepository
           ? `t3code/pr-${pullRequest.id}/${sanitizeBranchFragment(head.displayId)}`
           : head.displayId;
-        const remote = { cwd: input.cwd, remoteName, remoteBranch: head.displayId };
         const exists = (yield* git.listLocalBranchNames(input.cwd)).includes(localBranch);
+        // Fork F06: cross-repository PR checkouts fetch Bitbucket's PR head ref through literal
+        // `origin` and never create, fetch, or track a foreign remote.
+        if (crossRepository) {
+          const prRef = definition.changeRequestHeadRef?.(pullRequest.id);
+          if (!prRef) {
+            return yield* fail(
+              "checkoutChangeRequest",
+              "Origin-only policy could not establish a Bitbucket Data Center pull request ref on origin.",
+            );
+          }
+          yield* git.execute({
+            operation: "BitbucketDataCenterSourceControlProvider.checkoutChangeRequest.fetch",
+            cwd: input.cwd,
+            args: ["fetch", "--quiet", "--no-tags", "--", "origin", prRef],
+          });
+          if (!exists) {
+            yield* git.createBranch({
+              cwd: input.cwd,
+              branch: localBranch,
+              startPoint: "FETCH_HEAD",
+            });
+          } else if (input.force === true) {
+            yield* git.execute({
+              operation:
+                "BitbucketDataCenterSourceControlProvider.checkoutChangeRequest.resetBranch",
+              cwd: input.cwd,
+              args: ["checkout", "-B", localBranch, "FETCH_HEAD"],
+            });
+            return;
+          }
+          yield* git.switchRef({ cwd: input.cwd, refName: localBranch });
+          return;
+        }
+        const remote = { cwd: input.cwd, remoteName: "origin", remoteBranch: head.displayId };
         yield* input.force === true || !exists
           ? git.fetchRemoteBranch({ ...remote, localBranch })
           : git.fetchRemoteTrackingBranch(remote);

@@ -37,6 +37,7 @@ type Reply = { readonly status?: number; readonly body?: unknown; readonly heade
 const withDriver = <A, E>(
   reply: (request: Sent) => Reply,
   use: (driver: SourceControlDriverInstance, sent: ReadonlyArray<Sent>) => Effect.Effect<A, E>,
+  hostOptions: Omit<TestSourceControlHost.TestSourceControlHostOptions, "settings"> = {},
 ) => {
   const sent: Array<Sent> = [];
   const http = HttpClient.make((request) =>
@@ -69,6 +70,7 @@ const withDriver = <A, E>(
     Effect.provide(
       Layer.mergeAll(
         TestSourceControlHost.layer({
+          ...hostOptions,
           settings: {
             ...DEFAULT_SERVER_SETTINGS,
             sourceControlHosts: {
@@ -344,6 +346,231 @@ describe("Bitbucket Data Center driver", () => {
         expect(crossRepoDelete.reason).toBe("forbidden");
         expect(crossRepoDelete.detail).toContain("another repository");
         expect(sent.filter((request) => request.method === "DELETE")).toHaveLength(0);
+      }),
+    ),
+  );
+
+  it.effect(
+    "disables update-branch for foreign heads and refuses rebase with zero rebase HTTP requests",
+    () => {
+      const foreignRepo = { ...shop, id: 2, project: { key: "FORK" }, slug: "shop-fork" };
+      const foreignPr = () =>
+        pullRequest({
+          id: 9,
+          fromRef: {
+            id: "refs/heads/fork-branch",
+            displayId: "fork-branch",
+            latestCommit: "a".repeat(40),
+            repository: foreignRepo,
+          },
+        });
+      return withDriver(
+        ({ method, path }) => {
+          if (method === "GET" && path.startsWith(`${SHOP}/pull-requests/9?`)) {
+            return { body: foreignPr() };
+          }
+          // Even when permission lookup fails (would previously default to writable), foreign head
+          // must never enable update-branch.
+          if (path.startsWith("/rest/api/latest/repos?")) {
+            return { status: 500 };
+          }
+          return { body: { values: [], isLastPage: true } };
+        },
+        Effect.fnUntraced(function* ({ pullRequests }, sent) {
+          const permissions = yield* pullRequests!.getViewerPermissions({
+            ...REPOSITORY,
+            number: 9,
+          });
+          expect(permissions.actions).not.toContain("update-branch");
+          expect(permissions.actions).not.toContain("delete-branch");
+          expect(permissions.updateMethods).toBeUndefined();
+
+          const error = yield* Effect.flip(
+            pullRequests!.runAction({ ...REPOSITORY, number: 9, action: "update-branch" }),
+          );
+          expect(error.reason).toBe("forbidden");
+          expect(error.detail).toContain("another repository");
+          expect(sent.filter((request) => request.path.includes("/rebase"))).toHaveLength(0);
+        }),
+      );
+    },
+  );
+
+  it.effect("revalidates origin head inside withVersion on update-branch retries", () => {
+    let reads = 0;
+    const foreignRepo = { ...shop, id: 2, project: { key: "FORK" }, slug: "shop-fork" };
+    return withDriver(
+      ({ method, path }) => {
+        if (method === "GET" && path.startsWith(`${SHOP}/pull-requests/7?`)) {
+          reads += 1;
+          return {
+            body:
+              reads === 1
+                ? pullRequest({ version: 3 })
+                : pullRequest({
+                    version: 4,
+                    fromRef: {
+                      id: "refs/heads/f",
+                      displayId: "f",
+                      latestCommit: "a".repeat(40),
+                      repository: foreignRepo,
+                    },
+                  }),
+          };
+        }
+        if (method === "POST" && path.endsWith("/rebase")) {
+          return { status: 409, body: problem("pull.PullRequestOutOfDateException") };
+        }
+        return { body: { values: [], isLastPage: true } };
+      },
+      Effect.fnUntraced(function* ({ pullRequests }, sent) {
+        const error = yield* Effect.flip(
+          pullRequests!.runAction({ ...REPOSITORY, number: 7, action: "update-branch" }),
+        );
+        expect(error.reason).toBe("forbidden");
+        expect(sent.filter((request) => request.path.endsWith("/rebase"))).toHaveLength(1);
+      }),
+    );
+  });
+
+  it.effect(
+    "checks out cross-repository PRs via literal origin refs/pull-requests/<n>/from without foreign remotes",
+    () => {
+      const foreignRepo = {
+        ...shop,
+        id: 2,
+        project: { key: "FORK" },
+        slug: "shop-fork",
+        links: {
+          clone: [
+            { name: "http", href: `${BASE}/scm/fork/shop-fork.git` },
+            { name: "ssh", href: "ssh://git@ssh.acme.test:7999/fork/shop-fork.git" },
+          ],
+        },
+      };
+      const executed: Array<ReadonlyArray<string>> = [];
+      const createdBranches: Array<{ readonly branch: string; readonly startPoint: string }> = [];
+      const switched: Array<string> = [];
+      let ensureRemoteCalls = 0;
+      let setBranchUpstreamCalls = 0;
+
+      return withDriver(
+        ({ method, path }) => {
+          if (method === "GET" && path === `${SHOP}/pull-requests/9`) {
+            return {
+              body: pullRequest({
+                id: 9,
+                fromRef: {
+                  id: "refs/heads/fork-branch",
+                  displayId: "fork-branch",
+                  latestCommit: "a".repeat(40),
+                  repository: foreignRepo,
+                },
+              }),
+            };
+          }
+          return { body: { values: [], isLastPage: true } };
+        },
+        Effect.fnUntraced(function* ({ sourceControl }) {
+          yield* sourceControl.checkoutChangeRequest({
+            cwd: "/repo",
+            context: {
+              provider: {
+                kind: SourceControlProviderKind.make("bitbucket-data-center"),
+                name: "Bitbucket Data Center",
+                baseUrl: BASE,
+              },
+              remoteName: "origin",
+              remoteUrl: `${BASE}/scm/web/shop.git`,
+            },
+            reference: "9",
+          });
+
+          expect(executed).toEqual([
+            ["fetch", "--quiet", "--no-tags", "--", "origin", "refs/pull-requests/9/from"],
+          ]);
+          expect(createdBranches).toEqual([
+            { branch: "t3code/pr-9/fork-branch", startPoint: "FETCH_HEAD" },
+          ]);
+          expect(switched).toEqual(["t3code/pr-9/fork-branch"]);
+          expect(ensureRemoteCalls).toBe(0);
+          expect(setBranchUpstreamCalls).toBe(0);
+
+          // Non-origin context is refused before any git checkout call runs.
+          const nonOriginError = yield* Effect.flip(
+            sourceControl.checkoutChangeRequest({
+              cwd: "/repo",
+              context: {
+                provider: {
+                  kind: SourceControlProviderKind.make("bitbucket-data-center"),
+                  name: "Bitbucket Data Center",
+                  baseUrl: BASE,
+                },
+                remoteName: "upstream",
+                remoteUrl: `${BASE}/scm/web/shop.git`,
+              },
+              reference: "9",
+            }),
+          );
+          expect(nonOriginError.detail).toContain("Origin-only policy");
+          expect(ensureRemoteCalls).toBe(0);
+          expect(setBranchUpstreamCalls).toBe(0);
+        }),
+        {
+          git: {
+            listLocalBranchNames: () => Effect.succeed(["main"]),
+            execute: (input) =>
+              Effect.sync(() => {
+                executed.push(input.args);
+                return TestSourceControlHost.processOutput("");
+              }),
+            createBranch: (input) =>
+              Effect.sync(() => {
+                createdBranches.push({ branch: input.branch, startPoint: input.startPoint });
+              }),
+            switchRef: (input) =>
+              Effect.sync(() => {
+                switched.push(input.refName);
+                return { refName: input.refName };
+              }),
+            ensureRemote: () =>
+              Effect.sync(() => {
+                ensureRemoteCalls += 1;
+                return "fork";
+              }),
+            setBranchUpstream: () =>
+              Effect.sync(() => {
+                setBranchUpstreamCalls += 1;
+              }),
+          },
+        },
+      );
+    },
+  );
+
+  it.effect("refuses unverified explicit SSH ports when endpoint discovery fails", () =>
+    withDriver(
+      () => ({ status: 500 }),
+      Effect.fnUntraced(function* ({ discovery }) {
+        assert(discovery.type === "api");
+        const recognize = (remoteUrl: string) =>
+          discovery.refineUnknownRemote!({
+            cwd: "/repo",
+            context: {
+              provider: {
+                kind: SourceControlProviderKind.make("unknown"),
+                name: "acme.test",
+                baseUrl: "https://acme.test",
+              },
+              remoteName: "origin",
+              remoteUrl,
+            },
+          });
+
+        // Explicit SSH port on the web host must fail closed when SSH endpoint discovery fails.
+        expect(yield* recognize("ssh://git@acme.test:2222/web/shop.git")).toBeNull();
+        expect(yield* recognize("ssh://git@acme.test:7999/web/shop.git")).toBeNull();
+        expect(yield* recognize("ssh://git@ssh.acme.test:7999/web/shop.git")).toBeNull();
       }),
     ),
   );

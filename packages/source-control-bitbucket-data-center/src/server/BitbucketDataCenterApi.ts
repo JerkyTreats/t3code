@@ -4,11 +4,7 @@ import type { SourceControlProviderInfo } from "@t3tools/contracts/sourceControl
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import {
-  parseGitRemoteHost,
-  readSourceControlHostSettings,
-} from "@t3tools/source-control-core/shared/definition";
-import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
+import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -24,13 +20,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { definition, settings as settingsSchema } from "../shared/definition.ts";
 import {
-  parseHttpClonePath,
-  parseTwoSegmentPath,
-  parseWebPath,
-  type RepositoryAddress,
-} from "../shared/repositoryAddress.ts";
+  definition,
+  parseBitbucketDataCenterOriginRemote,
+  settings as settingsSchema,
+} from "../shared/definition.ts";
+import { normalizeMountPath, type RepositoryAddress } from "../shared/repositoryAddress.ts";
 import { decodeProblem, page, Repository } from "./bitbucketDataCenterJson.ts";
 
 const NO_REDIRECT: RequestInit = { redirect: "manual" };
@@ -156,7 +151,7 @@ function normalizeBaseUrl(value: string): string | null {
 
 const decodeUserName = Option.liftThrowable(decodeURIComponent);
 
-const mountOf = (baseUrl: string) => new URL(baseUrl).pathname.replace(/\/+$/u, "");
+const mountOf = (baseUrl: string) => normalizeMountPath(new URL(baseUrl).pathname);
 
 const API_REPOSITORY_SCOPE = /^\/rest\/[^/]+\/[^/]+\/projects\/([^/]+)\/repos\/([^/]+)(?=\/|$)/iu;
 
@@ -168,23 +163,14 @@ function redirectKeepsRepositoryScope(baseUrl: string, fromUrl: string, toUrl: U
   if (/%2f|%5c/iu.test(toUrl.pathname)) return false;
   const mount = mountOf(baseUrl);
   const stripMount = (pathname: string) =>
-    mount !== "" && pathname.startsWith(mount) ? pathname.slice(mount.length) : pathname;
+    mount !== "" && pathname.toLowerCase().startsWith(mount)
+      ? pathname.slice(mount.length)
+      : pathname;
   const scopeOf = (pathname: string) => {
     const match = API_REPOSITORY_SCOPE.exec(stripMount(pathname));
     return match ? `${match[1]!.toLowerCase()}/${match[2]!.toLowerCase()}` : null;
   };
   return scopeOf(new URL(fromUrl).pathname) === scopeOf(toUrl.pathname);
-}
-
-function sshEndpoint(
-  remoteUrl: string,
-): { hostname: string; port: string | null; path: string } | null {
-  const hostname = parseGitRemoteHost(remoteUrl)?.hostname;
-  if (hostname === undefined) return null;
-  const url = /^ssh:\/\//iu.test(remoteUrl) ? URL.parse(remoteUrl) : null;
-  return url === null
-    ? { hostname, port: null, path: remoteUrl.slice(remoteUrl.indexOf(":") + 1) }
-    : { hostname, port: url.port || null, path: url.pathname };
 }
 
 const boundedText = (text: string) => {
@@ -504,7 +490,10 @@ export const make = Effect.gen(function* () {
         Effect.flatMap(({ body }) => decode("readSshEndpoint", page(Repository), body)),
         Effect.map(({ values }) => {
           const href = values[0]?.links.clone?.find(({ name }) => name === "ssh")?.href;
-          return href === undefined ? null : sshEndpoint(href);
+          const parsed = href === undefined ? null : parseBitbucketDataCenterOriginRemote(href);
+          return parsed?.transport === "ssh"
+            ? { hostname: parsed.hostname, port: parsed.port }
+            : null;
         }),
       ),
     {
@@ -521,35 +510,29 @@ export const make = Effect.gen(function* () {
   const repositoryOfRemote: BitbucketDataCenterApi["Service"]["repositoryOfRemote"] = Effect.fn(
     "BitbucketDataCenterApi.repositoryOfRemote",
   )(function* (written) {
-    const remoteUrl = written.trim();
     const configured = yield* baseUrl;
     if (configured === null) return null;
     const base = new URL(configured);
-    if (!isSshRemoteUrl(remoteUrl)) {
-      const url = URL.parse(remoteUrl);
-      if (url === null || url.host.toLowerCase() !== base.host.toLowerCase()) return null;
-      const repository = parseHttpClonePath(url.pathname) ?? parseWebPath(url.pathname);
-      return repository?.mount.toLowerCase() === mountOf(configured).toLowerCase()
-        ? repository
+    const remote = parseBitbucketDataCenterOriginRemote(written);
+    if (remote === null) return null;
+    if (remote.transport === "http") {
+      return remote.authority === base.host.toLowerCase() && remote.mount === mountOf(configured)
+        ? remote.repository
         : null;
     }
-    const remote = sshEndpoint(remoteUrl);
-    const repository = remote && parseTwoSegmentPath(remote.path);
-    if (!remote || !repository) return null;
     const onWebHost = remote.hostname === base.hostname.toLowerCase();
     // Without a port in the remote, `~/.ssh/config` may set it.
-    if (onWebHost && remote.port === null) return repository;
-    const readEndpoint = requireServer("readSshEndpoint").pipe(
+    if (onWebHost && remote.port === null) return remote.repository;
+    // Fork F06: fail closed on any explicit SSH port or separate SSH host unless endpoint
+    // discovery confirms a matching SSH authority.
+    const endpoint = yield* requireServer("readSshEndpoint").pipe(
       Effect.flatMap((server) => Cache.get(sshEndpoints, server)),
+      Effect.orElseSucceed(() => null),
     );
-    // The web host is the configured server's own, so an unreadable port does not disown it.
-    const endpoint = yield* onWebHost
-      ? readEndpoint.pipe(Effect.orElseSucceed(() => null))
-      : readEndpoint;
-    if (endpoint === null) return onWebHost ? repository : null;
+    if (endpoint === null) return null;
     return (onWebHost || endpoint.hostname === remote.hostname) &&
       (remote.port === null || remote.port === (endpoint.port ?? "22"))
-      ? repository
+      ? remote.repository
       : null;
   });
 

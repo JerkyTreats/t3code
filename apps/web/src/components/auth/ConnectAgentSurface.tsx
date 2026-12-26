@@ -266,12 +266,12 @@ export function McpConsent({
             <T>Close this page and start the sign-in again from your agent.</T>
           ) : (
             <T>
-              On a device already connected to this environment, open Settings → Sharing & access
-              and approve the code. Or run{" "}
+              Enroll this device through the environment's external Admin portal or connect with a
+              direct pairing link, then reload this page. Code:{" "}
               <code>
-                t3 auth connect-device approve <Var>{loaded.deviceCode}</Var>
-              </code>{" "}
-              on the environment's machine. Then reload this page.
+                <Var>{loaded.deviceCode}</Var>
+              </code>
+              .
             </T>
           )}
         </p>

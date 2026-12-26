@@ -1372,12 +1372,24 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const isBitbucketDataCenterCrossRepositoryPullRequest = (
+    pullRequest: Pick<ResolvedPullRequest & PullRequestHeadRemoteInfo, "url" | "isCrossRepository">,
+  ): boolean =>
+    pullRequest.isCrossRepository === true &&
+    sourceControlDefinitions.parseChangeRequestUrl(pullRequest.url)?.definition.kind ===
+      "bitbucket-data-center";
+
   const configurePullRequestHeadUpstreamBase = Effect.fn("configurePullRequestHeadUpstream")(
     function* (
       cwd: string,
       pullRequest: ResolvedPullRequest & PullRequestHeadRemoteInfo,
       localBranch = pullRequest.headBranch,
     ) {
+      // Fork F06: cross-repository Bitbucket Data Center PRs fetch via literal `origin`'s PR ref
+      // and must never create or track a foreign remote.
+      if (isBitbucketDataCenterCrossRepositoryPullRequest(pullRequest)) {
+        return;
+      }
       const repositoryNameWithOwner = resolveHeadRepositoryNameWithOwner(pullRequest) ?? "";
       if (repositoryNameWithOwner.length === 0 && pullRequest.isCrossRepository !== true) {
         const remoteName = yield* gitCore.resolvePrimaryRemoteName(cwd);
@@ -1489,6 +1501,11 @@ export const make = Effect.gen(function* () {
     ) {
       const repositoryNameWithOwner = resolveHeadRepositoryNameWithOwner(pullRequest) ?? "";
 
+      if (isBitbucketDataCenterCrossRepositoryPullRequest(pullRequest)) {
+        yield* fetchChangeRequestHeadIntoBranch(cwd, pullRequest, localBranch);
+        return;
+      }
+
       if (repositoryNameWithOwner.length === 0) {
         yield* fetchChangeRequestHeadIntoBranch(cwd, pullRequest, localBranch).pipe(
           // Fall back to a branch fetch only for an open PR in the primary remote's repository.
@@ -1584,6 +1601,9 @@ export const make = Effect.gen(function* () {
       Effect.flatMap((head) => gitCore.fetchRefCommit({ cwd, ...head })),
     );
     const fetchSourceBranch = Effect.gen(function* () {
+      if (isBitbucketDataCenterCrossRepositoryPullRequest(pullRequest)) {
+        return;
+      }
       const repositoryNameWithOwner = resolveHeadRepositoryNameWithOwner(pullRequest);
       if (repositoryNameWithOwner === null && pullRequest.isCrossRepository === true) {
         return;
@@ -4354,14 +4374,18 @@ export const make = Effect.gen(function* () {
         });
         const details = yield* gitCore.statusDetails(input.cwd, { includeNumstat: false });
         const branch = details.branch ?? pullRequest.headBranch;
-        yield* configurePullRequestHeadUpstream(
-          input.cwd,
-          {
-            ...pullRequest,
-            ...toPullRequestHeadRemoteInfo(pullRequestSummary),
-          },
-          branch,
-        );
+        if (!(
+          provider.kind === "bitbucket-data-center" && pullRequestSummary.isCrossRepository === true
+        )) {
+          yield* configurePullRequestHeadUpstream(
+            input.cwd,
+            {
+              ...pullRequest,
+              ...toPullRequestHeadRemoteInfo(pullRequestSummary),
+            },
+            branch,
+          );
+        }
         return {
           pullRequest,
           branch,

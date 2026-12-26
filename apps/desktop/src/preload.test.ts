@@ -180,6 +180,19 @@ describe("standalone preload and launcher contract", () => {
     ]);
     host.invoke.mockResolvedValueOnce({ ...activation, activationId: "bad" });
     await expect(bridge.takeLauncherActivation?.()).rejects.toThrow();
+    host.invoke.mockResolvedValueOnce({ ...activation, extraField: true });
+    await expect(bridge.takeLauncherActivation?.()).rejects.toThrow();
+    host.invoke.mockResolvedValueOnce({
+      activationId: activation.activationId,
+      contractVersion: 1,
+      workspace: "/workspace/project",
+      action: "submit",
+    });
+    await expect(bridge.takeLauncherActivation?.()).rejects.toThrow();
+    host.invoke.mockResolvedValueOnce("yes");
+    await expect(
+      bridge.completeLauncherActivation?.({ activationId: activation.activationId as never }),
+    ).rejects.toThrow();
     expect(bridge.appActivation).toBeDefined();
   });
 });

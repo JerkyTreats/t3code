@@ -399,14 +399,45 @@ export const make = Effect.gen(function* () {
     timeToLive: (exit) => (Exit.isSuccess(exit) ? REPOSITORY_READ_TTL : Duration.zero),
   });
 
+  /** Fork F06: head-branch mutations (rebase/delete) are allowed only when head lives in origin. */
+  const isOriginHead = (target: Resolved, pullRequest: PullRequest): boolean => {
+    const fromRepo = pullRequest.fromRef.repository;
+    const toRepo = pullRequest.toRef.repository;
+    const fromProject = fromRepo.project.key.trim();
+    const fromSlug = fromRepo.slug.trim();
+    const toProject = toRepo.project.key.trim();
+    const toSlug = toRepo.slug.trim();
+    if (
+      !Number.isSafeInteger(fromRepo.id) ||
+      !Number.isSafeInteger(toRepo.id) ||
+      fromProject.length === 0 ||
+      fromSlug.length === 0 ||
+      toProject.length === 0 ||
+      toSlug.length === 0
+    ) {
+      return false;
+    }
+    const expected = canonicalRepositoryName(target.parsedRepository);
+    return (
+      isOriginHeadRepository({
+        originRepositoryId: String(toRepo.id),
+        headRepositoryId: String(fromRepo.id),
+      }) &&
+      canonicalRepositoryName({ mount: "", project: fromProject, slug: fromSlug }) === expected &&
+      canonicalRepositoryName({ mount: "", project: toProject, slug: toSlug }) === expected
+    );
+  };
+
   const viewerPermissions = (input: {
     readonly pullRequest: PullRequest;
     readonly viewer: string | null;
     readonly canWrite: boolean;
     readonly canWriteHead: boolean;
+    readonly originHead: boolean;
     readonly autoMerge: boolean;
   }): PullRequestViewerPermissions => {
     const isAuthor = input.pullRequest.author.user.name === input.viewer;
+    const canMutateHead = input.canWriteHead && input.originHead;
     const allowed = (action: PullRequestAction) => {
       switch (action) {
         case "merge":
@@ -420,11 +451,10 @@ export const make = Effect.gen(function* () {
           return input.pullRequest.draft !== undefined && (input.canWrite || isAuthor);
         case "delete-branch":
           return (
-            input.canWriteHead &&
-            offersOriginSourceBranchDeletion(isCrossRepository(input.pullRequest))
+            canMutateHead && offersOriginSourceBranchDeletion(isCrossRepository(input.pullRequest))
           );
         case "update-branch":
-          return input.canWriteHead;
+          return canMutateHead;
         default:
           return true;
       }
@@ -437,7 +467,7 @@ export const make = Effect.gen(function* () {
       verdicts: isAuthor ? ["comment"] : CAPABILITIES.review.verdicts,
       requestReviewers: input.canWrite || isAuthor,
       editChangeRequest: input.canWrite || isAuthor,
-      ...(input.canWriteHead ? { updateMethods: CAPABILITIES.updateMethods ?? [] } : {}),
+      ...(canMutateHead ? { updateMethods: CAPABILITIES.updateMethods ?? [] } : {}),
     };
   };
 
@@ -446,22 +476,27 @@ export const make = Effect.gen(function* () {
     read: { readonly pullRequest: PullRequest; readonly viewer: string | null },
     writable: (repository: Repository) => Effect.Effect<boolean, ApiError>,
   ) {
-    const { fromRef, toRef } = read.pullRequest;
+    const { toRef } = read.pullRequest;
+    const originHead = isOriginHead(target, read.pullRequest);
     // Not knowing must not hide a control: Bitbucket still refuses what the account may not do.
-    const [base, head, autoMerge] = yield* Effect.all(
+    // Fork F06: never offer or probe head-branch write controls when head is outside origin.
+    const [base, autoMerge] = yield* Effect.all(
       [
         recover(writable(toRef.repository), true),
-        fromRef.repository.id === toRef.repository.id
-          ? Effect.succeed(null)
-          : recover(writable(fromRef.repository), true),
         recover(
           Cache.get(autoMergeSettings, { path: target.repository, baseUrl: target.baseUrl }),
           false,
         ),
       ],
-      { concurrency: 3 },
+      { concurrency: 2 },
     );
-    return viewerPermissions({ ...read, canWrite: base, canWriteHead: head ?? base, autoMerge });
+    return viewerPermissions({
+      ...read,
+      canWrite: base,
+      canWriteHead: originHead && base,
+      originHead,
+      autoMerge,
+    });
   });
 
   const readChecks = (pullRequest: PullRequest) =>
@@ -644,30 +679,32 @@ export const make = Effect.gen(function* () {
       case "update-branch":
         yield* withVersion(
           target,
-          ({ version }) =>
-            api.request({
-              operation: "runAction",
-              method: "POST",
-              path: `${target.path.replace("/rest/api/", "/rest/git/")}/rebase`,
-              body: { version },
-            }),
+          (pullRequest) =>
+            // Fork F06: revalidate inside withVersion so retries also refuse rebasing foreign heads.
+            isOriginHead(target, pullRequest)
+              ? api.request({
+                  operation: "runAction",
+                  method: "POST",
+                  path: `${target.path.replace("/rest/api/", "/rest/git/")}/rebase`,
+                  body: { version: pullRequest.version },
+                })
+              : Effect.fail(
+                  failure(
+                    "runAction",
+                    "forbidden",
+                    "Origin-only policy refuses updating a branch in another repository.",
+                  ),
+                ),
           input.expectedHeadSha,
         );
         return undefined;
       case "delete-branch": {
         const { pullRequest } = yield* readPullRequest(target);
         yield* requireSameHead(pullRequest, input.expectedHeadSha);
-        const { fromRef, toRef } = pullRequest;
+        const { fromRef } = pullRequest;
         const { project, slug } = fromRef.repository;
         // Fork F06: source-branch deletion writes only when the head repository is origin.
-        if (
-          !isOriginHeadRepository({
-            originRepositoryId: String(toRef.repository.id),
-            headRepositoryId: String(fromRef.repository.id),
-          }) ||
-          canonicalRepositoryName({ mount: "", project: project.key, slug }) !==
-            canonicalRepositoryName(target.parsedRepository)
-        ) {
+        if (!isOriginHead(target, pullRequest)) {
           return yield* failure(
             "runAction",
             "forbidden",

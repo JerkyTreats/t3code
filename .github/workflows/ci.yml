@@ -629,11 +629,6 @@ jobs:
             !/apps/mobile/*
             /apps/mobile/package.json
             /apps/mobile/deps/
-            !/apps/mobile-nitro/*
-            /apps/mobile-nitro/package.json
-            /apps/mobile-nitro/Modules/
-            !/apps/mobile-nitro/Modules/*/*
-            /apps/mobile-nitro/Modules/*/package.json
             !/apps/desktop/*
             /apps/desktop/package.json
             !/apps/marketing/*

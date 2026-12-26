@@ -112,6 +112,17 @@ describe("searchSettings", () => {
     expect(searchSettings("authorized clients")).toEqual([]);
     expect(searchSettings("administrative access")).toEqual([]);
     expect(searchSettings("revoke client session")).toEqual([]);
+    expect(searchSettings("clients on every environment")).toEqual([]);
+    expect(searchSettings("revoke last connected")).toEqual([]);
+    expect(getSettingsSearchTargetScope("all-clients")).toBeNull();
+    expect(getSettingsSearchTargetScope("access-settings")).toBeNull();
+    for (const query of [
+      "Hold webhooks while offline",
+      "Publish agent activity",
+      "Preview tunnel",
+    ]) {
+      expect(searchSettings(query)[0]?.targetId).toBe("connections-environment");
+    }
   });
 
   it("hides settings whose controls are unavailable", () => {

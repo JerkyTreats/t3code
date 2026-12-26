@@ -11,6 +11,7 @@ import * as OriginRepositoryMutationAuthority from "./OriginRepositoryMutationAu
 import { OriginRepositoryMutationAuthorityError } from "./OriginRepositoryMutationAuthority.ts";
 import {
   originAdmitsThreadPullRequest,
+  originPullRequestRepository,
   pickOriginSourceControlContext,
   bindOriginProviderContext,
 } from "./sourceControlContextPolicy.ts";
@@ -212,6 +213,111 @@ describe("originAdmitsThreadPullRequest", () => {
       originAdmitsThreadPullRequest(ported, {
         url: "https://gitlab.example.test:9443/team/repo/-/merge_requests/3",
         number: 3,
+      }),
+    ).toBe(false);
+  });
+
+  it("admits Bitbucket Data Center HTTP /scm/ and SSH origins while isolating mounts and ports", () => {
+    const httpMounted = {
+      ...identity("https://git.example.test:8443/bb1/scm/web/shop.git", "bitbucket-data-center"),
+      canonicalKey: "git.example.test/web/shop",
+    };
+    expect(originPullRequestRepository(httpMounted)).toBe("WEB/shop");
+    expect(
+      originAdmitsThreadPullRequest(httpMounted, {
+        url: "https://git.example.test:8443/bb1/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(true);
+    for (const target of [
+      {
+        url: "https://git.example.test:8443/bb2/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      },
+      {
+        url: "https://git.example.test:8443/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      },
+      {
+        url: "https://git.example.test:9443/bb1/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      },
+      {
+        url: "https://git.example.test/bb1/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      },
+      {
+        url: "https://git.example.test:8443/bb1/projects/WEB/repos/other/pull-requests/7",
+        number: 7,
+      },
+      {
+        url: "https://other.example.test:8443/bb1/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      },
+    ]) {
+      expect(originAdmitsThreadPullRequest(httpMounted, target)).toBe(false);
+    }
+
+    const httpRoot = {
+      ...identity("https://git.example.test/scm/web/shop.git", "bitbucket-data-center"),
+      canonicalKey: "git.example.test/web/shop",
+    };
+    expect(
+      originAdmitsThreadPullRequest(httpRoot, {
+        url: "https://git.example.test/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(true);
+    expect(
+      originAdmitsThreadPullRequest(httpRoot, {
+        url: "https://git.example.test/bb1/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(false);
+
+    const sshRoot = {
+      ...identity("ssh://git@git.example.test:7999/web/shop.git", "bitbucket-data-center"),
+      canonicalKey: "git.example.test/web/shop",
+    };
+    expect(
+      originAdmitsThreadPullRequest(sshRoot, {
+        url: "https://git.example.test/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(true);
+    expect(
+      originAdmitsThreadPullRequest(sshRoot, {
+        url: "https://git.example.test/bb1/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(false);
+    expect(
+      originAdmitsThreadPullRequest(sshRoot, {
+        url: "https://git.example.test:8443/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(false);
+
+    const sshMountedRefined = {
+      ...sshRoot,
+      webUrl: "https://git.example.test:8443/bb1/projects/WEB/repos/shop",
+    };
+    expect(
+      originAdmitsThreadPullRequest(sshMountedRefined, {
+        url: "https://git.example.test:8443/bb1/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(true);
+    expect(
+      originAdmitsThreadPullRequest(sshMountedRefined, {
+        url: "https://git.example.test:8443/bb2/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(false);
+    expect(
+      originAdmitsThreadPullRequest(sshMountedRefined, {
+        url: "https://git.example.test:9443/bb1/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
       }),
     ).toBe(false);
   });

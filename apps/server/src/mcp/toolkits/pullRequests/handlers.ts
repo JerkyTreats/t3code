@@ -6,6 +6,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { GitCommandError, GitManagerError } from "@t3tools/contracts/git";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderApprovalPushHooks } from "@t3tools/contracts/providerPolicy";
@@ -41,14 +42,17 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../../config.ts";
 import * as GitManager from "../../../git/GitManager.ts";
+import { createdPullRequestKey } from "../../../git/linkCreatedPullRequest.ts";
 import {
   ORIGIN_THREAD_PULL_REQUEST_REFUSAL,
   originAdmitsThreadPullRequest,
+  originCreatedPullRequestKey,
 } from "../../../fork/sourceControlContextPolicy.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import { PULL_REQUEST_ENDED_CLOSING } from "../../../orchestration-v2/pullRequestWatch.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import {
   namesPullRequest,
@@ -519,6 +523,9 @@ const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
 
   const projects = yield* ProjectService.ProjectService;
+  const repositoryIdentities = yield* Effect.serviceOption(
+    RepositoryIdentityResolver.RepositoryIdentityResolver,
+  );
   const random = yield* SecureRandom.SecureRandom;
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits
@@ -1141,13 +1148,17 @@ const make = Effect.gen(function* () {
   const linkToThread = Effect.fn("PullRequestsToolkit.linkToThread")(function* (
     thread: OrchestrationV2ThreadShell,
     target: ResolvedTarget,
+    identity: RepositoryIdentity | null | undefined,
   ) {
+    if (!originAdmitsThreadPullRequest(identity, target)) {
+      return false;
+    }
     if (
       threadPullRequestsOf(thread).some(
         (link) => link.source !== "stack-dismissed" && threadPullRequestKeysEqual(link, target),
       )
     ) {
-      return;
+      return true;
     }
     yield* engine
       .dispatch({
@@ -1161,6 +1172,7 @@ const make = Effect.gen(function* () {
         source: "created",
       })
       .pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)));
+    return true;
   });
 
   return {
@@ -1659,24 +1671,67 @@ const make = Effect.gen(function* () {
             detail: `The host accepted the PR but does not list it yet. Find it with pull_request_list.${created.notDrafted === undefined ? "" : " It was not made a draft."}`,
           });
         }
-        const target = yield* resolveTarget({ url: created.url }, project);
-        yield* linkToThread(thread, target);
+        const target = yield* resolveTarget({ url: created.url }, project).pipe(
+          Effect.catch((error) => {
+            const parsedUrl = URL.parse(created.url!);
+            if (
+              parsedUrl === null ||
+              (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") ||
+              created.number === undefined
+            ) {
+              return Effect.fail(error);
+            }
+            return Effect.succeed({
+              host: parsedUrl.host.toLowerCase(),
+              repository:
+                parsedUrl.pathname.replace(/^\/+|\/+$/gu, "") || parsedUrl.host.toLowerCase(),
+              number: created.number,
+              url: created.url!,
+            } satisfies ResolvedTarget);
+          }),
+        );
+        // Fork F06: validate the returned URL and number against a freshly resolved identity for
+        // the actual creation checkout (including tracked folders) before linking or stacking.
+        const creationIdentity = yield* Option.match(repositoryIdentities, {
+          onNone: () => Effect.succeed(null),
+          onSome: (identities) =>
+            identities.resolve(cwd, { refresh: true }).pipe(Effect.orElseSucceed(() => null)),
+        });
+        const admittedKey =
+          created.number !== undefined
+            ? createdPullRequestKey({ pr: created }, creationIdentity)
+            : originCreatedPullRequestKey(creationIdentity, created.url, target.number);
+        const admittedTarget =
+          admittedKey !== null &&
+          admittedKey.number === target.number &&
+          originAdmitsThreadPullRequest(creationIdentity, admittedKey)
+            ? admittedKey
+            : null;
+        if (admittedTarget !== null) {
+          yield* linkToThread(thread, admittedTarget, creationIdentity);
+        }
         // Best effort: the PR is open either way, and a plain chain still merges layer by layer.
         // A PR just opened into the default branch has nothing below it to stack on.
         const stacked =
+          admittedTarget === null ||
           input.stack === false ||
           (created.status === "created" && created.intoDefaultBranch === true)
             ? null
             : yield* pullRequests
                 .linkStack({
                   projectId: project.id,
-                  host: target.host,
-                  repository: target.repository,
-                  number: target.number,
+                  host: admittedTarget.host,
+                  repository: admittedTarget.repository,
+                  number: admittedTarget.number,
                 })
                 .pipe(Effect.result);
         const stack = stacked !== null && Result.isSuccess(stacked) ? stacked.success : null;
         const notes = [
+          ...(admittedTarget === null
+            ? [
+                "It is open, but was not linked to this thread because its URL could not be verified against this checkout's exact origin repository.",
+              ]
+            : []),
           ...(stacked !== null && Result.isFailure(stacked)
             ? [`It is open, but not in a native stack: ${stacked.failure.message}`]
             : []),
@@ -1689,7 +1744,7 @@ const make = Effect.gen(function* () {
               ]),
         ];
         return {
-          ...identityOf(target),
+          ...identityOf(admittedTarget ?? target),
           headBranch: created.headBranch,
           created: created.status === "created",
           ...(stack === null
@@ -1702,10 +1757,14 @@ const make = Effect.gen(function* () {
                 },
               }),
           ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
-          next:
-            thread.lineage.relationshipToParent === "subagent"
-              ? CHILD_PULL_REQUEST_REPORT_NEXT
-              : OPENED_PULL_REQUEST_NEXT,
+          ...(admittedTarget === null
+            ? {}
+            : {
+                next:
+                  thread.lineage.relationshipToParent === "subagent"
+                    ? CHILD_PULL_REQUEST_REPORT_NEXT
+                    : OPENED_PULL_REQUEST_NEXT,
+              }),
         };
       }),
     ),

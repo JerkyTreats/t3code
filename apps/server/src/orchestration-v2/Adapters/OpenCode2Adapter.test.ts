@@ -4051,6 +4051,77 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect("wakes multiple newly attached pending T3 MCP endpoints on mcp.status.changed", () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpProviderSessions.McpProviderSessions;
+      yield* Effect.addFinalizer(() => mcp.clear(threadId));
+      yield* mcp.set({
+        environmentId: EnvironmentId.make("environment:opencode2-pending-mcp"),
+        threadId,
+        providerSessionId: "mcp:opencode2-pending-mcp",
+        providerInstanceId: instanceId,
+        capabilities: new Set(["orchestration", "preview"]),
+        endpoint: "http://127.0.0.1:3773/mcp",
+        previewEndpoint: "http://127.0.0.1:3773/mcp/preview",
+        authorizationHeader: "Bearer thread-credential",
+        browserToolsAvailable: true,
+      });
+      const core = "t3-code-c26f2f1fb6fbbcc2";
+      const preview = "t3-code-c26f2f1fb6fbbcc2_preview";
+      const listStatuses = (statuses: ReadonlyArray<readonly [string, string]>) =>
+        req(
+          "mcp.list",
+          { "location[directory]": WORK },
+          {
+            location: { directory: WORK },
+            data: statuses.map(([name, status]) => ({ name, status: { status } })),
+          },
+        );
+      const { thread } = yield* openResumed(
+        [
+          ...req("mcp.add", {
+            server: core,
+            "location[directory]": WORK,
+            config: {
+              type: "remote",
+              url: "http://127.0.0.1:3773/mcp",
+              headers: { Authorization: "Bearer thread-credential" },
+              oauth: false,
+            },
+          }),
+          ...listStatuses([[core, "pending"]]),
+          ev("mcp.status.changed", { server: core }),
+          ...listStatuses([[core, "connected"]]),
+          ...req("mcp.add", {
+            server: preview,
+            "location[directory]": WORK,
+            config: {
+              type: "remote",
+              url: "http://127.0.0.1:3773/mcp/preview",
+              headers: { Authorization: "Bearer thread-credential" },
+              oauth: false,
+            },
+          }),
+          ...listStatuses([
+            [core, "connected"],
+            [preview, "pending"],
+          ]),
+          ev("mcp.status.changed", { server: preview }),
+          ...listStatuses([
+            [core, "connected"],
+            [preview, "connected"],
+          ]),
+          ...promptSeq(),
+          execOk(),
+          ...req("mcp.remove", { server: core, "location[directory]": WORK }),
+          ...req("mcp.remove", { server: preview, "location[directory]": WORK }),
+        ],
+        { version: "2.2.6" },
+      );
+      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+    }),
+  );
+
   it.effect("registers T3 MCP where the agent moved its session", () =>
     Effect.gen(function* () {
       const mcp = yield* McpProviderSessions.McpProviderSessions;

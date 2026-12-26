@@ -319,6 +319,7 @@ export function gamescopeHeadlessArgs(input: {
     input.dbusRunSessionExecutable,
     "--",
     input.appRunPath,
+    "--password-store=basic",
     "--no-sandbox",
     "--disable-gpu",
     "--disable-dev-shm-usage",
@@ -489,6 +490,7 @@ export async function runDesktopArtifactSmoke(input: {
         [
           "--",
           appRunPath,
+          "--password-store=basic",
           "--no-sandbox",
           "--disable-gpu",
           "--disable-dev-shm-usage",

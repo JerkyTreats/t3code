@@ -133,6 +133,7 @@ describe("desktop artifact smoke isolation and cleanup", () => {
       "/usr/bin/dbus-run-session",
       "--",
       "/private/extract/AppRun",
+      "--password-store=basic",
       "--no-sandbox",
       "--disable-gpu",
       "--disable-dev-shm-usage",

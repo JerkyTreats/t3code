@@ -5849,6 +5849,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const nextEntries: Array<ThreadState["mcp"][number]> = wanted.map(
         (next) => state.mcp.find((current) => matches(current, next)) ?? next,
       );
+      // Publish before starting so mcp.status.changed wakes pending starts, and so a failed
+      // or interrupted add still gets removed on unload.
+      state.mcp = nextEntries;
       const admitted: Array<ThreadState["mcp"][number]> = [];
       for (const mcp of nextEntries) {
         if (mcp.start === undefined || mcp.start.fiber.pollUnsafe() !== undefined) {
@@ -5877,8 +5880,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         );
         if (available) admitted.push(mcp);
       }
-      // A failed re-add may leave the earlier registration live, so unload still removes it.
-      state.mcp = nextEntries;
       const hasT3Mcp = admitted.some((entry) => entry.toolkit === "t3-code");
       yield* prepareUserMcp(
         state,

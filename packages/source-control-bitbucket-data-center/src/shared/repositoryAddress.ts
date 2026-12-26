@@ -61,6 +61,13 @@ export function parseRepositoryPath(path: string): RepositoryAddress | null {
   return parseWebPath(rooted) ?? parseHttpClonePath(rooted) ?? parseTwoSegmentPath(rooted);
 }
 
+/** Normalizes an optional server mount path (e.g. `/bitbucket` or empty string). */
+export function normalizeMountPath(mount: string | undefined): string {
+  const trimmed = (mount ?? "").trim().replace(/\/+$/u, "");
+  if (trimmed.length === 0) return "";
+  return (trimmed.startsWith("/") ? trimmed : `/${trimmed}`).toLowerCase();
+}
+
 export const repositoryName = ({ project, slug }: RepositoryAddress): string =>
   `${project}/${slug}`;
 

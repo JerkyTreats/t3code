@@ -8,6 +8,7 @@ import {
   azureDevOpsRepositoryTargetFromOrigin,
   azureDevOpsRepositoryTargetFromRemoteUrl,
 } from "@t3tools/source-control-core/server/fork/AzureDevOpsRepositoryTarget";
+import { bitbucketDataCenterOriginRepository } from "@t3tools/source-control-bitbucket-data-center/shared/definition";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { gitLabRepositoryTargetFromOrigin } from "@t3tools/source-control-core/server/fork/GitLabRepositoryTarget";
 import { SourceControlProviderError } from "@t3tools/contracts/sourceControl";
@@ -275,6 +276,9 @@ export function originPullRequestRepository(
   identity: RepositoryIdentity | null | undefined,
 ): string | null {
   if (!identity?.locator || !isOriginRemoteName(identity.locator.remoteName)) return null;
+  if (identity.provider === "bitbucket-data-center") {
+    return bitbucketDataCenterOriginRepository(identity.locator.remoteUrl);
+  }
   const target = gitLabRepositoryTargetFromOrigin(identity.locator);
   if (!target) return null;
   return identity.provider === "azure-devops"
@@ -293,9 +297,32 @@ export function originCreatedPullRequestKey(
   readonly number: number;
   readonly url: string;
 } | null {
-  const parsed = sourceControlDefinitions.parseChangeRequestUrl(url)?.link;
+  const parsed = sourceControlDefinitions.parseChangeRequestUrl(url);
+  if (!identity || !parsed || parsed.link.number !== number) return null;
+  if (
+    parsed.definition.kind === "bitbucket-data-center" ||
+    identity.provider === "bitbucket-data-center"
+  ) {
+    if (
+      parsed.definition.kind !== "bitbucket-data-center" ||
+      (identity.provider !== undefined &&
+        identity.provider !== "unknown" &&
+        identity.provider !== "bitbucket-data-center")
+    ) {
+      return null;
+    }
+    if (!parsed.definition.isChangeRequestInRepository(identity, parsed.link)) return null;
+    const host = sourceControlDefinitions.changeRequestHost(identity, parsed.definition.kind);
+    if (host === undefined) return null;
+    return {
+      host,
+      repository: parsed.link.repository.toLowerCase(),
+      number,
+      url,
+    };
+  }
   const repository = originPullRequestRepository(identity);
-  if (!identity || !parsed || parsed.number !== number || repository === null) return null;
+  if (repository === null) return null;
   if (identity.provider === "azure-devops") {
     const expected = azureDevOpsRepositoryTargetFromOrigin(identity.locator);
     const actual = azureDevOpsRepositoryTargetFromRemoteUrl(url);
@@ -308,7 +335,7 @@ export function originCreatedPullRequestKey(
       );
     if (key(expected) !== key(actual)) return null;
   } else if (
-    `${parsed.authority ?? parsed.host}/${parsed.repository}` !==
+    `${parsed.link.authority ?? parsed.link.host}/${parsed.link.repository}` !==
     normalizeGitRemoteMutationTarget(identity.locator.remoteUrl)
   )
     return null;
