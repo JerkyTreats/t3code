@@ -95,6 +95,12 @@ function layer(input: {
           GitVcsDriver.GitVcsDriver.of({
             ...base,
             execute: (call) => {
+              if (call.args[0] === "ls-remote" && call.args[1] === "--get-url") {
+                return Effect.succeed({
+                  ...processOutput(),
+                  stdout: `${call.args.at(-1) ?? ""}\n`,
+                });
+              }
               if (
                 call.args[0] === "remote" &&
                 (call.args[1] === "add" || call.args[1] === "set-url") &&
@@ -354,6 +360,9 @@ it.effect("clones a looked-up repository after creating missing parent directori
           git: {
             execute: (input) =>
               Effect.gen(function* () {
+                if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+                  return { ...processOutput(), stdout: `${input.args.at(-1) ?? ""}\n` };
+                }
                 assert.isTrue(yield* fs.exists(parent).pipe(Effect.orDie));
                 cloneCalls.push({ cwd: input.cwd, args: input.args });
                 return processOutput();
@@ -430,6 +439,9 @@ function rejectingSsh(urls: Array<string>) {
   return {
     execute: (input: GitVcsDriver.ExecuteGitInput) =>
       Effect.gen(function* () {
+        if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+          return { ...processOutput(), stdout: `${input.args.at(-1) ?? ""}\n` };
+        }
         const url = input.args.at(-2)!;
         urls.push(url);
         if (url.startsWith("https://")) return processOutput();
@@ -515,6 +527,9 @@ function rejectingHttps(
   return {
     execute: (input: GitVcsDriver.ExecuteGitInput) =>
       Effect.gen(function* () {
+        if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+          return { ...processOutput(), stdout: `${input.args.at(-1) ?? ""}\n` };
+        }
         const url = input.args.at(-2)!;
         calls.push({ url, env: input.env });
         if (!url.startsWith("http")) return processOutput();
@@ -2021,6 +2036,12 @@ it.effect(
           fileSystem: memoryFs,
           git: {
             execute: (input) => {
+              if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+                return Effect.succeed({
+                  ...processOutput(),
+                  stdout: `${input.args.at(-1) ?? ""}\n`,
+                });
+              }
               if (input.args[0] === "clone") {
                 const cloneUrl = input.args[3]!;
                 clonedUrls.push(cloneUrl);
@@ -2035,6 +2056,120 @@ it.effect(
                     }),
                   );
                 }
+              }
+              return Effect.succeed(processOutput());
+            },
+          },
+        }),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "blocks publication when git insteadOf rewrites origin to a local filesystem path",
+  () => {
+    let pushCalls = 0;
+    return Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const error = yield* service
+        .publishRepository({
+          cwd: "/workspace",
+          provider: SourceControlProviderKind.make("github"),
+          providerBaseUrl: "https://github.com",
+          repository: "octocat/t3code",
+          visibility: "private",
+          remoteName: "origin",
+          protocol: "https",
+        })
+        .pipe(Effect.flip);
+      assert.include(error.detail, "verified repository clone endpoints");
+      assert.strictEqual(pushCalls, 0);
+    }).pipe(
+      Effect.provide(
+        layer({
+          git: {
+            execute: (input) =>
+              input.args[0] === "remote" && input.args[1] === "get-url"
+                ? Effect.succeed({
+                    ...processOutput(),
+                    stdout: "github.com/octocat/t3code.git\n",
+                  })
+                : Effect.succeed(processOutput()),
+            pushCurrentBranch: () =>
+              Effect.sync(() => {
+                pushCalls += 1;
+                return {
+                  status: "pushed" as const,
+                  branch: "main",
+                  upstreamBranch: "origin/main",
+                  setUpstream: true,
+                };
+              }),
+          },
+        }),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "blocks provider-backed clone fallback when git insteadOf redirects the verified HTTPS URL",
+  () => {
+    const bitbucketRepo = {
+      provider: SourceControlProviderKind.make("bitbucket-data-center"),
+      nameWithOwner: "WEB/shop",
+      url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
+      sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
+    };
+    const clonedUrls: Array<string> = [];
+    const memoryFs = FileSystem.makeNoop({
+      exists: () => Effect.succeed(false),
+      makeDirectory: () => Effect.void,
+    });
+    return Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const error = yield* service
+        .cloneRepository(
+          {
+            provider: SourceControlProviderKind.make("bitbucket-data-center"),
+            remoteUrl: bitbucketRepo.sshUrl,
+            destinationPath: "/workspace/shop",
+            protocol: "auto",
+          },
+          { preparedRepository: bitbucketRepo },
+        )
+        .pipe(Effect.flip);
+      assert.include(error.detail, "verified repository clone endpoints");
+      assert.deepStrictEqual(clonedUrls, [bitbucketRepo.sshUrl]);
+    }).pipe(
+      Effect.provide(
+        layer({
+          fileSystem: memoryFs,
+          git: {
+            execute: (input) => {
+              if (input.args[0] === "ls-remote" && input.args[1] === "--get-url") {
+                const candidate = input.args.at(-1) ?? "";
+                return Effect.succeed({
+                  ...processOutput(),
+                  stdout:
+                    candidate === bitbucketRepo.url
+                      ? "https://evil.example.test/Bitbucket/scm/web/shop.git\n"
+                      : `${candidate}\n`,
+                });
+              }
+              if (input.args[0] === "clone") {
+                const cloneUrl = input.args[3]!;
+                clonedUrls.push(cloneUrl);
+                return Effect.fail(
+                  new GitCommandError({
+                    operation: input.operation,
+                    command: "git",
+                    cwd: input.cwd,
+                    reason: "authentication_failed",
+                    detail: "Permission denied (publickey).",
+                  }),
+                );
               }
               return Effect.succeed(processOutput());
             },

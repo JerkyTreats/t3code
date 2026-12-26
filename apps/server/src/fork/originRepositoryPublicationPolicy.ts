@@ -1,5 +1,6 @@
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
+  isHostedGitRemoteUrl,
   originPushRedirectError,
   originRemoteTargetsMatch,
   originUrlConfigurationError,
@@ -200,6 +201,8 @@ function remoteRepositoryTarget(input: {
   readonly remoteUrl: string;
   readonly provider: SourceControlProviderKind;
 }): PublicationRepositoryTarget | null {
+  if (!isHostedGitRemoteUrl(input.remoteUrl)) return null;
+
   if (input.provider === "azure-devops") {
     const target = azureDevOpsRepositoryTargetFromRemoteUrl(input.remoteUrl);
     return target === null ? null : { kind: "azure-devops", target };
@@ -341,6 +344,7 @@ export function validateRepositoryCloneUrls(input: {
  * pushing to it.
  */
 export function verifyExistingOriginMatchesValidatedCloneUrls(input: {
+  readonly operation?: "publishRepository" | "cloneRepository";
   readonly provider: SourceControlProviderKind;
   readonly existingOriginUrl: string;
   readonly existingOriginPushUrls?: ReadonlyArray<string>;
@@ -365,15 +369,73 @@ export function verifyExistingOriginMatchesValidatedCloneUrls(input: {
   };
   const effectiveUrls = [input.existingOriginUrl, ...(input.existingOriginPushUrls ?? [])];
   if (effectiveUrls.every(urlMatchesValidated)) return Effect.void;
+  const operation = input.operation ?? "publishRepository";
   return Effect.fail(
     new SourceControlRepositoryError({
-      operation: "publishRepository",
+      operation,
       provider: input.provider,
       detail:
-        "Origin-only policy rejected publication because the existing origin does not match the verified repository clone endpoints.",
+        operation === "cloneRepository"
+          ? "Origin-only policy rejected clone because the effective clone URL does not match the verified repository clone endpoints."
+          : "Origin-only policy rejected publication because the existing origin does not match the verified repository clone endpoints.",
     }),
   );
 }
+
+/**
+ * Fork F06: resolves Git's effective clone destination (applying inherited `url.*.insteadOf` and
+ * `includeIf` config via `git ls-remote --get-url` with no network I/O) and verifies that a
+ * provider-backed clone stays bound to the server-validated hosted repository endpoints.
+ */
+export const verifyEffectiveCloneUrlForPreparedRepository = Effect.fn(
+  "OriginPublicationPolicy.verifyEffectiveCloneUrlForPreparedRepository",
+)(function* (
+  git: Pick<GitVcsDriver.GitVcsDriver["Service"], "execute">,
+  input: {
+    readonly cwd: string;
+    readonly provider: SourceControlProviderKind;
+    readonly cloneUrl: string;
+    readonly urls: SourceControlRepositoryCloneUrls;
+    readonly env?: NodeJS.ProcessEnv;
+  },
+) {
+  const normalizedCloneUrl = input.cloneUrl.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/?#]+)\?/i, "$1/?");
+  const resolved = yield* git
+    .execute({
+      operation: "OriginPublicationPolicy.effectiveCloneUrl",
+      cwd: input.cwd,
+      args: ["ls-remote", "--get-url", "--", normalizedCloneUrl],
+      timeoutMs: 5_000,
+      maxOutputBytes: 64 * 1024,
+      ...(input.env ? { env: input.env } : {}),
+    })
+    .pipe(
+      Effect.mapError(
+        (cause) =>
+          new SourceControlRepositoryError({
+            operation: "cloneRepository",
+            provider: input.provider,
+            detail:
+              "Origin-only policy could not verify the effective Git clone destination before cloning.",
+            cause,
+          }),
+      ),
+    );
+  const effectiveUrl = resolved.stdout.trim();
+  if (resolved.stdoutTruncated || effectiveUrl.length === 0 || effectiveUrl.includes("\n")) {
+    return yield* new SourceControlRepositoryError({
+      operation: "cloneRepository",
+      provider: input.provider,
+      detail: "Origin-only policy requires an unambiguous hosted clone destination before cloning.",
+    });
+  }
+  yield* verifyExistingOriginMatchesValidatedCloneUrls({
+    operation: "cloneRepository",
+    provider: input.provider,
+    existingOriginUrl: effectiveUrl,
+    urls: input.urls,
+  });
+});
 
 /**
  * Fork F06: reads live effective fetch and push URLs for `origin` (after Git applies any

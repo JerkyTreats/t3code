@@ -49,6 +49,19 @@ describe("origin Git policy independently of the driver host", () => {
         "https://acme.test:8443/Bitbucket/scm/web/shop.git",
       ),
     );
+    assert.isNull(
+      originUrlConfigurationError(
+        "https://gitlab.com/scm/team/shop.git",
+        "git@gitlab.com:scm/team/shop.git",
+      ),
+    );
+    assert.include(
+      originUrlConfigurationError(
+        "https://github.com/octocat/t3code.git",
+        "github.com/octocat/t3code.git",
+      )!,
+      "push URL differs",
+    );
     assert.isNotNull(originPushRedirectError("upstream", "origin"));
     assert.isNotNull(originPushRedirectError("", "upstream"));
   });

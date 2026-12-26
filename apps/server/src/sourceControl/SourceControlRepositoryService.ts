@@ -32,6 +32,7 @@ import {
   requireCloneProviderEndpoint,
   validateProviderEndpoint,
   validateRepositoryCloneUrls,
+  verifyEffectiveCloneUrlForPreparedRepository,
   verifyExistingOriginMatchesValidatedCloneUrls,
   verifyLiveOriginMatchesValidatedCloneUrls,
 } from "../fork/originRepositoryPublicationPolicy.ts";
@@ -587,15 +588,14 @@ export const make = Effect.gen(function* () {
       preparedRepository === basePrepared.repository
         ? basePrepared
         : { ...basePrepared, repository: preparedRepository };
+    const effectiveProvider =
+      prepared.repository?.provider ?? input.provider ?? SourceControlProviderKind.make("unknown");
     const candidate = fallbackClone(input, prepared);
     // Fork F06: a fallback clone must stay on the validated clone target.
     const fallback =
       candidate !== null &&
       originCloneRetryUrl({
-        provider:
-          prepared.repository?.provider ??
-          input.provider ??
-          SourceControlProviderKind.make("unknown"),
+        provider: effectiveProvider,
         cloneUrl: prepared.cloneUrl,
         retryUrl: candidate.url,
         validatedHttpsUrl:
@@ -605,6 +605,20 @@ export const make = Effect.gen(function* () {
       }) !== null
         ? candidate
         : null;
+    const verifyPreparedCloneTarget = (
+      cloneUrl: string,
+      env: NodeJS.ProcessEnv,
+    ): Effect.Effect<void, SourceControlRepositoryError> =>
+      prepared.repository === null
+        ? Effect.void
+        : verifyEffectiveCloneUrlForPreparedRepository(git, {
+            cwd: path.dirname(prepared.destinationPath),
+            provider: effectiveProvider,
+            cloneUrl,
+            urls: prepared.repository,
+            env,
+          });
+    yield* verifyPreparedCloneTarget(prepared.cloneUrl, CLONE_ENV);
     const primary = runClone(input, prepared.destinationPath, prepared.cloneUrl, options).pipe(
       Effect.as(prepared.remoteUrl),
     );
@@ -613,25 +627,31 @@ export const make = Effect.gen(function* () {
       : primary.pipe(
           Effect.catchIf(
             (error) => isRetryableFallbackError(fallback, error),
-            (primaryError) =>
-              runClone(
-                input,
-                prepared.destinationPath,
-                fallback.url,
-                options,
-                fallback.protocol === "ssh" ? SSH_FALLBACK_ENV : CLONE_ENV,
-              ).pipe(
-                Effect.as(redactRemoteUrl(fallback.url)),
-                Effect.mapError(
-                  (fallbackError) =>
-                    new SourceControlRepositoryError({
-                      operation: "cloneRepository",
-                      provider: primaryError.provider,
-                      detail: fallbackFailureDetail(fallback, primaryError, fallbackError),
-                      cause: fallbackError.cause,
-                    }),
+            (primaryError) => {
+              const fallbackEnv = fallback.protocol === "ssh" ? SSH_FALLBACK_ENV : CLONE_ENV;
+              return verifyPreparedCloneTarget(fallback.url, fallbackEnv).pipe(
+                Effect.flatMap(() =>
+                  runClone(
+                    input,
+                    prepared.destinationPath,
+                    fallback.url,
+                    options,
+                    fallbackEnv,
+                  ).pipe(
+                    Effect.as(redactRemoteUrl(fallback.url)),
+                    Effect.mapError(
+                      (fallbackError) =>
+                        new SourceControlRepositoryError({
+                          operation: "cloneRepository",
+                          provider: primaryError.provider,
+                          detail: fallbackFailureDetail(fallback, primaryError, fallbackError),
+                          cause: fallbackError.cause,
+                        }),
+                    ),
+                  ),
                 ),
-              ),
+              );
+            },
           ),
         );
 

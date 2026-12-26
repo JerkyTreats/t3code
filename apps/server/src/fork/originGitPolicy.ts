@@ -1,6 +1,7 @@
 import { GitCommandError } from "@t3tools/contracts/git";
 import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { parseBitbucketDataCenterOriginRemote } from "@t3tools/source-control-bitbucket-data-center/shared/definition";
+import { builtInSourceControlDefinitions } from "@t3tools/source-control-definitions/registry";
 import * as Effect from "effect/Effect";
 import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
 import {
@@ -26,15 +27,37 @@ const gitCommandContext = (input: {
 });
 
 /**
+ * Fork F06: returns true only for explicit hosted Git remote URLs (`https://`, `http://`,
+ * `ssh://`, `git://`, or SCP `user@host:owner/repo`), rejecting local filesystem paths and
+ * `file://` URLs that generic normalization would otherwise leave unchanged.
+ */
+export function isHostedGitRemoteUrl(remoteUrl: string): boolean {
+  const trimmed = remoteUrl.trim();
+  if (/^(?:ssh|https?|git):\/\//iu.test(trimmed)) {
+    try {
+      const url = new URL(trimmed);
+      return url.hostname.length > 0;
+    } catch {
+      return false;
+    }
+  }
+  return /^[a-zA-Z0-9._-]+@[^:/\s]+:[^/\s]+(?:\/[^/\s]+)+$/u.test(trimmed);
+}
+
+/**
  * Fork F06: compares two Git remote URLs for mutation equivalence, preserving non-default ports,
- * exact case sensitivity of Bitbucket Data Center HTTP installation mount paths, and strict
- * transport equivalence for Bitbucket Data Center identities.
+ * hosted-vs-local separation, exact case sensitivity of Bitbucket Data Center HTTP installation
+ * mount paths, and strict transport equivalence for Bitbucket Data Center identities without
+ * penalizing unrelated providers that happen to host a `/scm/` namespace.
  */
 export function originRemoteTargetsMatch(
   expectedUrl: string,
   liveUrl: string,
   options?: { readonly provider?: SourceControlProviderKind },
 ): boolean {
+  if (isHostedGitRemoteUrl(expectedUrl) !== isHostedGitRemoteUrl(liveUrl)) {
+    return false;
+  }
   const expectedTarget = normalizeGitRemoteMutationTarget(expectedUrl);
   if (!expectedTarget || normalizeGitRemoteMutationTarget(liveUrl) !== expectedTarget) {
     return false;
@@ -58,12 +81,31 @@ export function originRemoteTargetsMatch(
     }
     return false;
   }
+  if (options?.provider !== undefined && options.provider !== "unknown") {
+    return true;
+  }
+  const recognizedExpected = builtInSourceControlDefinitions.recognizeRemote(expectedUrl);
+  const recognizedLive = builtInSourceControlDefinitions.recognizeRemote(liveUrl);
+  const isKnownNonBitbucket = (kind: SourceControlProviderKind | undefined) =>
+    kind !== undefined && kind !== "unknown" && kind !== "bitbucket-data-center";
+  if (isKnownNonBitbucket(recognizedExpected?.kind) || isKnownNonBitbucket(recognizedLive?.kind)) {
+    return true;
+  }
   if (expectedBitbucket?.transport === "http" || liveBitbucket?.transport === "http") {
-    return (
-      expectedBitbucket?.transport === "http" &&
-      liveBitbucket?.transport === "http" &&
-      liveBitbucket.mount === expectedBitbucket.mount
-    );
+    const bothHttp =
+      /^https?:\/\//iu.test(expectedUrl.trim()) && /^https?:\/\//iu.test(liveUrl.trim());
+    const hasBitbucketSignal =
+      recognizedExpected?.kind === "bitbucket-data-center" ||
+      recognizedLive?.kind === "bitbucket-data-center" ||
+      (expectedBitbucket?.transport === "http" && expectedBitbucket.mount.length > 0) ||
+      (liveBitbucket?.transport === "http" && liveBitbucket.mount.length > 0);
+    if (bothHttp || hasBitbucketSignal) {
+      return (
+        expectedBitbucket?.transport === "http" &&
+        liveBitbucket?.transport === "http" &&
+        liveBitbucket.mount === expectedBitbucket.mount
+      );
+    }
   }
   return true;
 }
