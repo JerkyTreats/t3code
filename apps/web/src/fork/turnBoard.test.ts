@@ -433,4 +433,62 @@ describe("layoutTurns prevents overlapping and leapfrogging turns", () => {
       y: a.y - TURN_GAP_PX - older.height,
     });
   });
+
+  it("lands a new turn below unloaded history instead of jumping back to y = 0 on top of older turns", () => {
+    const older = layoutTurns([], [measured("old-1", 400), measured("old-2", 500)]);
+    const old2 = boxFor(older, "old-2");
+    const next = layoutTurns(older, [measured("new-turn", 300)]);
+    expect(boxFor(next, "new-turn").y).toBe(old2.y + old2.height + TURN_GAP_PX);
+  });
+
+  it("self-heals overlapping or below-spine unloaded in-column turns above mounted turns while keeping dragged turns put", () => {
+    const older1: BoardBox = {
+      key: "old-1",
+      turnId: "old-1",
+      requestedWidth: null,
+      x: -TURN_COLUMN_WIDTH_PX / 2,
+      y: 0,
+      width: TURN_COLUMN_WIDTH_PX,
+      height: 400,
+    };
+    const older2: BoardBox = {
+      key: "old-2",
+      turnId: "old-2",
+      requestedWidth: null,
+      x: -TURN_COLUMN_WIDTH_PX / 2,
+      y: 600,
+      width: TURN_COLUMN_WIDTH_PX,
+      height: 500,
+    };
+    const draggedOld: BoardBox = {
+      key: "old-dragged",
+      turnId: "old-dragged",
+      requestedWidth: null,
+      x: 1000,
+      y: 800,
+      width: TURN_COLUMN_WIDTH_PX,
+      height: 300,
+    };
+    const mounted: BoardBox = {
+      key: "cur",
+      turnId: "cur",
+      requestedWidth: null,
+      x: -TURN_COLUMN_WIDTH_PX / 2,
+      y: 0,
+      width: TURN_COLUMN_WIDTH_PX,
+      height: 300 + 2 * TURN_INSET_PX,
+    };
+    const healed = layoutTurns(
+      [older1, older2, draggedOld, mounted],
+      [measured("thread-start", 200), measured("cur", 300)],
+    );
+    const prefix = boxFor(healed, "thread-start");
+    const cur = boxFor(healed, "cur");
+    const h2 = boxFor(healed, "old-2");
+    const h1 = boxFor(healed, "old-1");
+    expect(prefix.y + prefix.height + TURN_GAP_PX).toBe(cur.y);
+    expect(h2.y + h2.height + TURN_GAP_PX).toBeLessThanOrEqual(prefix.y);
+    expect(h1.y + h1.height + TURN_GAP_PX).toBeLessThanOrEqual(h2.y);
+    expect(boxFor(healed, "old-dragged")).toMatchObject({ x: 1000, y: 800 });
+  });
 });

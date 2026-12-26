@@ -22,6 +22,7 @@ function Fixture(props: {
   board: ReturnType<typeof createTurnBoard>;
   rows: ReadonlyArray<MessagesTimelineRow>;
   onFollowChange: (following: boolean) => void;
+  onLoadEarlier?: (() => void) | undefined;
 }) {
   return (
     <div
@@ -52,6 +53,7 @@ function Fixture(props: {
           footer={null}
           onFollowChange={props.onFollowChange}
           onReady={() => {}}
+          onLoadEarlier={props.onLoadEarlier}
         />
       </div>
     </div>
@@ -150,5 +152,90 @@ describe("TurnCards on the board", () => {
     await vi.waitFor(() =>
       expect(localStorage.getItem("t3code:demo:turn-board:fixture")).toContain("t3Turn"),
     );
+  });
+
+  it("lets clicks reach a visible bottom terminal drawer over the board, and pass through when inert", async () => {
+    await page.viewport(1200, 700);
+    const onHide = vi.fn();
+
+    function DrawerFixture({ visible, marking = false }: { visible: boolean; marking?: boolean }) {
+      return (
+        <div
+          className="board-chrome pointer-events-none relative flex flex-col"
+          data-board-root="true"
+          data-board-marking={marking ? "" : undefined}
+          style={{ width: 1200, height: 700, overflow: "hidden" }}
+        >
+          <ExcalidrawBoard
+            draft={false}
+            storageId="drawer-hit-test"
+            turnBoard={createTurnBoard()}
+            canvasThread={null}
+          />
+          <div className="flex-1" />
+          <div inert={!visible} className="grid shrink-0 overflow-clip">
+            <div className="min-h-0 overflow-clip">
+              <aside
+                data-thread-terminal-drawer
+                data-terminal-owner="drawer"
+                className="relative z-45 flex h-40 items-start justify-end bg-background p-2"
+              >
+                <button type="button" data-testid="hide-terminal" onClick={onHide}>
+                  Hide Terminal
+                </button>
+              </aside>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    await using screen = await render(<DrawerFixture visible />);
+    await vi.waitFor(() => expect(interactiveCanvas()).not.toBeNull());
+
+    const button = screen.container.querySelector<HTMLButtonElement>(
+      '[data-testid="hide-terminal"]',
+    )!;
+    const rect = button.getBoundingClientRect();
+    expect(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)).toBe(
+      button,
+    );
+    await userEvent.click(button);
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    await screen.rerender(<DrawerFixture visible marking />);
+    expect(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)).toBe(
+      button,
+    );
+
+    await screen.rerender(<DrawerFixture visible={false} />);
+    expect(
+      document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
+    ).not.toBe(button);
+  });
+
+  it("requests earlier history when panning up past the topmost loaded turn", async () => {
+    await page.viewport(1400, 900);
+    const board = createTurnBoard();
+    const onLoadEarlier = vi.fn();
+    await using _screen = await render(
+      <Fixture
+        board={board}
+        rows={[userRow("latest-1"), userRow("latest-2")]}
+        onFollowChange={() => {}}
+        onLoadEarlier={onLoadEarlier}
+      />,
+    );
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-turn-card="latest-2"]')).toHaveProperty(
+        "dataset.placed",
+        "true",
+      );
+      expect(interactiveCanvas()).not.toBeNull();
+    });
+
+    const card = document.querySelector('[data-turn-card="latest-2"]')!;
+    card.dispatchEvent(new WheelEvent("wheel", { deltaY: -800, bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(onLoadEarlier).toHaveBeenCalled(), { timeout: 2000 });
   });
 });

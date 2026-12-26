@@ -3008,6 +3008,14 @@ code {
   pointer-events: auto;
 }
 
+.board-chrome [data-thread-terminal-drawer][data-terminal-owner="drawer"] {
+  pointer-events: auto;
+}
+
+.board-chrome [inert] [data-thread-terminal-drawer][data-terminal-owner="drawer"] {
+  pointer-events: none;
+}
+
 /* Each piece follows its Excalidraw box once the board has published one. */
 .board-chrome[data-board-frames] [data-board-piece="composer"] {
   position: absolute;

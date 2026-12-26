@@ -53,10 +53,12 @@ export function TurnCards(props: {
   readonly footer: ReactNode;
   readonly onFollowChange: (following: boolean) => void;
   readonly onReady: () => void;
+  readonly onLoadEarlier?: (() => void) | undefined;
 }) {
-  const { board } = props;
+  const { board, onLoadEarlier } = props;
   const onFollowChange = useStableCallback(props.onFollowChange);
   const onReady = useStableCallback(props.onReady);
+  const loadEarlier = useStableCallback(() => onLoadEarlier?.());
   const turns = groupRowsByTurn(props.rows);
   const layerRef = useRef<HTMLDivElement | null>(null);
   const cardNodes = useRef(new Map<string, HTMLElement>());
@@ -77,12 +79,14 @@ export function TurnCards(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the timeline to the board's camera and reports the list ready once
   useLayoutEffect(() => {
     board.setFollowListener(onFollowChange);
+    board.setEarlierHistoryLoader(loadEarlier);
     onReady();
     return () => {
       board.setFollowListener(null);
+      board.setEarlierHistoryLoader(null);
       board.publish(null, []);
     };
-  }, [board, onFollowChange, onReady]);
+  }, [board, loadEarlier, onFollowChange, onReady]);
 
   return (
     <div ref={layerRef} className="turn-layer" data-turn-layer>

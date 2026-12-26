@@ -119,6 +119,7 @@ import { type SketchBox, sketchAreas, sketchFrame } from "./sketchAreas";
 import {
   layoutTurns,
   resetTurnLayout,
+  THREAD_START_TURN_ID,
   TURN_INSET_PX,
   type BoardBox,
   type TurnBoard,
@@ -444,8 +445,17 @@ function withAnchor(customData: BoardElement["customData"], anchor: TurnAnchor |
  * take the height of their text first, so the layout makes room for what they really show.
  */
 function reconcileTurns(api: ExcalidrawImperativeAPI, turnBoard: TurnBoard) {
+  const measured = measureCards(turnBoard);
+  // A hidden or unlaid-out turn measures 0 px; reconciling it would collapse saved boxes to 24 px.
+  if (measured.some((turn) => turn.height === 0)) return;
+  const activeTurnIds = new Set(measured.map((turn) => turn.id));
   const all = api.getSceneElementsIncludingDeleted();
-  const live = all.filter((element) => !element.isDeleted || asBoardBox(element).turnId !== null);
+  const hasPrefixTurn = activeTurnIds.has(THREAD_START_TURN_ID);
+  const live = all.filter((element) => {
+    const { turnId } = asBoardBox(element);
+    if (turnId === THREAD_START_TURN_ID && !hasPrefixTurn) return false;
+    return !element.isDeleted || (turnId !== null && activeTurnIds.has(turnId));
+  });
   const fitted = fittedCardHeights(turnBoard.layer(), TURN_INSET_PX);
   const boxes = live.map((element) => {
     const box = asBoardBox(element);
@@ -457,10 +467,16 @@ function reconcileTurns(api: ExcalidrawImperativeAPI, turnBoard: TurnBoard) {
     return grows || shrinks ? { ...box, height, grew: grows } : box;
   });
   const titles = new Map(turnBoard.cards().map((card) => [card.id, card.title]));
-  const placed = layoutTurns(boxes, measureCards(turnBoard));
+  const placed = layoutTurns(boxes, measured);
   const byKey = new Map(placed.map((box) => [box.key, box]));
   let changed = false;
   const elements = all.map((element) => {
+    const { turnId: existingTurnId } = asBoardBox(element);
+    if (existingTurnId === THREAD_START_TURN_ID && !hasPrefixTurn) {
+      if (element.isDeleted) return element;
+      changed = true;
+      return newElementWith(element, { isDeleted: true });
+    }
     const box = byKey.get(element.id);
     if (box === undefined) return element;
     const restored = element.isDeleted && box.turnId !== null;
@@ -993,7 +1009,16 @@ export default function ExcalidrawBoard({
   const syncTurns = useStableCallback(() => {
     const board = boardRef.current;
     const root = boardRootOf(board);
-    if (!api || !board || !root || api.getAppState().isLoading) return;
+    if (
+      !api ||
+      !board ||
+      !root ||
+      api.getAppState().isLoading ||
+      board.clientWidth === 0 ||
+      board.clientHeight === 0
+    ) {
+      return;
+    }
     if (workspaceMode) {
       fitMarkdownCards(api, turnBoard.layer());
       const view = api.getAppState();
@@ -1285,6 +1310,16 @@ export default function ExcalidrawBoard({
     const target = latestTurnCamera(api, turnBoard, root, view);
     if (target) {
       setFollowing(Math.abs(target.scrollY - scrollY) * zoom.value < FOLLOW_TOLERANCE_PX);
+    }
+    const firstTurnId = turnBoard.cards()[0]?.id;
+    const firstBox =
+      firstTurnId === undefined ? undefined : turnBoxesOf(api.getSceneElements()).get(firstTurnId);
+    if (firstBox !== undefined) {
+      const viewportTop = -scrollY;
+      const viewportHeight = board.getBoundingClientRect().height / zoom.value;
+      if (viewportTop <= firstBox.y + viewportHeight * 0.5) {
+        turnBoard.requestEarlierHistory();
+      }
     }
   };
 

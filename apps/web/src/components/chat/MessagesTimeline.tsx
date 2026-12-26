@@ -1959,6 +1959,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 footer={timelineListFooter}
                 onFollowChange={onIsAtEndChange}
                 onReady={handleListLoad}
+                onLoadEarlier={
+                  historyControls?.hasMoreHistory &&
+                  !historyControls.loading &&
+                  historyControls.error === null
+                    ? () => historyControls.onLoadEarlier()
+                    : undefined
+                }
               />
             ) : (
               <>

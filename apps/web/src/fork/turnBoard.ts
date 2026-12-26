@@ -35,6 +35,9 @@ export interface TurnBoard {
   /** How many of the reader's marks the agent has not seen, so the composer can send them alone. */
   readonly reportPendingNotes: (count: number) => void;
   readonly setPendingNotesListener: (listener: ((count: number) => void) | null) => void;
+  /** Asks the timeline to load the next older page of history when the reader pans above loaded turns. */
+  readonly requestEarlierHistory: () => void;
+  readonly setEarlierHistoryLoader: (loader: (() => void) | null) => void;
 }
 
 function sameCards(left: ReadonlyArray<TurnCard>, right: ReadonlyArray<TurnCard>) {
@@ -56,6 +59,7 @@ export function createTurnBoard(): TurnBoard {
   let pan = () => {};
   let followListener: ((following: boolean) => void) | null = null;
   let pendingNotesListener: ((count: number) => void) | null = null;
+  let earlierHistoryLoader: (() => void) | null = null;
   const listeners = new Set<() => void>();
   return {
     layer: () => layer,
@@ -81,6 +85,10 @@ export function createTurnBoard(): TurnBoard {
     reportPendingNotes: (count) => pendingNotesListener?.(count),
     setPendingNotesListener: (listener) => {
       pendingNotesListener = listener;
+    },
+    requestEarlierHistory: () => earlierHistoryLoader?.(),
+    setEarlierHistoryLoader: (loader) => {
+      earlierHistoryLoader = loader;
     },
   };
 }
@@ -131,21 +139,17 @@ function widthFor(requestedWidth: number | null) {
 }
 
 /**
- * A new turn lands under whatever sits in the column, so it never covers a mark. Stale unloaded
- * turn boxes (not in the currently mounted turns) are skipped once mounted turns exist, because
- * pagination only unloads older history and a corrupted old box must not hijack new turn landing.
+ * Lands a new turn below the column. Ignores unloaded turns once a mounted turn already sits in
+ * the column; otherwise keeps them as the floor so a fresh paginated window does not land at y = 0.
  */
 function landingY(boxes: ReadonlyArray<BoardBox>, activeTurnIds: ReadonlySet<string>) {
   const edge = TURN_COLUMN_WIDTH_PX / 2;
-  const ignoreUnloaded = activeTurnIds.size > 0;
-  const bottoms = boxes
-    .filter(
-      (box) =>
-        box.x < edge &&
-        box.x + box.width > -edge &&
-        (!ignoreUnloaded || box.turnId === null || activeTurnIds.has(box.turnId)),
-    )
-    .map((box) => box.y + box.height);
+  const inLane = boxes.filter((box) => box.x < edge && box.x + box.width > -edge);
+  const hasMountedBox = inLane.some((box) => box.turnId !== null && activeTurnIds.has(box.turnId));
+  const relevant = hasMountedBox
+    ? inLane.filter((box) => box.turnId === null || activeTurnIds.has(box.turnId))
+    : inLane;
+  const bottoms = relevant.map((box) => box.y + box.height);
   return bottoms.length === 0 ? 0 : Math.max(...bottoms) + TURN_GAP_PX;
 }
 
@@ -292,6 +296,25 @@ export function layoutTurns(
       if (inColumn(existing) && firstReal !== undefined) {
         existing.y = firstReal.y - height - TURN_GAP_PX;
       }
+    }
+  }
+
+  // Phase E: keep in-column unloaded (older) turn boxes above the topmost mounted in-column turn
+  // so neither a stale saved layout nor a paginated `thread-start` prefix can overlap or leave
+  // ghost boxes lingering below mounted turns. Dragged off-column turns stay where the user put them.
+  const mountedInColumn = placed.filter(
+    (box) => box.turnId !== null && activeTurnIds.has(box.turnId) && inColumn(box),
+  );
+  if (mountedInColumn.length > 0) {
+    let ceiling = Math.min(...mountedInColumn.map((box) => box.y)) - TURN_GAP_PX;
+    const unloadedInColumn = placed
+      .filter((box) => box.turnId !== null && !activeTurnIds.has(box.turnId) && inColumn(box))
+      .toSorted((left, right) => right.y - left.y);
+    for (const box of unloadedInColumn) {
+      if (box.y + box.height > ceiling) {
+        box.y = ceiling - box.height;
+      }
+      ceiling = Math.min(ceiling, box.y) - TURN_GAP_PX;
     }
   }
 
