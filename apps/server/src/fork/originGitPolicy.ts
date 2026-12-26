@@ -1,4 +1,5 @@
 import { GitCommandError } from "@t3tools/contracts/git";
+import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { parseBitbucketDataCenterOriginRemote } from "@t3tools/source-control-bitbucket-data-center/shared/definition";
 import * as Effect from "effect/Effect";
 import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
@@ -25,26 +26,44 @@ const gitCommandContext = (input: {
 });
 
 /**
- * Fork F06: compares two Git remote URLs for mutation equivalence, preserving non-default ports
- * and exact case sensitivity of Bitbucket Data Center HTTP installation mount paths.
+ * Fork F06: compares two Git remote URLs for mutation equivalence, preserving non-default ports,
+ * exact case sensitivity of Bitbucket Data Center HTTP installation mount paths, and strict
+ * transport equivalence for Bitbucket Data Center identities.
  */
-export function originRemoteTargetsMatch(expectedUrl: string, liveUrl: string): boolean {
+export function originRemoteTargetsMatch(
+  expectedUrl: string,
+  liveUrl: string,
+  options?: { readonly provider?: SourceControlProviderKind },
+): boolean {
   const expectedTarget = normalizeGitRemoteMutationTarget(expectedUrl);
   if (!expectedTarget || normalizeGitRemoteMutationTarget(liveUrl) !== expectedTarget) {
     return false;
   }
   const expectedBitbucket = parseBitbucketDataCenterOriginRemote(expectedUrl);
   const liveBitbucket = parseBitbucketDataCenterOriginRemote(liveUrl);
+  if (options?.provider === "bitbucket-data-center") {
+    if (expectedBitbucket === null || liveBitbucket === null) return false;
+    if (expectedBitbucket.canonicalRepository !== liveBitbucket.canonicalRepository) return false;
+    if (expectedBitbucket.transport === "http" && liveBitbucket.transport === "http") {
+      return (
+        expectedBitbucket.authority === liveBitbucket.authority &&
+        expectedBitbucket.mount === liveBitbucket.mount
+      );
+    }
+    if (expectedBitbucket.transport === "ssh" && liveBitbucket.transport === "ssh") {
+      return (
+        expectedBitbucket.hostname === liveBitbucket.hostname &&
+        expectedBitbucket.port === liveBitbucket.port
+      );
+    }
+    return false;
+  }
   if (expectedBitbucket?.transport === "http" || liveBitbucket?.transport === "http") {
-    if (expectedBitbucket?.transport === "http" && liveBitbucket?.transport === "http") {
-      return liveBitbucket.mount === expectedBitbucket.mount;
-    }
-    // Fail closed if either HTTP side failed strict Bitbucket parsing (e.g. empty path segments
-    // like `/bitbucket//scm/...`) rather than falling back to lowercased generic normalization.
-    const otherUrl = expectedBitbucket?.transport === "http" ? liveUrl : expectedUrl;
-    if (/^https?:\/\//iu.test(otherUrl.trim())) {
-      return false;
-    }
+    return (
+      expectedBitbucket?.transport === "http" &&
+      liveBitbucket?.transport === "http" &&
+      liveBitbucket.mount === expectedBitbucket.mount
+    );
   }
   return true;
 }

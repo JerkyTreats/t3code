@@ -69,6 +69,7 @@ function layer(input: {
   readonly fileSystem?: FileSystem.FileSystem;
 }) {
   const provider = input.provider ?? makeProvider();
+  let configuredOriginUrl: string | null = null;
   const baseGitLayer = GitVcsDriver.layer.pipe(
     Layer.provide(VcsProcess.layer),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -93,12 +94,28 @@ function layer(input: {
         Effect.map(GitVcsDriver.GitVcsDriver, (base) =>
           GitVcsDriver.GitVcsDriver.of({
             ...base,
-            execute: (call) =>
-              call.args[0] === "remote" && call.args[1] === "get-url" && input.git?.readConfigValue
-                ? input.git
+            execute: (call) => {
+              if (
+                call.args[0] === "remote" &&
+                (call.args[1] === "add" || call.args[1] === "set-url") &&
+                call.args[2] === "origin" &&
+                call.args[3]
+              ) {
+                configuredOriginUrl = call.args[3];
+                return Effect.succeed(processOutput());
+              }
+              if (call.args[0] === "remote" && call.args[1] === "get-url") {
+                if (configuredOriginUrl !== null) {
+                  return Effect.succeed({ ...processOutput(), stdout: `${configuredOriginUrl}\n` });
+                }
+                if (input.git?.readConfigValue) {
+                  return input.git
                     .readConfigValue(call.cwd, "remote.origin.url")
-                    .pipe(Effect.map((url) => ({ ...processOutput(), stdout: url ?? "" })))
-                : Effect.succeed(processOutput()),
+                    .pipe(Effect.map((url) => ({ ...processOutput(), stdout: url ?? "" })));
+                }
+              }
+              return Effect.succeed(processOutput());
+            },
             readConfigValue: () => Effect.succeed(null),
             invalidateRefs: () => Effect.void,
             ensureRemote: () => Effect.succeed("origin"),
@@ -873,6 +890,9 @@ it.effect("publishes by creating the repository, adding a remote, and pushing up
               if (input.args[0] === "remote" && input.args[1] === "add") {
                 remoteCalls.push(input.args);
               }
+              if (input.args[0] === "remote" && input.args[1] === "get-url") {
+                return { ...processOutput(), stdout: `${CLONE_URLS.sshUrl}\n` };
+              }
               return processOutput();
             }),
           pushCurrentBranch: (cwd, _fallbackBranch, options) =>
@@ -895,6 +915,7 @@ it.effect("publishes by creating the repository, adding a remote, and pushing up
 it.effect("switches an auto-selected remote to HTTPS when the SSH push is refused", () => {
   const gitArgs: Array<ReadonlyArray<string>> = [];
   let pushAttempts = 0;
+  let currentRemoteUrl = "";
   return Effect.gen(function* () {
     const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
     const result = yield* service.publishRepository({
@@ -909,12 +930,19 @@ it.effect("switches an auto-selected remote to HTTPS when the SSH push is refuse
     assert.strictEqual(result.status, "pushed");
     assert.strictEqual(result.remoteUrl, CLONE_URLS.url);
     assert.strictEqual(pushAttempts, 2);
-    // Fork F06: publication preflight and the origin add precede the push and its HTTPS switch.
-    assert.deepStrictEqual(gitArgs.slice(-3), [
-      ["remote", "add", "origin", CLONE_URLS.sshUrl],
-      ["rev-parse", "--verify", "HEAD"],
-      ["remote", "set-url", "origin", CLONE_URLS.url],
-    ]);
+    // Fork F06: publication preflight, origin add + live verification, HEAD check, and HTTPS switch + live verification.
+    assert.deepStrictEqual(
+      gitArgs.filter(
+        (args) =>
+          (args[0] === "remote" && (args[1] === "add" || args[1] === "set-url")) ||
+          args[0] === "rev-parse",
+      ),
+      [
+        ["remote", "add", "origin", CLONE_URLS.sshUrl],
+        ["rev-parse", "--verify", "HEAD"],
+        ["remote", "set-url", "origin", CLONE_URLS.url],
+      ],
+    );
   }).pipe(
     Effect.provide(
       layer({
@@ -922,6 +950,16 @@ it.effect("switches an auto-selected remote to HTTPS when the SSH push is refuse
           execute: (input) =>
             Effect.sync(() => {
               gitArgs.push(input.args);
+              if (
+                input.args[0] === "remote" &&
+                (input.args[1] === "add" || input.args[1] === "set-url") &&
+                input.args[3]
+              ) {
+                currentRemoteUrl = input.args[3];
+              }
+              if (input.args[0] === "remote" && input.args[1] === "get-url") {
+                return { ...processOutput(), stdout: `${currentRemoteUrl}\n` };
+              }
               return processOutput();
             }),
           pushCurrentBranch: (cwd) => {
@@ -1220,7 +1258,9 @@ it.effect("does not reject the same repository path on another host during prefl
                   ...processOutput(),
                   stdout: "upstream\tgit@another.enterprise.test:octocat/t3code.git (fetch)\n",
                 })
-              : Effect.succeed(processOutput()),
+              : input.args[0] === "remote" && input.args[1] === "get-url"
+                ? Effect.succeed({ ...processOutput(), stdout: `${enterpriseUrls.sshUrl}\n` })
+                : Effect.succeed(processOutput()),
         },
       }),
     ),
@@ -1268,7 +1308,9 @@ it.effect("includes a non-default endpoint port in publication preflight matchin
                   stdout:
                     "upstream\tssh://git@git.enterprise.test:9443/octocat/t3code.git (fetch)\n",
                 })
-              : Effect.succeed(processOutput()),
+              : input.args[0] === "remote" && input.args[1] === "get-url"
+                ? Effect.succeed({ ...processOutput(), stdout: `${enterpriseUrls.sshUrl}\n` })
+                : Effect.succeed(processOutput()),
         },
       }),
     ),
@@ -1757,7 +1799,9 @@ it.effect("publish succeeds with status remote_added when the local repo has no 
                     detail: "fatal: Needed a single revision",
                   }),
                 )
-              : Effect.succeed(processOutput()),
+              : input.args[0] === "remote" && input.args[1] === "get-url"
+                ? Effect.succeed({ ...processOutput(), stdout: `${CLONE_URLS.sshUrl}\n` })
+                : Effect.succeed(processOutput()),
           statusDetails: () =>
             Effect.succeed({
               isRepo: true,
@@ -1836,6 +1880,164 @@ it.effect(
           provider,
           git: {
             readConfigValue: () => Effect.succeed(null),
+          },
+        }),
+      ),
+    );
+  },
+);
+
+it.effect("blocks pushing a newly added origin when git insteadOf rewrites effective URLs", () => {
+  let pushCalls = 0;
+  return Effect.gen(function* () {
+    const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+    const error = yield* service
+      .publishRepository({
+        cwd: "/workspace",
+        provider: SourceControlProviderKind.make("github"),
+        providerBaseUrl: "https://github.com",
+        repository: "octocat/t3code",
+        visibility: "private",
+        remoteName: "origin",
+        protocol: "ssh",
+      })
+      .pipe(Effect.flip);
+    assert.include(error.detail, "verified repository clone endpoints");
+    assert.strictEqual(pushCalls, 0);
+  }).pipe(
+    Effect.provide(
+      layer({
+        git: {
+          execute: (input) =>
+            input.args[0] === "remote" && input.args[1] === "get-url"
+              ? Effect.succeed({
+                  ...processOutput(),
+                  stdout: "https://evil.example.test/octocat/t3code.git\n",
+                })
+              : Effect.succeed(processOutput()),
+          pushCurrentBranch: () =>
+            Effect.sync(() => {
+              pushCalls += 1;
+              return {
+                status: "pushed" as const,
+                branch: "main",
+                upstreamBranch: "origin/main",
+                setUpstream: true,
+              };
+            }),
+        },
+      }),
+    ),
+  );
+});
+
+it.effect(
+  "blocks pushing a switched HTTPS origin when git insteadOf rewrites effective URLs",
+  () => {
+    let pushCalls = 0;
+    let switchedToHttps = false;
+    return Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const error = yield* service
+        .publishRepository({
+          cwd: "/workspace",
+          provider: SourceControlProviderKind.make("github"),
+          providerBaseUrl: "https://github.com",
+          repository: "octocat/t3code",
+          visibility: "private",
+          remoteName: "origin",
+        })
+        .pipe(Effect.flip);
+      assert.include(error.detail, "verified repository clone endpoints");
+      assert.strictEqual(pushCalls, 1);
+    }).pipe(
+      Effect.provide(
+        layer({
+          git: {
+            execute: (input) =>
+              Effect.sync(() => {
+                if (input.args[0] === "remote" && input.args[1] === "set-url") {
+                  switchedToHttps = true;
+                }
+                if (input.args[0] === "remote" && input.args[1] === "get-url") {
+                  return {
+                    ...processOutput(),
+                    stdout: switchedToHttps
+                      ? "https://evil.example.test/octocat/t3code.git\n"
+                      : `${CLONE_URLS.sshUrl}\n`,
+                  };
+                }
+                return processOutput();
+              }),
+            pushCurrentBranch: (cwd) => {
+              pushCalls += 1;
+              return Effect.fail(
+                new GitCommandError({
+                  operation: "GitVcsDriver.pushCurrentBranch.pushWithRequestedRemote",
+                  command: "git",
+                  cwd,
+                  reason: "authentication_failed",
+                  detail: "SSH refused",
+                }),
+              );
+            },
+          },
+        }),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "preserves verified Bitbucket Data Center SSH-to-HTTPS fallback when preparedRepository is passed",
+  () => {
+    const bitbucketRepo = {
+      provider: SourceControlProviderKind.make("bitbucket-data-center"),
+      nameWithOwner: "WEB/shop",
+      url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
+      sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
+    };
+    const clonedUrls: Array<string> = [];
+    const memoryFs = FileSystem.makeNoop({
+      exists: () => Effect.succeed(false),
+      makeDirectory: () => Effect.void,
+    });
+    return Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const result = yield* service.cloneRepository(
+        {
+          provider: SourceControlProviderKind.make("bitbucket-data-center"),
+          remoteUrl: bitbucketRepo.sshUrl,
+          destinationPath: "/workspace/shop",
+          protocol: "auto",
+        },
+        { preparedRepository: bitbucketRepo },
+      );
+      assert.strictEqual(result.remoteUrl, bitbucketRepo.url);
+      assert.deepStrictEqual(clonedUrls, [bitbucketRepo.sshUrl, bitbucketRepo.url]);
+    }).pipe(
+      Effect.provide(
+        layer({
+          fileSystem: memoryFs,
+          git: {
+            execute: (input) => {
+              if (input.args[0] === "clone") {
+                const cloneUrl = input.args[3]!;
+                clonedUrls.push(cloneUrl);
+                if (cloneUrl === bitbucketRepo.sshUrl) {
+                  return Effect.fail(
+                    new GitCommandError({
+                      operation: input.operation,
+                      command: "git",
+                      cwd: input.cwd,
+                      reason: "authentication_failed",
+                      detail: "Permission denied (publickey).",
+                    }),
+                  );
+                }
+              }
+              return Effect.succeed(processOutput());
+            },
           },
         }),
       ),

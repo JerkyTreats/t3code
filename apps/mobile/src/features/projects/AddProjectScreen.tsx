@@ -1099,6 +1099,8 @@ export function AddProjectRepositoryScreen(props: {
         StackActions.push("AddProjectDestination", {
           environmentId: environment.environmentId,
           source,
+          providerBaseUrl: lookupTarget.providerBaseUrl,
+          repository: lookupTarget.repository,
           remoteUrl: getDefaultCloneUrl(repository),
           repositoryTitle: repository.nameWithOwner,
           repositoryName: getCloneDirectoryName(repository.nameWithOwner),
@@ -1667,6 +1669,9 @@ export function AddProjectLocalFolderScreen(props: {
 
 export function AddProjectDestinationScreen(props: {
   readonly environmentId?: string | string[];
+  readonly source?: string | string[];
+  readonly providerBaseUrl?: string | string[];
+  readonly repository?: string | string[];
   readonly remoteUrl?: string | string[];
   readonly repositoryTitle?: string | string[];
   readonly repositoryName?: string | string[];
@@ -1696,6 +1701,11 @@ export function AddProjectDestinationScreen(props: {
     AuthOrchestrationOperateScope,
   );
   const canCloneProject = canWriteSourceControl && canCreateProject;
+  const rawSource = stringParam(props.source);
+  const parsedSource = rawSource ? parseAddProjectRemoteSource(rawSource) : null;
+  const provider = parsedSource ? addProjectRemoteSourceProvider(parsedSource) : null;
+  const providerBaseUrl = stringParam(props.providerBaseUrl)?.trim() || undefined;
+  const repository = stringParam(props.repository)?.trim() || undefined;
   const remoteUrl = stringParam(props.remoteUrl);
   const repositoryTitle = stringParam(props.repositoryTitle);
   const prompt = stringParam(props.prompt);
@@ -1787,6 +1797,9 @@ export function AddProjectDestinationScreen(props: {
         projectId: ProjectId.make(uuidv4()),
         title,
         createdAt: new Date().toISOString(),
+        ...(provider && providerBaseUrl && repository
+          ? { provider, providerBaseUrl, repository }
+          : {}),
         remoteUrl,
         destinationPath: resolved.path,
         ...(props.subdirectory ? { subdirectory: props.subdirectory } : {}),

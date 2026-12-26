@@ -963,6 +963,8 @@ export type AddProjectCloneFlow =
       readonly repositoryInput: string;
       readonly repository: SourceControlRepositoryInfo | null;
       readonly remoteUrl: string;
+      readonly providerBaseUrl?: string;
+      readonly lookupRepository?: string;
     };
 
 export function remoteProjectInputPlaceholder(

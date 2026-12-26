@@ -184,8 +184,15 @@ export const make = Effect.gen(function* () {
       );
     }
 
+    const targetMatchOptions = input.expectedIdentity.provider
+      ? { provider: input.expectedIdentity.provider }
+      : undefined;
     const fetchUrls = yield* inspectOriginUrls({ cwd: input.cwd, direction: "fetch" });
-    if (fetchUrls.some((remoteUrl) => !originRemoteTargetsMatch(expectedRemoteUrl, remoteUrl))) {
+    if (
+      fetchUrls.some(
+        (remoteUrl) => !originRemoteTargetsMatch(expectedRemoteUrl, remoteUrl, targetMatchOptions),
+      )
+    ) {
       return yield* failure(
         "origin-changed",
         "The origin repository changed. Refresh the workspace and retry.",
@@ -193,7 +200,11 @@ export const make = Effect.gen(function* () {
     }
 
     const pushUrls = yield* inspectOriginUrls({ cwd: input.cwd, direction: "push" });
-    if (pushUrls.some((remoteUrl) => !originRemoteTargetsMatch(expectedRemoteUrl, remoteUrl))) {
+    if (
+      pushUrls.some(
+        (remoteUrl) => !originRemoteTargetsMatch(expectedRemoteUrl, remoteUrl, targetMatchOptions),
+      )
+    ) {
       return yield* failure(
         "push-url-disagrees",
         "Origin fetch and push repository identities disagree.",

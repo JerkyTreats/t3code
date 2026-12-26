@@ -2740,6 +2740,8 @@ function OpenCommandPaletteDialog(props: {
         repositoryInput: rawRepository,
         repository,
         remoteUrl,
+        providerBaseUrl: lookupTarget.providerBaseUrl,
+        lookupRepository: lookupTarget.repository,
       });
       setHighlightedItemValue(null);
       setQuery(destinationPath);
@@ -2798,12 +2800,22 @@ function OpenCommandPaletteDialog(props: {
     const flowGeneration = cloneLookupGeneration.current;
     using projectOpen = captureProjectOpen();
     setIsRemoteProjectCloning(true);
+    const cloneProvider = addProjectRemoteSourceProvider(addProjectCloneFlow.source);
     const startResult = await startProjectClone({
       environmentId: addProjectCloneFlow.environmentId,
       input: {
         projectId: newProjectId(),
         title: inferProjectTitleFromPath(destinationPath),
         createdAt: new Date().toISOString(),
+        ...(cloneProvider &&
+        addProjectCloneFlow.providerBaseUrl &&
+        addProjectCloneFlow.lookupRepository
+          ? {
+              provider: cloneProvider,
+              providerBaseUrl: addProjectCloneFlow.providerBaseUrl,
+              repository: addProjectCloneFlow.lookupRepository,
+            }
+          : {}),
         remoteUrl: addProjectCloneFlow.remoteUrl,
         destinationPath,
       },

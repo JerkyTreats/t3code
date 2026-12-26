@@ -1,5 +1,9 @@
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
-import { originPushRedirectError, originRemoteTargetsMatch } from "./originGitPolicy.ts";
+import {
+  originPushRedirectError,
+  originRemoteTargetsMatch,
+  originUrlConfigurationError,
+} from "./originGitPolicy.ts";
 import {
   SourceControlRepositoryError,
   type SourceControlRepositoryCloneUrls,
@@ -372,6 +376,86 @@ export function verifyExistingOriginMatchesValidatedCloneUrls(input: {
 }
 
 /**
+ * Fork F06: reads live effective fetch and push URLs for `origin` (after Git applies any
+ * `url.*.insteadOf` or `url.*.pushInsteadOf` rewrites) and verifies they remain unambiguous,
+ * mutually consistent, and bound to the provider's validated clone endpoints.
+ */
+export const verifyLiveOriginMatchesValidatedCloneUrls = Effect.fn(
+  "OriginPublicationPolicy.verifyLiveOriginMatchesValidatedCloneUrls",
+)(function* (
+  git: Pick<GitVcsDriver.GitVcsDriver["Service"], "execute">,
+  input: {
+    readonly cwd: string;
+    readonly provider: SourceControlProviderKind;
+    readonly urls: SourceControlRepositoryCloneUrls;
+  },
+) {
+  const fetchResult = yield* git.execute({
+    operation: "OriginPublicationPolicy.liveFetchUrls",
+    cwd: input.cwd,
+    args: ["remote", "get-url", "--all", ORIGIN_REMOTE_NAME],
+    timeoutMs: 5_000,
+    maxOutputBytes: 64 * 1024,
+  });
+  const pushResult = yield* git.execute({
+    operation: "OriginPublicationPolicy.livePushUrls",
+    cwd: input.cwd,
+    args: ["remote", "get-url", "--push", "--all", ORIGIN_REMOTE_NAME],
+    allowNonZeroExit: true,
+    timeoutMs: 5_000,
+    maxOutputBytes: 64 * 1024,
+  });
+  if (fetchResult.stdoutTruncated || pushResult.stdoutTruncated) {
+    return yield* new SourceControlRepositoryError({
+      operation: "publishRepository",
+      provider: input.provider,
+      detail: "Origin-only policy requires an unambiguous origin fetch URL.",
+    });
+  }
+  const configError = originUrlConfigurationError(
+    fetchResult.stdout,
+    pushResult.exitCode === 0 ? pushResult.stdout : "",
+  );
+  if (configError !== null) {
+    return yield* new SourceControlRepositoryError({
+      operation: "publishRepository",
+      provider: input.provider,
+      detail: configError,
+    });
+  }
+  const fetchUrls = fetchResult.stdout
+    .split(/\r?\n/u)
+    .map((url) => url.trim())
+    .filter((url) => url.length > 0);
+  const pushUrls = pushResult.stdout
+    .split(/\r?\n/u)
+    .map((url) => url.trim())
+    .filter((url) => url.length > 0);
+  const firstFetch = fetchUrls[0];
+  if (
+    !firstFetch ||
+    pushUrls.length === 0 ||
+    fetchUrls.some(
+      (url) => !originRemoteTargetsMatch(firstFetch, url, { provider: input.provider }),
+    ) ||
+    pushUrls.some((url) => !originRemoteTargetsMatch(firstFetch, url, { provider: input.provider }))
+  ) {
+    return yield* new SourceControlRepositoryError({
+      operation: "publishRepository",
+      provider: input.provider,
+      detail:
+        "Origin-only policy rejected publication because the existing origin does not match the verified repository clone endpoints.",
+    });
+  }
+  yield* verifyExistingOriginMatchesValidatedCloneUrls({
+    provider: input.provider,
+    existingOriginUrl: firstFetch,
+    existingOriginPushUrls: [...fetchUrls.slice(1), ...pushUrls],
+    urls: input.urls,
+  });
+});
+
+/**
  * An HTTPS clone retry after a refused SSH clone must name the same repository target as the
  * original clone URL, and a looked-up repository's validated HTTPS URL when one exists. A retry
  * URL that would leave that target is refused rather than cloned.
@@ -504,7 +588,9 @@ export const preflightPublication = Effect.fn("OriginPublicationPolicy.preflight
       if (
         live.stdoutTruncated ||
         !fetchUrls[0] ||
-        fetchUrls.some((url) => !originRemoteTargetsMatch(fetchUrls[0]!, url))
+        fetchUrls.some(
+          (url) => !originRemoteTargetsMatch(fetchUrls[0]!, url, { provider: providerKind }),
+        )
       )
         return yield* new SourceControlRepositoryError({
           operation: "publishRepository",
@@ -607,7 +693,9 @@ export const preflightPublication = Effect.fn("OriginPublicationPolicy.preflight
     if (
       existingOriginUrl !== null &&
       (existingOriginPushUrls.length === 0 ||
-        existingOriginPushUrls.some((url) => !originRemoteTargetsMatch(existingOriginUrl, url)))
+        existingOriginPushUrls.some(
+          (url) => !originRemoteTargetsMatch(existingOriginUrl, url, { provider: providerKind }),
+        ))
     ) {
       return yield* new SourceControlRepositoryError({
         operation: "publishRepository",

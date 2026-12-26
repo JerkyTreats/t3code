@@ -33,6 +33,7 @@ import {
   validateProviderEndpoint,
   validateRepositoryCloneUrls,
   verifyExistingOriginMatchesValidatedCloneUrls,
+  verifyLiveOriginMatchesValidatedCloneUrls,
 } from "../fork/originRepositoryPublicationPolicy.ts";
 import { ORIGIN_REMOTE_NAME } from "@t3tools/source-control-core/server/fork/originOnlySourceControlPolicy";
 import * as ServerConfig from "../config.ts";
@@ -90,6 +91,11 @@ export interface SourceControlCloneOptions {
   readonly onProgress?: (line: GitCloneProgressLine) => Effect.Effect<void>;
   /** Overrides the default clone budget; `null` disables the deadline. */
   readonly timeoutMs?: number | null;
+  /**
+   * Server-validated repository metadata from `prepareClone`, preserved by tracked clones
+   * so automatic HTTPS fallback retains the verified SSH/HTTPS pair without re-querying.
+   */
+  readonly preparedRepository?: SourceControlRepositoryInfo | null;
 }
 
 // Older/mobile synchronous RPCs need deadlines; tracked clones use progress and Cancel instead.
@@ -424,7 +430,17 @@ export const make = Effect.gen(function* () {
         repository: input.repository,
         cwd: preparedDestination.parentPath,
       });
-      remoteUrl = selectRemoteUrl(repository, input.protocol);
+      const requestedRemoteUrl = input.remoteUrl?.trim();
+      remoteUrl =
+        input.protocol === "https"
+          ? repository.url
+          : input.protocol === "ssh"
+            ? repository.sshUrl
+            : requestedRemoteUrl === repository.url
+              ? repository.url
+              : requestedRemoteUrl === repository.sshUrl
+                ? repository.sshUrl
+                : selectRemoteUrl(repository, input.protocol);
       provider = input.provider;
     }
 
@@ -559,13 +575,27 @@ export const make = Effect.gen(function* () {
     input: SourceControlCloneRepositoryInput,
     options?: SourceControlCloneOptions,
   ) {
-    const prepared = yield* prepareClone(input);
+    const basePrepared = yield* prepareClone(input);
+    const preparedRepository =
+      basePrepared.repository ??
+      (options?.preparedRepository &&
+      (basePrepared.cloneUrl === options.preparedRepository.sshUrl ||
+        basePrepared.cloneUrl === options.preparedRepository.url)
+        ? options.preparedRepository
+        : null);
+    const prepared: SourceControlPreparedClone =
+      preparedRepository === basePrepared.repository
+        ? basePrepared
+        : { ...basePrepared, repository: preparedRepository };
     const candidate = fallbackClone(input, prepared);
     // Fork F06: a fallback clone must stay on the validated clone target.
     const fallback =
       candidate !== null &&
       originCloneRetryUrl({
-        provider: input.provider ?? SourceControlProviderKind.make("unknown"),
+        provider:
+          prepared.repository?.provider ??
+          input.provider ??
+          SourceControlProviderKind.make("unknown"),
         cloneUrl: prepared.cloneUrl,
         retryUrl: candidate.url,
         validatedHttpsUrl:
@@ -743,6 +773,11 @@ export const make = Effect.gen(function* () {
           timeoutMs: 5_000,
           maxOutputBytes: 64 * 1024,
         });
+        yield* verifyLiveOriginMatchesValidatedCloneUrls(git, {
+          cwd: input.cwd,
+          provider: providerKind,
+          urls,
+        });
       }
       const remoteName = ORIGIN_REMOTE_NAME;
 
@@ -802,7 +837,14 @@ export const make = Effect.gen(function* () {
               })
               .pipe(
                 Effect.mapError(() => sshError),
-                Effect.andThen(push(urls.url)),
+                Effect.andThen(() =>
+                  verifyLiveOriginMatchesValidatedCloneUrls(git, {
+                    cwd: input.cwd,
+                    provider: providerKind,
+                    urls,
+                  }),
+                ),
+                Effect.andThen(() => push(urls.url)),
               ),
         ),
       );

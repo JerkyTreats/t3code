@@ -362,4 +362,69 @@ describe("ProjectCloneTracker", () => {
       expect(yield* tracker.get(projectId)).toBeNull();
     }).pipe(Effect.provide(harness.layer));
   });
+
+  it.effect(
+    "preserves provider and prepared repository metadata across tracked clone execution and retry",
+    () => {
+      const preparedRepo = {
+        provider: SourceControlProviderKind.make("bitbucket-data-center"),
+        nameWithOwner: "WEB/shop",
+        url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
+        sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
+      };
+      const cloneCalls: Array<{
+        provider: SourceControlProviderKind | undefined;
+        preparedRepository: typeof preparedRepo | null | undefined;
+      }> = [];
+      const harness = makeHarness({
+        prepare: (input) =>
+          Effect.succeed({
+            destinationPath: input.destinationPath,
+            remoteUrl: preparedRepo.sshUrl,
+            cloneUrl: preparedRepo.sshUrl,
+            repository: preparedRepo,
+          }),
+        clone: (input, options) =>
+          Effect.suspend(() => {
+            cloneCalls.push({
+              provider: input.provider,
+              preparedRepository: options?.preparedRepository,
+            });
+            return cloneCalls.length === 1
+              ? Effect.fail(
+                  new SourceControlRepositoryError({
+                    operation: "cloneRepository",
+                    provider: preparedRepo.provider,
+                    detail: "temporary network error",
+                  }),
+                )
+              : Effect.succeed({
+                  cwd: input.destinationPath,
+                  remoteUrl: preparedRepo.url,
+                  repository: preparedRepo,
+                });
+          }),
+      });
+      return Effect.gen(function* () {
+        const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+        yield* tracker.start(
+          {
+            ...startInput,
+            provider: preparedRepo.provider,
+            providerBaseUrl: "https://bitbucket.example.test:8443/Bitbucket",
+            repository: "WEB/shop",
+            remoteUrl: preparedRepo.sshUrl,
+          },
+          harness.hooks,
+        );
+        expect((yield* awaitPhase(tracker, projectId, "failed")).phase).toBe("failed");
+        expect(yield* tracker.retry(projectId)).toBe(true);
+        expect((yield* awaitPhase(tracker, projectId, "done")).phase).toBe("done");
+        expect(cloneCalls).toEqual([
+          { provider: preparedRepo.provider, preparedRepository: preparedRepo },
+          { provider: preparedRepo.provider, preparedRepository: preparedRepo },
+        ]);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
 });

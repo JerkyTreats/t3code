@@ -51,6 +51,7 @@ export const ProjectCloneStartInput = Schema.Struct({
   title: TrimmedNonEmptyString,
   createdAt: IsoDateTime,
   provider: Schema.optional(SourceControlProviderKind),
+  providerBaseUrl: Schema.optional(TrimmedNonEmptyString),
   repository: Schema.optional(TrimmedNonEmptyString),
   remoteUrl: Schema.optional(TrimmedNonEmptyString),
   destinationPath: TrimmedNonEmptyString,

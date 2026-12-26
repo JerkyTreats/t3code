@@ -90,6 +90,7 @@ interface TrackedClone {
     /** What git is given; may carry credentials and never leaves the server. */
     readonly cloneUrl: string;
     readonly destinationPath: string;
+    readonly provider: SourceControlProviderKind | null;
     readonly repository: SourceControlRepositoryInfo | null;
     readonly protocol: SourceControlCloneProtocol;
     readonly subdirectory: string | null;
@@ -225,6 +226,7 @@ export const make = Effect.gen(function* () {
     yield* watchForStall(projectId, pulses).pipe(Effect.forkScoped);
     return yield* repositories.cloneRepository(
       {
+        ...(tracked.input.provider ? { provider: tracked.input.provider } : {}),
         remoteUrl: tracked.input.cloneUrl,
         destinationPath: tracked.input.destinationPath,
         protocol: tracked.input.protocol,
@@ -233,6 +235,7 @@ export const make = Effect.gen(function* () {
         onProgress: (update) =>
           Queue.offer(pulses, undefined).pipe(Effect.andThen(progress(projectId, update))),
         timeoutMs: null,
+        preparedRepository: tracked.input.repository,
       },
     );
   }, Effect.scoped);
@@ -329,6 +332,7 @@ export const make = Effect.gen(function* () {
           input: {
             cloneUrl: prepared.cloneUrl,
             destinationPath: prepared.destinationPath,
+            provider: prepared.repository?.provider ?? input.provider ?? null,
             repository: prepared.repository,
             protocol: input.protocol ?? "auto",
             subdirectory: input.subdirectory ?? null,

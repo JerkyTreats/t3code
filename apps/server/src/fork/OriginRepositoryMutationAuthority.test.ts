@@ -169,6 +169,28 @@ it.effect(
         }),
       );
       assert.strictEqual(livePushChanged.reason, "push-url-disagrees");
+
+      const spoofedSshPushAuthority = yield* makeAuthority((input) =>
+        Effect.succeed(
+          output(
+            input.args.includes("--push")
+              ? "ssh://git@acme.test:8443/bitbucket/scm/web/shop.git\n"
+              : `${httpRemoteUrl}\n`,
+          ),
+        ),
+      );
+      const spoofedSshPush = yield* Effect.flip(
+        spoofedSshPushAuthority.authorize({
+          cwd: "/workspace",
+          expectedIdentity: {
+            canonicalKey: "acme.test/web/shop",
+            locator: { source: "git-remote", remoteName: "origin", remoteUrl: httpRemoteUrl },
+            provider: SourceControlProviderKind.make("bitbucket-data-center"),
+            webUrl: "https://acme.test:8443/Bitbucket/projects/WEB/repos/shop",
+          },
+        }),
+      );
+      assert.strictEqual(spoofedSshPush.reason, "push-url-disagrees");
     }),
 );
 
