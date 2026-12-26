@@ -38,6 +38,13 @@ describe("origin Git policy independently of the driver host", () => {
     );
     assert.include(
       originUrlConfigurationError(
+        "https://bitbucket.example.test/Bitbucket/scm/web/shop.git",
+        "https://bitbucket.example.test/bitbucket//scm/web/shop.git",
+      )!,
+      "push URL differs",
+    );
+    assert.include(
+      originUrlConfigurationError(
         "https://acme.test:8443/Bitbucket/scm/web/shop.git",
         "ssh://git@acme.test:8443/bitbucket/scm/web/shop.git",
       )!,
@@ -53,6 +60,12 @@ describe("origin Git policy independently of the driver host", () => {
       originUrlConfigurationError(
         "https://gitlab.com/scm/team/shop.git",
         "git@gitlab.com:scm/team/shop.git",
+      ),
+    );
+    assert.isNull(
+      originUrlConfigurationError(
+        "https://gitlab.com/team/scm/web/shop.git",
+        "git@gitlab.com:team/scm/web/shop.git",
       ),
     );
     assert.include(

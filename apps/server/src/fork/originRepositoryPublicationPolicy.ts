@@ -10,6 +10,8 @@ import {
   type SourceControlRepositoryCloneUrls,
 } from "@t3tools/contracts/sourceControl";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
@@ -383,16 +385,19 @@ export function verifyExistingOriginMatchesValidatedCloneUrls(input: {
 }
 
 /**
- * Fork F06: resolves Git's effective clone destination (applying inherited `url.*.insteadOf` and
- * `includeIf` config via `git ls-remote --get-url` with no network I/O) and verifies that a
- * provider-backed clone stays bound to the server-validated hosted repository endpoints.
+ * Fork F06: resolves Git's effective clone destination in the exact destination-repository
+ * configuration context (`GIT_DIR=<destinationPath>/.git`, matching `git clone`'s post-init
+ * `includeIf.gitdir` evaluation with zero network I/O) and verifies that a provider-backed clone
+ * stays bound to the server-validated hosted repository endpoints.
  */
 export const verifyEffectiveCloneUrlForPreparedRepository = Effect.fn(
   "OriginPublicationPolicy.verifyEffectiveCloneUrlForPreparedRepository",
 )(function* (
   git: Pick<GitVcsDriver.GitVcsDriver["Service"], "execute">,
+  fileSystem: Pick<FileSystem.FileSystem, "exists" | "makeDirectory" | "remove">,
+  path: Pick<Path.Path, "dirname" | "join">,
   input: {
-    readonly cwd: string;
+    readonly destinationPath: string;
     readonly provider: SourceControlProviderKind;
     readonly cloneUrl: string;
     readonly urls: SourceControlRepositoryCloneUrls;
@@ -400,16 +405,41 @@ export const verifyEffectiveCloneUrlForPreparedRepository = Effect.fn(
   },
 ) {
   const normalizedCloneUrl = input.cloneUrl.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/?#]+)\?/i, "$1/?");
+  const destinationExisted = yield* fileSystem
+    .exists(input.destinationPath)
+    .pipe(Effect.orElseSucceed(() => false));
+  if (!destinationExisted) {
+    yield* fileSystem.makeDirectory(input.destinationPath, { recursive: true }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SourceControlRepositoryError({
+            operation: "cloneRepository",
+            provider: input.provider,
+            detail:
+              "Origin-only policy could not prepare the clone destination context before cloning.",
+            cause,
+          }),
+      ),
+    );
+  }
   const resolved = yield* git
     .execute({
       operation: "OriginPublicationPolicy.effectiveCloneUrl",
-      cwd: input.cwd,
+      cwd: path.dirname(input.destinationPath),
       args: ["ls-remote", "--get-url", "--", normalizedCloneUrl],
       timeoutMs: 5_000,
       maxOutputBytes: 64 * 1024,
-      ...(input.env ? { env: input.env } : {}),
+      env: {
+        ...input.env,
+        GIT_DIR: path.join(input.destinationPath, ".git"),
+      },
     })
     .pipe(
+      Effect.ensuring(
+        destinationExisted
+          ? Effect.void
+          : fileSystem.remove(input.destinationPath, { recursive: false }).pipe(Effect.ignore),
+      ),
       Effect.mapError(
         (cause) =>
           new SourceControlRepositoryError({

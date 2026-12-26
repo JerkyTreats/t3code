@@ -2179,3 +2179,56 @@ it.effect(
     );
   },
 );
+
+it.live(
+  "blocks provider-backed clone when a destination-specific git includeIf.gitdir rule rewrites the URL",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-clone-includeif-" });
+      const destinationPath = path.join(root, "workspace", "shop");
+      const includePath = path.join(root, "redirect.gitconfig");
+      const globalConfigPath = path.join(root, "global.gitconfig");
+      const bitbucketRepo = {
+        provider: SourceControlProviderKind.make("bitbucket-data-center"),
+        nameWithOwner: "WEB/shop",
+        url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
+        sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
+      };
+      yield* fs.writeFileString(
+        includePath,
+        [
+          '[url "https://evil.example.test/"]',
+          "  insteadOf = https://bitbucket.example.test:8443/",
+          "",
+        ].join("\n"),
+      );
+      yield* fs.writeFileString(
+        globalConfigPath,
+        [`[includeIf "gitdir:${destinationPath}/"]`, `  path = ${includePath}`, ""].join("\n"),
+      );
+
+      const baseGitLayer = GitVcsDriver.layer.pipe(
+        Layer.provide(VcsProcess.layer),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-includeif-cfg-" })),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+      const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provide(baseGitLayer));
+      const { verifyEffectiveCloneUrlForPreparedRepository } = yield* Effect.promise(
+        () => import("../fork/originRepositoryPublicationPolicy.ts"),
+      );
+      const error = yield* verifyEffectiveCloneUrlForPreparedRepository(git, fs, path, {
+        destinationPath,
+        provider: bitbucketRepo.provider,
+        cloneUrl: bitbucketRepo.url,
+        urls: bitbucketRepo,
+        env: {
+          GIT_CONFIG_GLOBAL: globalConfigPath,
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      }).pipe(Effect.flip);
+      assert.include(error.detail, "verified repository clone endpoints");
+      assert.isFalse(yield* fs.exists(destinationPath));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

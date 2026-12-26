@@ -86,17 +86,22 @@ export function originRemoteTargetsMatch(
   }
   const recognizedExpected = builtInSourceControlDefinitions.recognizeRemote(expectedUrl);
   const recognizedLive = builtInSourceControlDefinitions.recognizeRemote(liveUrl);
+  const isRecognizedBitbucketDataCenter =
+    recognizedExpected?.kind === "bitbucket-data-center" ||
+    recognizedLive?.kind === "bitbucket-data-center";
   const isKnownNonBitbucket = (kind: SourceControlProviderKind | undefined) =>
     kind !== undefined && kind !== "unknown" && kind !== "bitbucket-data-center";
-  if (isKnownNonBitbucket(recognizedExpected?.kind) || isKnownNonBitbucket(recognizedLive?.kind)) {
+  if (
+    !isRecognizedBitbucketDataCenter &&
+    (isKnownNonBitbucket(recognizedExpected?.kind) || isKnownNonBitbucket(recognizedLive?.kind))
+  ) {
     return true;
   }
   if (expectedBitbucket?.transport === "http" || liveBitbucket?.transport === "http") {
     const bothHttp =
       /^https?:\/\//iu.test(expectedUrl.trim()) && /^https?:\/\//iu.test(liveUrl.trim());
     const hasBitbucketSignal =
-      recognizedExpected?.kind === "bitbucket-data-center" ||
-      recognizedLive?.kind === "bitbucket-data-center" ||
+      isRecognizedBitbucketDataCenter ||
       (expectedBitbucket?.transport === "http" && expectedBitbucket.mount.length > 0) ||
       (liveBitbucket?.transport === "http" && liveBitbucket.mount.length > 0);
     if (bothHttp || hasBitbucketSignal) {

@@ -611,8 +611,8 @@ export const make = Effect.gen(function* () {
     ): Effect.Effect<void, SourceControlRepositoryError> =>
       prepared.repository === null
         ? Effect.void
-        : verifyEffectiveCloneUrlForPreparedRepository(git, {
-            cwd: path.dirname(prepared.destinationPath),
+        : verifyEffectiveCloneUrlForPreparedRepository(git, fileSystem, path, {
+            destinationPath: prepared.destinationPath,
             provider: effectiveProvider,
             cloneUrl,
             urls: prepared.repository,
