@@ -1,12 +1,11 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ProjectId,
   WORKSPACE_CANVAS_TITLE_MAX_CHARS,
   type WorkspaceCanvasId,
   type WorkspaceCanvasRecord,
   workspaceCanvasThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workspaceCanvas";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {

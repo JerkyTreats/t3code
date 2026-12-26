@@ -1,6 +1,7 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId, ScopedProjectRef } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 
 // Match the primary Linux server's path.resolve on trimmed absolute input.
 // Activation bytes remain untouched; only project identity uses this spelling.

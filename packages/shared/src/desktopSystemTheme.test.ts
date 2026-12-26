@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { DesktopSystemThemeSchema } from "@t3tools/contracts";
-import { Schema } from "effect";
+import { DesktopSystemThemeSchema } from "@t3tools/contracts/ipc";
+import * as Schema from "effect/Schema";
 import { decodeDesktopSystemTheme } from "./desktopSystemTheme.ts";
 
 const theme = {

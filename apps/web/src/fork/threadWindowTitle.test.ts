@@ -1,4 +1,4 @@
-import type { OrchestrationV2RunStatus } from "@t3tools/contracts";
+import type { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
 import { expect, it } from "vite-plus/test";
 import { formatThreadWindowTitle } from "./threadWindowTitle";
 

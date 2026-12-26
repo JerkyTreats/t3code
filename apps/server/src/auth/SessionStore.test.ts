@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthStandardClientScopes, EnvironmentId } from "@t3tools/contracts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -67,7 +68,7 @@ const relaySessionInput = {
 
 const makeDiskSessionStoreLayer = Effect.fn("makeDiskSessionStoreLayer")(function* (
   baseDir: string,
-  token?: string,
+  token: string,
 ) {
   const devUrl = new URL("http://127.0.0.1:5173");
   const paths = yield* ServerConfig.deriveServerPaths(baseDir, devUrl, {
@@ -85,7 +86,7 @@ const makeDiskSessionStoreLayer = Effect.fn("makeDiskSessionStoreLayer")(functio
         baseDir,
         mode: "web",
         devUrl,
-        ...(token === undefined ? {} : { devAuthToken: Redacted.make(token) }),
+        devAuthToken: Redacted.make(token),
       }),
     ),
   );
@@ -899,6 +900,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       const client = yield* sessions.issue({
         subject: "one-time-token",
         scopes: ["orchestration:read"],
+        method: "dpop-access-token",
+        proofKeyThumbprint: "iphone-key",
         client: {
           label: "Julius iPhone",
           deviceType: "mobile",
@@ -919,6 +922,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       );
 
       expect(beforeRevoke).toHaveLength(2);
+      expect(
+        beforeRevoke.map((entry) => [entry.sessionId, entry.proofKeyThumbprint]).toSorted(),
+      ).toEqual(
+        [
+          [administrative.sessionId, undefined],
+          [client.sessionId, "iphone-key"],
+        ].toSorted(),
+      );
       expect(beforeRevoke.find((entry) => entry.sessionId === client.sessionId)?.connected).toBe(
         true,
       );

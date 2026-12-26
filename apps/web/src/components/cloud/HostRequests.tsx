@@ -17,7 +17,7 @@ import {
   decideManagedRelayHostRequestCommand,
   useManagedRelayHostRequests,
 } from "../../cloud/managedRelayState";
-import { relayFailureReason } from "../../cloud/relayFailureReason";
+import { relayFailureReason } from "@t3tools/client-runtime/relay";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";

@@ -1,4 +1,5 @@
-import { EnvironmentId, WorkspaceCanvasId, isWorkspaceCanvasId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WorkspaceCanvasId, isWorkspaceCanvasId } from "@t3tools/contracts/workspaceCanvas";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { WorkspaceCanvasView } from "../fork/WorkspaceCanvasView";

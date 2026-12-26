@@ -15,6 +15,12 @@ app, then the desktop app you are using. A remote desktop app installs the
 latest exact-origin release, and its server updates with it. Hover the button
 to see what it will update.
 
+On a machine that is always on (up about 22 hours a day for two of the last
+three days), the desktop app downloads updates for its current track in advance
+when automatic updates are enabled. On other machines, such as laptops and new
+installs, updates download when you choose to update. The desktop app also waits
+for you when Windows or NetworkManager marks the connection as metered.
+
 While it runs, the button widens to show progress. It names a machine that is
 taking longer than usual, and offers **Retry** for a server that failed. Click
 it to see every machine. The desktop app restarts once each server has started
@@ -179,7 +185,7 @@ Provider updates do not restart running chats. An existing session can keep
 using the previous CLI until it ends. If discovery fails, check the provider
 status and refresh it again.
 
-Turn on **Automatically update provider CLIs** in **Settings → Providers → Advanced** to install compatible updates per environment when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires provider update checks).
+Turn on **Automatically update provider CLIs** (**Automatic updates** on mobile) in **Settings → Providers → Advanced** to install compatible updates per environment when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires provider update checks).
 
 ## Mobile updates
 
@@ -187,7 +193,10 @@ To update an environment from your phone, open **Settings → Environments** and
 select it. **Check for updates** finds the latest release on that environment's
 current release channel. Keep the app open while the environment updates and
 reconnects. Hosts that cannot update remotely show instructions for updating on
-the machine instead.
+the machine instead. In **Settings → Providers**, a provider's page can also
+install a recommended version or copy its update command, and **Update all**
+updates every outdated provider on the selected environments that T3 Code can
+update itself.
 
 The same page lets you refresh provider status and update supported providers.
 These controls require a connected environment and permission to operate it.
@@ -201,4 +210,7 @@ Install App Store or Google Play releases as usual. The mobile app can also
 download updates in the background and apply them when you next leave the app.
 It saves drafts and queued messages before restarting. If you keep the app open
 for a long time, it may ask to install immediately. Choosing **Later** leaves
-the update queued for the next suitable moment.
+the update queued for the next suitable moment. When a newer store release has
+been out for about half a day and your device has not installed it, the thread
+list shows **Update available**; dismissing it hides that release while
+**Settings → About** keeps the link.

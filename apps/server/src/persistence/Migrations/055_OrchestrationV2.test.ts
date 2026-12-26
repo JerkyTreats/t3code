@@ -13,7 +13,7 @@ layer("055_OrchestrationV2", (it) => {
     Effect.sync(() => {
       assert.deepStrictEqual(
         migrationEntries.map(([id]) => id),
-        Array.from({ length: 197 }, (_, index) => index + 1).filter(
+        Array.from({ length: 210 }, (_, index) => index + 1).filter(
           (id) => (id < 43 || id > 49) && (id < 70 || id > 78),
         ),
       );
@@ -148,6 +148,19 @@ layer("055_OrchestrationV2", (it) => {
         [195, "DeletedThreadWorktreeIndex"],
         [196, "PullRequestWatchCandidateIndex"],
         [197, "RemoteResultIndex"],
+        [198, "DeletedThreadIndex"],
+        [199, "RunProviderInstanceIndex"],
+        [200, "WorkflowStepThreadIndexes"],
+        [201, "ProviderAutoUpdateReleases"],
+        [202, "ScheduledTaskCreatedFrom"],
+        [203, "ContextHandoffWindowIndex"],
+        [204, "ScopedMessageSearchThreadTriggers"],
+        [205, "RefreshEscapeSearchText"],
+        [206, "WorkflowStepMessage"],
+        [207, "DeletedThreadCleanupClaims"],
+        [208, "LatestAuthoredMessageIndex"],
+        [209, "FewerEventIndexWrites"],
+        [210, "ResumingMessageIndex"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
 
@@ -290,6 +303,19 @@ layer("055_OrchestrationV2", (it) => {
         { migration_id: 195, name: "DeletedThreadWorktreeIndex" },
         { migration_id: 196, name: "PullRequestWatchCandidateIndex" },
         { migration_id: 197, name: "RemoteResultIndex" },
+        { migration_id: 198, name: "DeletedThreadIndex" },
+        { migration_id: 199, name: "RunProviderInstanceIndex" },
+        { migration_id: 200, name: "WorkflowStepThreadIndexes" },
+        { migration_id: 201, name: "ProviderAutoUpdateReleases" },
+        { migration_id: 202, name: "ScheduledTaskCreatedFrom" },
+        { migration_id: 203, name: "ContextHandoffWindowIndex" },
+        { migration_id: 204, name: "ScopedMessageSearchThreadTriggers" },
+        { migration_id: 205, name: "RefreshEscapeSearchText" },
+        { migration_id: 206, name: "WorkflowStepMessage" },
+        { migration_id: 207, name: "DeletedThreadCleanupClaims" },
+        { migration_id: 208, name: "LatestAuthoredMessageIndex" },
+        { migration_id: 209, name: "FewerEventIndexWrites" },
+        { migration_id: 210, name: "ResumingMessageIndex" },
       ]);
 
       const tables = yield* sql<{ readonly name: string }>`

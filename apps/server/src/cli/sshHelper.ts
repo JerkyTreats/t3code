@@ -8,7 +8,8 @@ import * as NodeNet from "node:net";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Argument, Command } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
 
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 

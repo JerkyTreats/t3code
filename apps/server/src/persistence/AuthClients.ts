@@ -1,8 +1,5 @@
-import {
-  AuthClientId,
-  AuthClientMetadataDeviceType,
-  AuthEnvironmentScopes,
-} from "@t3tools/contracts";
+import { AuthClientMetadataDeviceType, AuthEnvironmentScopes } from "@t3tools/contracts/auth";
+import { AuthClientId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

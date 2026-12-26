@@ -1,4 +1,4 @@
-import type { DesktopSystemTheme } from "@t3tools/contracts";
+import type { DesktopSystemTheme } from "@t3tools/contracts/ipc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   observeDesktopSystemTheme,

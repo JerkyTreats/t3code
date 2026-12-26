@@ -1,11 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type EnvironmentId, WS_METHODS, type WorkspaceCanvasRecord } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { WorkspaceCanvasRecord } from "@t3tools/contracts/workspaceCanvas";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 
@@ -27,6 +31,11 @@ export const workspaceCanvasRename = createEnvironmentRpcCommand(connectionAtomR
 export const workspaceCanvasDelete = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:workspace-canvas:delete",
   tag: WS_METHODS.workspaceCanvasDelete,
+});
+
+export const workspaceCanvasCreateThread = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:workspace-canvas:create-thread",
+  tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
 });
 
 const EMPTY_CANVASES_ATOM = Atom.make(

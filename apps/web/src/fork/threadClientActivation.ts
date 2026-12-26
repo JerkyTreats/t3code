@@ -1,8 +1,8 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  ThreadId,
   ThreadAppActivation,
   ThreadAppActivationCompletion,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadAppActivation";
 import { decodeThreadAppActivation } from "@t3tools/shared/threadAppActivation";
 
 import type { DraftId } from "../composerDraftStore";

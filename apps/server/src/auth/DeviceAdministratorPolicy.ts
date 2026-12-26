@@ -1,4 +1,4 @@
-import type { AuthSessionAuthorityClass, ServerAuthSessionMethod } from "@t3tools/contracts";
+import type { AuthSessionAuthorityClass, ServerAuthSessionMethod } from "@t3tools/contracts/auth";
 
 export const deviceAdministratorHttpRoutes: ReadonlySet<string> = new Set([
   "GET /api/auth/admin/clients",

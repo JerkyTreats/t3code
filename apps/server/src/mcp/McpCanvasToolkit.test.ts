@@ -1,16 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  WorkspaceCanvasId,
-  workspaceCanvasThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WorkspaceCanvasId, workspaceCanvasThreadId } from "@t3tools/contracts/workspaceCanvas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import * as ThreadCanvasStore from "../canvas/ThreadCanvasStore.ts";
 import * as WorkspaceCanvasStore from "../canvas/WorkspaceCanvasStore.ts";

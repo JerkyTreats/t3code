@@ -5,12 +5,9 @@ import {
   newElementWith,
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import {
-  isWorkspaceCanvasId,
-  type EnvironmentId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isWorkspaceCanvasId } from "@t3tools/contracts/workspaceCanvas";
 import {
   type CanvasSurfaceCard,
   type CanvasSurfaceRef,

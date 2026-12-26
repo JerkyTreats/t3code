@@ -3,7 +3,7 @@
  * exact origin organization, project and repository, and publication to an explicit endpoint.
  * Rehomed from the upstream-deleted AzureDevOpsSourceControlProvider.test.ts.
  */
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

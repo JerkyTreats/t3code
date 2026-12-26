@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -531,6 +531,19 @@ layer("fork migration continuation", (it) => {
           [195, "DeletedThreadWorktreeIndex"],
           [196, "PullRequestWatchCandidateIndex"],
           [197, "RemoteResultIndex"],
+          [198, "DeletedThreadIndex"],
+          [199, "RunProviderInstanceIndex"],
+          [200, "WorkflowStepThreadIndexes"],
+          [201, "ProviderAutoUpdateReleases"],
+          [202, "ScheduledTaskCreatedFrom"],
+          [203, "ContextHandoffWindowIndex"],
+          [204, "ScopedMessageSearchThreadTriggers"],
+          [205, "RefreshEscapeSearchText"],
+          [206, "WorkflowStepMessage"],
+          [207, "DeletedThreadCleanupClaims"],
+          [208, "LatestAuthoredMessageIndex"],
+          [209, "FewerEventIndexWrites"],
+          [210, "ResumingMessageIndex"],
         ],
       );
 

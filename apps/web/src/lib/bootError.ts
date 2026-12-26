@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 import {
   OFFICIAL_DESKTOP_UPDATER_REPOSITORY,
   officialDesktopReleaseUrl,

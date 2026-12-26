@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Canvas state persists as files under the server state directory.
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "node:crypto";
 

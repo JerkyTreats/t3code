@@ -1,20 +1,25 @@
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
-  DEFAULT_SERVER_SETTINGS,
-  type AssistantCitation,
+} from "@t3tools/contracts/auth";
+import {
+  CommandId,
   type EnvironmentId,
-  type ModelSelection,
   type ProjectId,
-  type RuntimeMode,
-  type ScopedThreadRef,
   type ThreadId,
-  type ThreadPullRequestLink,
+} from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
+import {
   type WorkspaceCanvasId,
   type WorkspaceCanvasRecord,
   workspaceCanvasThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workspaceCanvas";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -42,16 +47,19 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import type { AssistantCitationSourceAnchor } from "../lib/assistantTextSelection";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
-import { cn, newThreadId } from "../lib/utils";
+import { cn, newThreadId, randomUUID } from "../lib/utils";
 import { type RightPanelSurface } from "../rightPanelStore";
 import { useProject, waitForThreadShell } from "../state/entities";
 import { previewEnvironment } from "../state/preview";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
-import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
-import { useEnvironmentWorkspaceCanvases, workspaceCanvasRename } from "../state/workspaceCanvas";
+import {
+  useEnvironmentWorkspaceCanvases,
+  workspaceCanvasCreateThread,
+  workspaceCanvasRename,
+} from "../state/workspaceCanvas";
 import {
   nextDefaultName,
   useBoardChats,
@@ -162,7 +170,9 @@ function WorkspaceCanvasBoard(props: {
     },
   );
 
-  const createThread = useOrchestrationCommand(threadEnvironment.create, { reportFailure: false });
+  const createThread = useOrchestrationCommand(workspaceCanvasCreateThread, {
+    reportFailure: false,
+  });
   const renameCanvas = useAtomCommand(workspaceCanvasRename, { reportFailure: false });
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const terminalActions = useThreadTerminalActions(
@@ -231,6 +241,10 @@ function WorkspaceCanvasBoard(props: {
         const result = await createThread({
           environmentId,
           input: {
+            type: "thread.create",
+            commandId: CommandId.make(randomUUID()),
+            createdBy: "user",
+            creationSource: "web",
             threadId,
             projectId,
             title,
@@ -239,7 +253,6 @@ function WorkspaceCanvasBoard(props: {
             interactionMode: "default",
             branch: null,
             worktreePath: null,
-            createdAt: new Date().toISOString(),
           },
         });
         if (result._tag === "Failure") {

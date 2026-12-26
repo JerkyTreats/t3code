@@ -83,12 +83,17 @@ t3 serve
 
 ## Reclaim database space
 
-T3 Code removes internal history older than a day on its own while it runs;
-your conversations are kept. Databases created before this shrank automatically
-still hold the freed space on disk until a one-time offline repair returns it
-and turns on automatic shrinking. Settings > Maintenance (web and desktop) or
-Settings > Maintenance (mobile) suggests the repair when at least 1 GiB can be
-reclaimed.
+T3 Code automatically prunes old internal history while keeping conversations. To keep large databases small, turn on **Settings → Labs → Delete old tool calls** on each machine. Once its database passes 1 GiB, T3 Code then permanently deletes tool calls, their output and reasoning that nobody has needed for a while:
+
+- **Subagents:** after 2 days without activity. The parent thread keeps the prompt and the answer.
+- **Other threads:** after 30 days without activity.
+- **Compacted threads:** 2 days after a compaction, long tool input and output from before it goes. The calls stay with the start and end of a long input, and commands keep the last 2,000 characters of their output.
+
+Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats and anything a live fork still shows stay. Turning it off stops the deletion but does not bring anything back. The provider's own session files are separate and are not changed.
+
+With or without it, very long tool input and output is shortened when it is saved.
+
+T3 Code returns freed space to the disk in the background while you keep working. With 1 GiB or more to return, that takes minutes to a few hours. Databases from older versions never shrink on their own until a one-time offline repair returns the space and turns on automatic shrinking. **Settings → Maintenance** suggests the repair when at least 1 GiB can be reclaimed.
 
 When the desktop app or the background service runs T3 Code on that machine,
 select **Reclaim** in Settings on web or desktop. T3 Code checks for free disk

@@ -25,7 +25,12 @@ const EXACT_SERVER_IMAGE_JOB_GUARD = [
   "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')",
 ].join(" && ");
 const CHECKOUT_ACTION = "actions/checkout@v6";
-const CHECKOUT_ACTIONS = new Set([CHECKOUT_ACTION, SERVER_IMAGE_CHECKOUT_ACTION]);
+const CHECKOUT_PINNED_ACTION = "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803";
+const CHECKOUT_ACTIONS = new Set([
+  CHECKOUT_ACTION,
+  CHECKOUT_PINNED_ACTION,
+  SERVER_IMAGE_CHECKOUT_ACTION,
+]);
 // Local composite actions are accepted only by the exact reviewed action.yml digest.
 // Each one is read-only: mirror selection, dependency install from cache, or a
 // credential-free local Git diff that decides which CI jobs run.
@@ -36,11 +41,15 @@ const REVIEWED_LOCAL_ACTIONS: ReadonlyMap<string, string> = new Map([
   ],
   [
     "./.github/actions/setup-ci-deps",
-    "5aa0e933befe167e8c1ccaecbd18f75a0d499e9fc429ea6233758ad732e81313",
+    "0c4262749ef477192eef714288f5fabc947b896ead89610c47e882796ed97423",
   ],
   [
     "./.github/actions/ci-changes",
     "a3b4a0a91bfeac878a4a7accaafcf0ae1d6efae0a49fa1c34c989fec3d92c223",
+  ],
+  [
+    "./.github/actions/fork-test-results",
+    "f97a177576e52fb4a1dec8460ab83a22959602061d4629c6b73844a309afc77f",
   ],
 ]);
 const UPSTREAM_TARGET_PATTERN = /(?:github\.com\/|ghcr\.io\/)?pingdotgg\/t3code/iu;
@@ -53,9 +62,11 @@ const ANDROID_EMULATOR_RUNNER_ACTIONS = new Set([
 // revision of the tag listed beside it.
 const ALLOWED_NON_PUBLICATION_ACTIONS = new Set([
   CHECKOUT_ACTION,
+  CHECKOUT_PINNED_ACTION,
   SERVER_IMAGE_CHECKOUT_ACTION,
   "actions/cache@v6",
   "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+  "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
   "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
   "actions/setup-java@v5",
   "actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
@@ -122,6 +133,7 @@ const READ_ONLY_RUN_SOURCES = new Set([
   "vp run dist:desktop:linux",
   "vp run lint:mobile",
   "vp run test",
+  "vp test run benchmarks/wireEfficiency.test.ts",
 ]);
 // Multiline shell is accepted only by an exact content digest. This keeps the
 // authority review local to this file without normalizing away shell meaning.
@@ -160,6 +172,10 @@ const READ_ONLY_MULTILINE_RUN_DIGESTS = new Set([
   "afc5bf24b4f6c3ca8a44268d757d011e4e019405d4d16609af4b5bf3680ab41a",
   "e7f6223a07c059b512271135e03dc4a830ef815c375ce0e5dc70ba7084f52660",
   "f4b1bb27f25f1dd05c1561c913f12c1423ccd17a98f6b6b21b55db641877374d",
+  "5df6ea6c5ca68310ac0d4eef701d7829fcdd6a474f3c990fb076ea957d4cd7eb",
+  "f850b97ab23db02c82190771b2e15b1ab3d709ed324129e16c9a2774331d7100",
+  "52b47b10742d48ed16acea0c567cddfd5c47787f5c22a3dcb0dcaee628e58ef2",
+  "7193305756a77a35e9a98f1c974810d4aedfa3cb9b82ac2c4e6c465f7141950c",
 ]);
 const FORBIDDEN_COMMAND_PATTERNS = [
   /\bgit\s+push\b/iu,

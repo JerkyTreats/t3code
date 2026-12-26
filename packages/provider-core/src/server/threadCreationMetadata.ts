@@ -1,4 +1,4 @@
-import type { OrchestrationV2AppThread } from "@t3tools/contracts";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 
 type ThreadCreationMetadata = Pick<
   OrchestrationV2AppThread,

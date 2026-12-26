@@ -1,11 +1,8 @@
-import {
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-  TurnItemId,
-  type ElementContextRecord,
-  type OrchestrationMessageContext,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ElementContextRecord,
+  OrchestrationMessageContext,
+} from "@t3tools/contracts/composerContext";
 import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import type { LegendListRef } from "@legendapp/list/react";

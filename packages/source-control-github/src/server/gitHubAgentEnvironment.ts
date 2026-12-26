@@ -4,12 +4,13 @@ import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import {
+  type HostAccountChoice,
   hostAccountsFor,
   readSourceControlHostSettings,
 } from "@t3tools/source-control-core/shared/definition";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import type * as Redacted from "effect/Redacted";
+import * as Redacted from "effect/Redacted";
 
 import * as GitHubClient from "../shared/definition.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
@@ -20,6 +21,9 @@ import {
 } from "./gitHubRepositoryResolution.ts";
 
 const NONE: Readonly<Record<string, Redacted.Redacted<string>>> = {};
+
+const choosesLogin = ({ account, owners = {}, repositories = {} }: HostAccountChoice) =>
+  account !== undefined || Object.keys(owners).length > 0 || Object.keys(repositories).length > 0;
 
 /**
  * `GH_TOKEN` for an agent in a checkout whose repository Settings read as a chosen `gh` login,
@@ -56,10 +60,25 @@ export const make = Effect.gen(function* () {
     cwd: string,
     origin: SourceControlProviderContext,
   ) {
-    const [remotes, resolved] = yield* Effect.all([
-      gitRead(cwd, ["remote", "-v"]),
-      gitRead(cwd, ["config", "--get-regexp", "^remote\\..*\\.gh-resolved$"]),
-    ]);
+    const settings = yield* sourceControlHost.settings.get.pipe(Effect.option);
+    if (Option.isNone(settings)) return NONE;
+    const { hosts } = readSourceControlHostSettings(
+      GitHubClient.settings,
+      settings.value.sourceControlHosts[GitHubClient.definition.kind],
+    );
+    // Runs on every turn start: don't spawn git unless a chosen login could apply.
+    const mayApply = Object.entries(hosts).some(
+      ([host, choice]) =>
+        GitHubCredentials.isGitHubDotCom(host) && choice.enabled && choosesLogin(choice),
+    );
+    if (!mayApply) return NONE;
+    const [remotes, resolved] = yield* Effect.all(
+      [
+        gitRead(cwd, ["remote", "-v"]),
+        gitRead(cwd, ["config", "--get-regexp", "^remote\\..*\\.gh-resolved$"]),
+      ],
+      { concurrency: 2 },
+    );
     if (remotes === null || resolved === null) return NONE;
     const locator = gitHubAgentRepository(origin, parseFetchRemotes(remotes));
     if (!locator || !GitHubCredentials.isGitHubDotCom(locator.host)) return NONE;
@@ -82,12 +101,7 @@ export const make = Effect.gen(function* () {
     )
       return NONE;
     const repository = `${locator.owner}/${locator.name}`;
-    const settings = yield* sourceControlHost.settings.get.pipe(Effect.option);
-    if (Option.isNone(settings)) return NONE;
-    const choice = readSourceControlHostSettings(
-      GitHubClient.settings,
-      settings.value.sourceControlHosts[GitHubClient.definition.kind],
-    ).hosts[locator.host];
+    const choice = hosts[locator.host];
     const [chosen] = hostAccountsFor(choice, repository);
     if (!choice?.enabled || !chosen) return NONE;
     const credential = yield* credentials.get(locator.host, repository).pipe(Effect.option);
@@ -95,7 +109,11 @@ export const make = Effect.gen(function* () {
       credential.value.source === "gh" &&
       credential.value.host === locator.host &&
       credential.value.account === chosen
-      ? { GH_TOKEN: credential.value.token }
+      ? {
+          GH_TOKEN: Redacted.make(Redacted.value(credential.value.token), {
+            label: `${locator.host}/${credential.value.account}`,
+          }),
+        }
       : NONE;
   });
 });

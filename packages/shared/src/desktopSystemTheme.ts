@@ -1,4 +1,4 @@
-import type { DesktopSystemTheme } from "@t3tools/contracts";
+import type { DesktopSystemTheme } from "@t3tools/contracts/ipc";
 
 export const SYSTEM_THEME_MAX_COLORS = 64;
 

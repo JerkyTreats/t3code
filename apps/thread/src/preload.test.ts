@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { DesktopSystemTheme } from "@t3tools/contracts";
+import type { DesktopSystemTheme } from "@t3tools/contracts/ipc";
 import type { ThreadAppActivation } from "@t3tools/contracts/threadAppActivation";
 import {
   THREAD_CLIENT_ACTIVATION_CHANNEL,

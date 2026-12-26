@@ -1,13 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubMediaFetch from "./gitHubMediaFetch.ts";
+import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 
 const PR_REPOSITORY = "enterprise/private";
@@ -374,4 +376,291 @@ describe("GitHubMediaFetch", () => {
       expect(fixture.rendered).toEqual([]);
     }).pipe(Effect.provide(fixture.layer), Effect.scoped);
   });
+
+  describe("release downloads", () => {
+    const url = "https://github.com/owner/private/releases/download/v1%2Btest/shot%20%231%25.png";
+    const releaseOrigin = { ...origin, remoteUrl: "https://github.com/owner/private.git" };
+    const credential = {
+      token: Redacted.make("release-test-token"),
+      source: "app" as const,
+      fingerprint: "release-test",
+    };
+    const objectUrl = "https://release-assets.githubusercontent.com/shot.png?signature=test";
+
+    it.effect(
+      "downloads the exact release asset for a tag with a slash through the API without leaking auth on redirect",
+      () => {
+        const tag = "release%2Fv1";
+        const requests: Array<{ url: string; authorization: string | undefined }> = [];
+        const lookups: Array<GitHubRest.GitHubRestInput & { pinned: string | undefined }> = [];
+        const downloadUrl = "https://api.github.com/repos/owner/private/releases/assets/42";
+        return Effect.gen(function* () {
+          const fetchMedia = yield* GitHubMediaFetch.make;
+          // Fork F06: a foreign or missing origin refuses before reading any credential.
+          expect(
+            yield* fetchMedia({ url: url.replace("v1%2Btest", tag), headers: {}, origin }),
+          ).toBe(null);
+          expect(requests).toEqual([]);
+          expect(lookups).toEqual([]);
+
+          const response = yield* fetchMedia({
+            url: url.replace("v1%2Btest", tag),
+            headers: {},
+            origin: releaseOrigin,
+          });
+          expect(response?.status).toBe(200);
+          expect(response && (yield* response.text)).toBe("release-image-bytes");
+          expect(lookups).toMatchObject([
+            {
+              host: "github.com",
+              operation: "getReleaseByTag",
+              path: `repos/owner/private/releases/tags/${tag}`,
+              pinned: "release-test-token",
+            },
+          ]);
+          expect(requests).toEqual([
+            { url: downloadUrl, authorization: "Bearer release-test-token" },
+            { url: objectUrl, authorization: undefined },
+          ]);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              // Signed in only through the app, which `GitHubCredentials` does not hold.
+              Layer.mock(GitHubCredentials.GitHubCredentials)({
+                get: (host) => Effect.fail(new GitHubCredentials.GitHubNotSignedInError({ host })),
+              }),
+              Layer.mock(GitHubRest.GitHubRest)({
+                credential: () => Effect.succeed(credential),
+                rest: (input) =>
+                  Effect.gen(function* () {
+                    const pinned = yield* GitHubRequestPolicy.PinnedGitHubCredential;
+                    lookups.push({
+                      ...input,
+                      pinned: pinned ? Redacted.value(pinned.token) : undefined,
+                    });
+                    return {
+                      status: 200,
+                      headers: {},
+                      truncated: false,
+                      invalidUtf8: false,
+                      body: JSON.stringify({
+                        assets: [
+                          { id: 41, name: "shot #1%.png.bak" },
+                          {
+                            id: 42,
+                            name: "shot #1%.png",
+                            url: "https://untrusted.invalid/ignored",
+                          },
+                        ],
+                      }),
+                    };
+                  }),
+              }),
+            ),
+          ),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              requests.push({ url: request.url, authorization: request.headers.authorization });
+              if (request.url === downloadUrl) {
+                expect(request.headers.accept).toBe("application/octet-stream");
+                return Effect.succeed(
+                  HttpClientResponse.fromWeb(
+                    request,
+                    new Response(null, { status: 302, headers: { location: objectUrl } }),
+                  ),
+                );
+              }
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  new Response("release-image-bytes", {
+                    status: request.url === objectUrl ? 200 : 404,
+                  }),
+                ),
+              );
+            }),
+          ),
+          Effect.scoped,
+        );
+      },
+    );
+
+    it.effect.each(["no credential", "lookup fails"])(
+      "loads public release bytes anonymously when %s",
+      (mode) => {
+        const requests: Array<{ url: string; authorization: string | undefined }> = [];
+        const lookups: Array<string | undefined> = [];
+        return Effect.gen(function* () {
+          const fetchMedia = yield* GitHubMediaFetch.make;
+          expect((yield* fetchMedia({ url, headers: {}, origin: releaseOrigin }))?.status).toBe(
+            200,
+          );
+          expect(requests).toEqual([
+            { url, authorization: undefined },
+            { url: objectUrl, authorization: undefined },
+          ]);
+          // An app credential that cannot see the release hands on to the user's own.
+          expect(lookups).toEqual(mode === "no credential" ? [] : ["app", "gh"]);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(GitHubCredentials.GitHubCredentials)({}),
+              Layer.mock(GitHubRest.GitHubRest)({
+                credential: (host, options) => {
+                  expect(options?.repository).toBe("owner/private");
+                  return mode === "no credential"
+                    ? Effect.fail(new GitHubCredentials.GitHubNotSignedInError({ host }))
+                    : Effect.succeed({
+                        ...credential,
+                        source: options?.personal ? ("gh" as const) : ("app" as const),
+                      });
+                },
+                rest: () =>
+                  Effect.gen(function* () {
+                    lookups.push((yield* GitHubRequestPolicy.PinnedGitHubCredential)?.source);
+                    return yield* new GitHubRequestPolicy.GitHubApiAuthenticationError({
+                      host: "github.com",
+                      operation: "getReleaseByTag",
+                    });
+                  }),
+              }),
+            ),
+          ),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              requests.push({ url: request.url, authorization: request.headers.authorization });
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  request.url === url
+                    ? new Response(null, { status: 302, headers: { location: objectUrl } })
+                    : new Response(null, { status: request.url === objectUrl ? 200 : 404 }),
+                ),
+              );
+            }),
+          ),
+          Effect.scoped,
+        );
+      },
+    );
+  });
+
+  it.effect(
+    "returns upstream 304 Not Modified directly, after redirects, and on Git LFS revalidation",
+    () => {
+      const seen: Array<{
+        readonly url: string;
+        readonly authorization?: string;
+        readonly ifNoneMatch?: string;
+        readonly ifModifiedSince?: string;
+      }> = [];
+      const oid = "5a8f16132efe3eb67a8dea335571beac2745147010dabcedde78dbe708e6bccd";
+      const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize 24\n`;
+      return Effect.gen(function* () {
+        const fetchMedia = yield* GitHubMediaFetch.make;
+
+        const direct = yield* fetchMedia({
+          url: "https://raw.githubusercontent.com/owner/repo/main/shot.png",
+          headers: { "if-none-match": '"raw-v1"' },
+          origin,
+        });
+        expect(direct?.status).toBe(304);
+        expect(direct?.headers.etag).toBe('"raw-v1"');
+
+        const redirected = yield* fetchMedia({
+          url: "https://github.com/user-attachments/assets/abc",
+          headers: { "if-none-match": '"obj-v1"' },
+          origin,
+        });
+        expect(redirected?.status).toBe(304);
+        expect(redirected?.headers.etag).toBe('"obj-v1"');
+
+        const lfs = yield* fetchMedia({
+          url: "https://raw.githubusercontent.com/owner/repo/HEAD/art/lfs.png",
+          headers: { "if-none-match": '"lfs-v1"' },
+          origin,
+        });
+        expect(lfs?.status).toBe(304);
+        expect(seen.slice(-2)).toEqual([
+          {
+            url: "https://raw.githubusercontent.com/owner/repo/HEAD/art/lfs.png",
+            authorization: "Bearer signed-in",
+            ifNoneMatch: '"lfs-v1"',
+          },
+          {
+            url: "https://media.githubusercontent.com/media/owner/repo/HEAD/art/lfs.png",
+            authorization: "Bearer signed-in",
+            ifNoneMatch: '"lfs-v1"',
+          },
+        ]);
+
+        const lfsChanged = yield* fetchMedia({
+          url: "https://raw.githubusercontent.com/owner/repo/HEAD/art/lfs.png",
+          headers: { "if-none-match": '"lfs-v0"' },
+          origin,
+        });
+        expect(lfsChanged?.status).toBe(200);
+        expect(lfsChanged?.headers["content-type"]).toBe("image/png");
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Layer.mock(GitHubRest.GitHubRest)({}),
+            Layer.mock(GitHubCredentials.GitHubCredentials)({
+              get: (host) =>
+                Effect.succeed({
+                  host,
+                  token: Redacted.make("signed-in"),
+                  source: "gh" as const,
+                  fingerprint: "fingerprint",
+                }),
+            }),
+          ),
+        ),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            const url = new URL(request.url);
+            seen.push({
+              url: request.url,
+              ...(request.headers.authorization
+                ? { authorization: request.headers.authorization }
+                : {}),
+              ...(request.headers["if-none-match"]
+                ? { ifNoneMatch: request.headers["if-none-match"] }
+                : {}),
+              ...(request.headers["if-modified-since"]
+                ? { ifModifiedSince: request.headers["if-modified-since"] }
+                : {}),
+            });
+            const respond = (body: string | null, init: ResponseInit) =>
+              Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body, init)));
+            if (url.hostname === "github.com") {
+              return respond(null, {
+                status: 302,
+                headers: { location: "https://objects.example.com/signed" },
+              });
+            }
+            if (url.hostname === "objects.example.com") {
+              return respond(null, { status: 304, headers: { etag: '"obj-v1"' } });
+            }
+            if (url.pathname.endsWith("/lfs.png") && url.hostname === "raw.githubusercontent.com") {
+              return respond(pointer, { headers: { "content-type": "text/plain; charset=utf-8" } });
+            }
+            if (url.hostname === "media.githubusercontent.com") {
+              return request.headers["if-none-match"] === '"lfs-v1"'
+                ? respond(null, { status: 304, headers: { etag: '"lfs-v1"' } })
+                : respond("lfs-image", {
+                    status: 200,
+                    headers: { "content-type": "image/png", etag: '"lfs-v1"' },
+                  });
+            }
+            return respond(null, { status: 304, headers: { etag: '"raw-v1"' } });
+          }),
+        ),
+        Effect.scoped,
+      );
+    },
+  );
 });

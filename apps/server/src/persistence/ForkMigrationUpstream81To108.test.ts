@@ -140,6 +140,19 @@ const continued = [
   [195, "DeletedThreadWorktreeIndex"],
   [196, "PullRequestWatchCandidateIndex"],
   [197, "RemoteResultIndex"],
+  [198, "DeletedThreadIndex"],
+  [199, "RunProviderInstanceIndex"],
+  [200, "WorkflowStepThreadIndexes"],
+  [201, "ProviderAutoUpdateReleases"],
+  [202, "ScheduledTaskCreatedFrom"],
+  [203, "ContextHandoffWindowIndex"],
+  [204, "ScopedMessageSearchThreadTriggers"],
+  [205, "RefreshEscapeSearchText"],
+  [206, "WorkflowStepMessage"],
+  [207, "DeletedThreadCleanupClaims"],
+  [208, "LatestAuthoredMessageIndex"],
+  [209, "FewerEventIndexWrites"],
+  [210, "ResumingMessageIndex"],
 ] as const;
 
 const seedRetainedData = Effect.fn("seedUpstream81To108RetainedData")(function* () {
@@ -200,15 +213,15 @@ const schemaNames = Effect.fn("readSchemaNames")(function* () {
   return new Set(rows.map((row) => row.name));
 });
 
-it("appends upstream 81 through 173 in source order after fork 104 as the fork head", () => {
+it("appends upstream 81 through 186 in source order after fork 104 as the fork head", () => {
   const ids = migrationManifest.map(([id]) => id);
   const start = ids.indexOf(105);
   assert.deepStrictEqual(migrationManifest.slice(start), [...appended, ...continued]);
   assert.equal(ids.indexOf(104) + 1, start);
-  assert.equal(Math.max(...ids), 197);
+  assert.equal(Math.max(...ids), 210);
 });
 
-it.effect("continues fork 104 through 197, retains data, and reopens without new migrations", () =>
+it.effect("continues fork 104 through 210, retains data, and reopens without new migrations", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -279,7 +292,7 @@ it.effect("continues fork 104 through 197, retains data, and reopens without new
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("carries 105 through 197 through a replacement migration runner", () =>
+it.effect("carries 105 through 210 through a replacement migration runner", () =>
   Effect.gen(function* () {
     const independentRunner = Migrator.make({});
     yield* independentRunner({ loader: makeMigrationLoader(104) });
@@ -412,7 +425,7 @@ it.effect.each([
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect("rolls back only the failing migration in 105 through 197 and resumes after it", () =>
+it.effect("rolls back only the failing migration in 105 through 210 and resumes after it", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

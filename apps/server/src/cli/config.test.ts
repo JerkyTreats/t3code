@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import {
   DesktopBackendBootstrap,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
@@ -436,6 +436,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         baseDir,
         ...derivedPaths,
         host: undefined,
+        loopbackByDefault: true,
         staticDir: resolved.staticDir,
         devUrl: undefined,
         noBrowser: true,
@@ -676,28 +677,40 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       const baseDir = join(NodeOS.tmpdir(), "t3-cli-config-service-host");
       const resolveHost = (env: Record<string, string>) =>
         resolveServerConfig(minimalWebFlags(baseDir), Option.none()).pipe(
-          Effect.map(({ host, privateNetworkOnly }) => ({ host, privateNetworkOnly })),
+          Effect.map(({ host, privateNetworkOnly, loopbackByDefault }) => ({
+            host,
+            privateNetworkOnly,
+            loopbackByDefault,
+          })),
           Effect.provide(
             Layer.mergeAll(ConfigProvider.layer(ConfigProvider.fromEnv({ env })), NetService.layer),
           ),
         );
 
-      expect(yield* resolveHost({})).toEqual({ host: undefined, privateNetworkOnly: undefined });
+      expect(yield* resolveHost({})).toEqual({
+        host: undefined,
+        privateNetworkOnly: undefined,
+        loopbackByDefault: true,
+      });
       expect(yield* resolveHost({ T3CODE_HOST: "127.0.0.1" })).toEqual({
         host: "127.0.0.1",
         privateNetworkOnly: undefined,
+        loopbackByDefault: undefined,
       });
       expect(yield* resolveHost({ T3CODE_LAN: "true" })).toEqual({
         host: "0.0.0.0",
         privateNetworkOnly: true,
+        loopbackByDefault: undefined,
       });
       expect(yield* resolveHost({ T3CODE_LAN: "true", T3CODE_HOST: "127.0.0.1" })).toEqual({
         host: "127.0.0.1",
         privateNetworkOnly: undefined,
+        loopbackByDefault: undefined,
       });
       expect(yield* resolveHost({ T3CODE_LAN: "false" })).toEqual({
         host: undefined,
         privateNetworkOnly: undefined,
+        loopbackByDefault: true,
       });
     }),
   );

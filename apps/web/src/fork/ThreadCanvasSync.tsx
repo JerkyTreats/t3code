@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ThreadCanvasElement,
   ThreadCanvasSaveInput,
   ThreadCanvasScene,
-  ThreadId,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@t3tools/contracts/threadCanvas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type RefObject, useEffect } from "react";
 
 import { useAtomCommand } from "../state/use-atom-command";

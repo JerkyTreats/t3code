@@ -1,4 +1,8 @@
-import type { ThreadCanvasElement, ThreadCanvasScene, ThreadCanvasShape } from "@t3tools/contracts";
+import type {
+  ThreadCanvasElement,
+  ThreadCanvasScene,
+  ThreadCanvasShape,
+} from "@t3tools/contracts/threadCanvas";
 import { describe, expect, it } from "vite-plus/test";
 import { agentCardStamps, canvasMarkStamps } from "@t3tools/shared/threadCanvasMarks";
 

@@ -1,4 +1,4 @@
-import type { ThreadCanvasScene } from "@t3tools/contracts";
+import type { ThreadCanvasScene } from "@t3tools/contracts/threadCanvas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { canvasPreviewPage, previewRegion } from "./canvasPreviewPage.ts";

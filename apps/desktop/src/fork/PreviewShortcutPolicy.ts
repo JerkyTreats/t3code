@@ -1,5 +1,5 @@
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
-import type { DesktopPreviewBrowserAction } from "@t3tools/contracts";
+import type { DesktopPreviewBrowserAction } from "@t3tools/contracts/ipc";
 
 /** Exact platform chords are fork policy; the guest host only contains and routes their effects. */
 const PREVIEW_BROWSER_SHORTCUTS: ReadonlyArray<{

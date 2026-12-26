@@ -1,15 +1,14 @@
 import {
-  AuthSessionId,
-  AuthClientId,
-  AuthSessionAuthorityClass,
   AuthAdministrativeClientScopes,
   AuthEnvironmentScopes,
+  AuthSessionAuthorityClass,
+  AuthWebSocketTicketUse,
   type AuthClientMetadata,
   type AuthEnvironmentScope,
-  AuthWebSocketTicketUse,
-  RuntimeMode,
   type ServerAuthSessionMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthClientId, AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -119,6 +118,7 @@ export interface ActiveClientSession {
   readonly expiresAt: DateTime.Utc;
   readonly lastConnectedAt: DateTime.Utc | null;
   readonly connected: boolean;
+  readonly proofKeyThumbprint?: string;
 }
 
 export type SessionCredentialChange =
@@ -619,6 +619,9 @@ export const make = Effect.gen(function* () {
         expiresAt: row.value.expiresAt,
         lastConnectedAt: row.value.lastConnectedAt,
         connected,
+        ...(row.value.proofKeyThumbprint
+          ? { proofKeyThumbprint: row.value.proofKeyThumbprint }
+          : {}),
       }),
     );
   });
@@ -802,6 +805,7 @@ export const make = Effect.gen(function* () {
           expiresAt: sessionExpiresAt,
           lastConnectedAt: null,
           connected: false,
+          ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         }),
       );
 
@@ -1185,6 +1189,7 @@ export const make = Effect.gen(function* () {
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
+          ...(row.proofKeyThumbprint ? { proofKeyThumbprint: row.proofKeyThumbprint } : {}),
         }),
       );
     },

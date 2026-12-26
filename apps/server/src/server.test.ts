@@ -8,21 +8,16 @@ import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { assert, it } from "@effect/vitest";
 import {
   AdminAccessSnapshot,
-  CommandId,
-  ProjectId,
-  ProviderInstanceId,
-  ProviderDriverKind,
-  ThreadId,
-  WsServerImportAcpRegistrySessionRpc,
   AdminMutationResult,
   AdminPairingCodeIssued,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentAuthorizationError,
-  EnvironmentHttpApi,
-  ORCHESTRATION_V2_WS_METHODS,
-  ServerSettings,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/adminAccess";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { WsServerImportAcpRegistrySessionRpc, WS_METHODS } from "@t3tools/contracts/rpc";
+import { DEFAULT_SERVER_SETTINGS, ServerSettings } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -35,18 +30,21 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  HttpBody,
-  HttpClient,
-  HttpRouter,
-  HttpServer,
-  HttpServerRequest,
-  HttpServerRespondable,
-  HttpServerResponse,
-} from "effect/http";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { Rpc, RpcClient, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as RpcServer from "effect/rpc/RpcServer";
+import { makeTestAnalytics } from "../testkit/AnalyticsFixtures.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -566,12 +564,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, RpcSerialization.l
         const host = yield* buildAuthorityHost;
         const recorded: Array<string> = [];
         const analytics = AnalyticsService.AnalyticsService.of({
-          record: (event) =>
+          ...makeTestAnalytics((event) =>
             Effect.sync(() => {
               recorded.push(event);
               return true;
             }),
-          flush: Effect.void,
+          ),
           recordOwners: (_owners, observedBy) =>
             Effect.sync(() => void recorded.push(`owners:${observedBy}`)),
         });

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { canvasSurfaceCardOf } from "@t3tools/shared/canvasSurfaceCard";
 import { create } from "zustand";
 

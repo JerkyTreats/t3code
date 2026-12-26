@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, type PageStateError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { PageStateError } from "@t3tools/contracts/pageState";
 import * as Effect from "effect/Effect";
 
 import { canvasOf } from "../../../canvas/sharedCanvas.ts";

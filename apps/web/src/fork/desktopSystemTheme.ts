@@ -3,7 +3,7 @@ import {
   type DesktopBridge,
   type DesktopSystemTheme,
   type DesktopTheme,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import * as Schema from "effect/Schema";
 import { projectOmarchySystemTheme } from "./omarchySystemTheme";
 

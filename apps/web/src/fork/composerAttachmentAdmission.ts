@@ -1,5 +1,5 @@
 import { type M, mSource, msg } from "gt-react";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 
 export function composerAttachmentScope(input: {
   environmentId: string;

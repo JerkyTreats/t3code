@@ -1,12 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The browser trail persists as files under the server state directory.
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
+import type { PreviewEvent } from "@t3tools/contracts/preview";
 import {
-  type ChatImageAttachment,
-  type PreviewEvent,
   ThreadCanvasBrowserTrail,
   type ThreadCanvasBrowserTrailFrame,
   type ThreadCanvasElement,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadCanvas";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

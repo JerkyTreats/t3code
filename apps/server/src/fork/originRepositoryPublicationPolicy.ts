@@ -1,9 +1,9 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { originPushRedirectError } from "./originGitPolicy.ts";
 import {
   SourceControlRepositoryError,
   type SourceControlRepositoryCloneUrls,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";

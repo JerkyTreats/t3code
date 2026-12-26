@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@t3tools/contracts";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as Channels from "./ipc/channels.ts";
 

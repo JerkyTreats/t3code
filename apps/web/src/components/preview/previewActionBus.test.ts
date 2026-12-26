@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 
 import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";

@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { vi } from "vite-plus/test";
 
@@ -50,6 +46,7 @@ export function attachment(id: string): ComposerImageAttachment {
 
 export function props(overrides: Partial<ChatComposerProps> = {}): ChatComposerProps {
   return {
+    onPromptEdit: vi.fn(),
     canOperateThread: true,
     activeProjectId: null,
     threadPullRequests: undefined,
@@ -62,6 +59,7 @@ export function props(overrides: Partial<ChatComposerProps> = {}): ChatComposerP
     attachmentUploadsCapabilityKnown: true,
     supportsAttachmentUploads: false,
     maxFileAttachmentBytes: null,
+    indirectUploadRoute: null,
     routeKind: "server",
     routeThreadRef: target,
     draftId: null,
@@ -70,6 +68,7 @@ export function props(overrides: Partial<ChatComposerProps> = {}): ChatComposerP
     onMultipleModelSelectionsChange: vi.fn(),
     readPromptHistory: () => ({ entries: [], earlier: null }),
     onSteerNextQueuedMessage: () => false,
+    threadOwesWork: () => false,
     onHeldRequestIdsChange: vi.fn(),
     permissionsShownInStrip: false,
     providerCatalogKnown: true,

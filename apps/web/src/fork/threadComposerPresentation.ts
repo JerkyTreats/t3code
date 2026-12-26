@@ -1,5 +1,5 @@
 import { type M, mSource, msg } from "gt-react";
-import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 
 export function threadModelIdentifierPresentation(
   input: {

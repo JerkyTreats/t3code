@@ -1,5 +1,9 @@
 import dagre from "@dagrejs/dagre";
-import type { ThreadCanvasElement, ThreadCanvasScene, ThreadCanvasShape } from "@t3tools/contracts";
+import type {
+  ThreadCanvasElement,
+  ThreadCanvasScene,
+  ThreadCanvasShape,
+} from "@t3tools/contracts/threadCanvas";
 import {
   anchorTo,
   CARD_ANCHOR_KEY,

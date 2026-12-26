@@ -1,7 +1,7 @@
 import {
   DESKTOP_SCREENSHOT_CAPTURE_MAX_BYTES,
   type DesktopScreenshotCapture,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const PNG_CHUNK_OVERHEAD_BYTES = 12;

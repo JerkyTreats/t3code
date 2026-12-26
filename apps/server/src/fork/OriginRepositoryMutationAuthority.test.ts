@@ -1,8 +1,9 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { ChildProcessSpawner } from "effect/process";
-import { SourceControlProviderKind, type RepositoryIdentity } from "@t3tools/contracts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";

@@ -10,7 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Path from "effect/Path";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
@@ -79,7 +79,7 @@ it.effect("doctor --dry-run leaves the data directory and uploads alone", () =>
   }).pipe(Effect.provide(Layer.mergeAll(layerHost, NetService.layer))),
 );
 
-it.effect("doctor names a settings file the server rejects, and why", () =>
+it.effect("doctor distinguishes missing, unreadable and invalid settings files", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -87,13 +87,12 @@ it.effect("doctor names a settings file the server rejects, and why", () =>
     const stateDir = path.join(baseDir, "userdata");
     const settingsPath = path.join(stateDir, "settings.json");
     yield* fs.makeDirectory(stateDir, { recursive: true });
-    yield* fs.writeFileString(settingsPath, `{ "backgroundActivityProfile": "custom" }`);
     yield* SqlClient.SqlClient.pipe(
       Effect.flatMap((sql) => sql`CREATE TABLE fixture (id INTEGER)`),
       Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "statev2.sqlite") })),
     );
 
-    yield* Command.runWith(doctorCommand, { version: "0.0.0" })([
+    const dryRun = Command.runWith(doctorCommand, { version: "0.0.0" })([
       "--base-dir",
       baseDir,
       "--dry-run",
@@ -110,6 +109,19 @@ it.effect("doctor names a settings file the server rejects, and why", () =>
       ),
     );
 
+    yield* dryRun;
+    assert.notInclude((yield* TestConsole.logLines).join("\n"), settingsPath);
+
+    // A directory fails to read even when the test runs as root.
+    yield* fs.makeDirectory(settingsPath);
+    yield* dryRun;
+    const unreadable = (yield* TestConsole.logLines).join("\n");
+    assert.include(unreadable, `Cannot read settings file (BadResource): ${settingsPath}`);
+    assert.notInclude(unreadable, "using default settings");
+
+    yield* fs.remove(settingsPath, { recursive: true });
+    yield* fs.writeFileString(settingsPath, `{ "backgroundActivityProfile": "custom" }`);
+    yield* dryRun;
     const output = (yield* TestConsole.logLines).join("\n");
     assert.include(output, `Settings file rejected: ${settingsPath}`);
     assert.include(output, "backgroundActivityProfile");

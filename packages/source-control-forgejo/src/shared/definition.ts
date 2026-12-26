@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,
@@ -25,6 +25,9 @@ const COMMIT_PATH =
   /^\/([^/]+(?:\/[^/]+)*\/(?!-\/)[^/]+)\/(?:commit|pulls\/\d+\/commits)\/([0-9a-f]+)\/?$/iu;
 const ISSUE_PATH = /^\/([^/]+(?:\/[^/]+)+)\/issues\/(\d+)(?:\/|$)/u;
 const REPOSITORY_PAGE_PATH = /^\/([^/]+(?:\/[^/]+)+?)\/src\/(?:branch|tag|commit)\/[^/]/u;
+// Codeberg has no mount path, so a repository is exactly two segments here.
+const CODEBERG_PAGE_PATH =
+  /^\/(?!(?:org|user|-)\/)([^/]+\/[^/]+)\/(?:src|raw|blame|commits?|issues|pulls|compare|releases|tags|branches|labels|milestones|activity|actions|wiki)(?:\/|$)/u;
 
 const KIND = SourceControlProviderKind.make("forgejo");
 
@@ -108,7 +111,8 @@ export const definition = defineSourceControl({
   repositoryUrlFromPage: (url, known) => {
     // A mount path may itself contain `src/branch/`, so a `.git` path is always the clone URL.
     if (url.pathname.replace(/\/$/u, "").endsWith(".git")) return null;
-    const repositoryUrl = repositoryUrlFromPagePath(url, REPOSITORY_PAGE_PATH);
+    const route = url.hostname === "codeberg.org" ? CODEBERG_PAGE_PATH : REPOSITORY_PAGE_PATH;
+    const repositoryUrl = repositoryUrlFromPagePath(url, route);
     // Elsewhere the same path is a GitLab project nested under groups named `src` and `branch`.
     return repositoryUrl === null || known ? repositoryUrl : url.href;
   },
@@ -131,6 +135,7 @@ export const definition = defineSourceControl({
   changeRequestCloseCommand: /\b(?:tea\s+(?:pr|pulls?)|(?:fj|gt)\s+pr)\s+(?:merge|m|close)\b/u,
   authorProfileUrl: () => null,
   hardLineBreaks: true,
+  githubEmoji: true,
   // Forgejo refuses a change request review without a summary, even with inline comments.
   reviewSummaryRequired: (verdict) => verdict === "request-changes",
   checkoutCommandArgument: (input) => CHECKOUT_COMMAND.exec(input)?.[1]?.trim() ?? null,

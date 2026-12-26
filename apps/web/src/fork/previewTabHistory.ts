@@ -1,9 +1,9 @@
+import type { DesktopPreviewColorScheme } from "@t3tools/contracts/ipc";
 import {
   FILL_PREVIEW_VIEWPORT,
-  type DesktopPreviewColorScheme,
   type PreviewSessionSnapshot,
   type PreviewViewportSetting,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 
 export interface PreviewDesktopRestoration {
   readonly zoomFactor: number;

@@ -1,4 +1,4 @@
-import type { AuthClientId, AuthSessionId } from "@t3tools/contracts";
+import type { AuthClientId, AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

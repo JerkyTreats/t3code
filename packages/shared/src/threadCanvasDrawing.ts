@@ -1,4 +1,4 @@
-import type { ThreadCanvasElement, ThreadCanvasShape } from "@t3tools/contracts";
+import type { ThreadCanvasElement, ThreadCanvasShape } from "@t3tools/contracts/threadCanvas";
 import {
   canvasCardDefaultSize,
   canvasCardSpecOf,

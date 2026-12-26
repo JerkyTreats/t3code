@@ -10,10 +10,16 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import {
+  buildThreadListItems,
+  buildThreadListRowItems,
   resolveOlderSettledScopes,
+  threadListInboxReturns,
+  threadListLayoutTime,
+  threadListMinute,
+  type ThreadListMessageMatches,
   type ThreadListProjectFolders,
 } from "@t3tools/client-runtime/state/thread-list";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -21,14 +27,8 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
-import {
-  buildThreadListItems,
-  buildThreadListRowItems,
-  resolveThreadListSnoozePresetsByEnvironment,
-  threadListInboxReturns,
-  threadListLayoutTime,
-} from "./threadList";
-import type { ThreadMoveAvailability } from "./threadOrder";
+import { resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
+import type { ThreadMoveAvailability } from "@t3tools/client-runtime/state/thread-order";
 
 /**
  * Screens' select handlers read the content-only key set; a fresh one per list rebuild gave
@@ -53,11 +53,7 @@ export function useThreadListSnoozePresets(
     () => resolveThreadListSnoozePresetsByEnvironment(settings, minute, resolve, locale),
     [settings, minute, resolve, locale],
   );
-  return { locale, presetsByEnvironment };
-}
-
-function threadListMinute(now: string) {
-  return `${now.slice(0, 16)}:00.000Z`;
+  return { locale, minute, presetsByEnvironment };
 }
 
 type LayoutInput = Parameters<typeof buildThreadListItems>[0];
@@ -86,11 +82,10 @@ export function useThreadList(input: {
   readonly projectRefs: LayoutInput["projectRefs"];
   readonly searchQuery: string;
   /** Threads that match the search by content, keyed like `threadSearchMatchKey`. */
-  readonly searchMatches: ReadonlyMap<string, unknown>;
+  readonly searchMatches: ThreadListMessageMatches;
   readonly projectTitleByKey?: LayoutInput["projectTitleByKey"];
   readonly environmentLabelById?: LayoutInput["environmentLabelById"];
   readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
-  readonly snoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys: ReadonlySet<string>;
   readonly settledLimit: number;
   readonly now: string;
@@ -151,7 +146,7 @@ export function useThreadList(input: {
         environmentId: input.environmentId,
         projectRefs: input.projectRefs,
         searchQuery: input.searchQuery,
-        matchedThreadKeys: new Set(input.searchMatches.keys()),
+        messageMatches: input.searchMatches,
         ...(input.projectTitleByKey === undefined
           ? {}
           : { projectTitleByKey: input.projectTitleByKey }),
@@ -247,7 +242,6 @@ export function useThreadList(input: {
       settledShelfExpanded: input.settledShelfExpanded,
       settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
       snoozeLabelNow: threadListMinute(input.now),
-      snoozeEnvironmentIds: input.snoozeEnvironmentIds,
       // Fork: conversation order owns placement, so no row offers reordering.
       pinReorderEnvironmentIds: EMPTY_ENVIRONMENT_IDS,
       activeReorderEnvironmentIds: EMPTY_ENVIRONMENT_IDS,
@@ -265,7 +259,6 @@ export function useThreadList(input: {
     input.snoozedShelfExpanded,
     input.settledShelfExpanded,
     input.now,
-    input.snoozeEnvironmentIds,
     activeReorderDisabled,
     input.queuedThreadKeys,
     moveAvailability,

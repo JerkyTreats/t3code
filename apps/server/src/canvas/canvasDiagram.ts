@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import dagre from "@dagrejs/dagre";
-import type { ThreadCanvasShape } from "@t3tools/contracts";
+import type { ThreadCanvasShape } from "@t3tools/contracts/threadCanvas";
 import { shapeSize } from "@t3tools/shared/threadCanvasDrawing";
 
 /**

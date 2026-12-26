@@ -1,8 +1,6 @@
-import type {
-  OrchestrationV2ConversationMessage,
-  ProviderDriverKind,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 
 import * as ThreadCanvasStore from "../canvas/ThreadCanvasStore.ts";

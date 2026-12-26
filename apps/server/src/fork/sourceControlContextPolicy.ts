@@ -1,22 +1,22 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
   PullRequestOperationError,
   PullRequestUnavailableError,
   type PullRequestRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import {
   azureDevOpsRepositoryTargetFromOrigin,
   azureDevOpsRepositoryTargetFromRemoteUrl,
 } from "@t3tools/source-control-core/server/fork/AzureDevOpsRepositoryTarget";
-import type { RepositoryIdentity } from "@t3tools/contracts";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { gitLabRepositoryTargetFromOrigin } from "@t3tools/source-control-core/server/fork/GitLabRepositoryTarget";
-import { SourceControlProviderError } from "@t3tools/contracts";
+import { SourceControlProviderError } from "@t3tools/contracts/sourceControl";
 import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
 import * as Effect from "effect/Effect";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import type * as OriginRepositoryMutationAuthority from "./OriginRepositoryMutationAuthority.ts";
 import { isOriginRemoteName } from "@t3tools/source-control-core/server/fork/originOnlySourceControlPolicy";
-import type { SourceControlProviderInfo } from "@t3tools/contracts";
+import type { SourceControlProviderInfo } from "@t3tools/contracts/sourceControl";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 

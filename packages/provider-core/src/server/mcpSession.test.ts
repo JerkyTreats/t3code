@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { getMcpProviderServerAttachments, withAgentDeviceEnvironment } from "./mcpSession.ts";
 
 it("attaches only admitted toolkit endpoints", () => {

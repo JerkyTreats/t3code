@@ -1,7 +1,9 @@
 import { useAtomSet } from "@effect/atom-react";
-import { EnvironmentId, type PageStateDocument, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PageStateDocument } from "@t3tools/contracts/pageState";
 import { injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 

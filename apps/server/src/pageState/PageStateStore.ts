@@ -1,10 +1,10 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   PAGE_STATE_MAX_DOCUMENT_BYTES,
   PAGE_STATE_MAX_DOCUMENTS,
   type PageStateDocument,
   PageStateError,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pageState";
 // oxlint-disable effecttsgo/node-builtin-import -- Page state persists as files under the server state directory.
 import * as NodeCrypto from "node:crypto";
 

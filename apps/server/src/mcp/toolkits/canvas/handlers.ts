@@ -1,5 +1,6 @@
-import { isWorkspaceCanvasId } from "@t3tools/contracts";
-import { OrchestratorMcpFailure, type ThreadCanvasError } from "@t3tools/contracts";
+import { isWorkspaceCanvasId } from "@t3tools/contracts/workspaceCanvas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ThreadCanvasError } from "@t3tools/contracts/threadCanvas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

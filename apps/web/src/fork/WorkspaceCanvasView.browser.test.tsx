@@ -1,13 +1,11 @@
 import "../index.css";
 
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
   WorkspaceCanvasId,
   type WorkspaceCanvasRecord,
   workspaceCanvasThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workspaceCanvas";
 import { page } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 

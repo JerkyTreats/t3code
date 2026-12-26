@@ -1,6 +1,7 @@
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
@@ -42,7 +43,7 @@ beforeEach(() => {
   element = new FocusElement();
   vi.stubGlobal("window", { desktopBridge: { preview: {} } });
   vi.stubGlobal("HTMLElement", FocusElement);
-  vi.stubGlobal("document", { activeElement: element });
+  vi.stubGlobal("document", { activeElement: element, getElementById: () => null });
   reconcilePreviewServerSessions(ref, { serverEpoch: "epoch", revision: 1, sessions: [] });
   applyPreviewServerSnapshot(ref, {
     threadId: ref.threadId,

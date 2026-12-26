@@ -4,7 +4,8 @@ import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
-import type { DesktopLauncherActivation, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopLauncherActivation } from "@t3tools/contracts/desktopLauncher";
 
 import {
   composerDraftHasUserContent,

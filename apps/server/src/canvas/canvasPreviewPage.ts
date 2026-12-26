@@ -1,4 +1,4 @@
-import type { ThreadCanvasElement, ThreadCanvasScene } from "@t3tools/contracts";
+import type { ThreadCanvasElement, ThreadCanvasScene } from "@t3tools/contracts/threadCanvas";
 import { markdownToHtml } from "@t3tools/shared/markdownToHtml";
 
 // Matches the board: a card's reading block sits this far inside its box, with this padding.

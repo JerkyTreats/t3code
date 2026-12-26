@@ -1,4 +1,4 @@
-import type { DesktopSystemTheme } from "@t3tools/contracts";
+import type { DesktopSystemTheme } from "@t3tools/contracts/ipc";
 import { THEME_COLOR_ROLES } from "@t3tools/shared/themePalettes";
 import { describe, expect, it } from "vite-plus/test";
 

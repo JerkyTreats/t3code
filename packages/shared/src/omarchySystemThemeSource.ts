@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 
-import type { DesktopSystemTheme } from "@t3tools/contracts";
+import type { DesktopSystemTheme } from "@t3tools/contracts/ipc";
 import { decodeDesktopSystemTheme, SYSTEM_THEME_MAX_COLORS } from "./desktopSystemTheme.ts";
 
 const THEME_NAME_MAX_BYTES = 1024;

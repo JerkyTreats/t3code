@@ -1,4 +1,4 @@
-import type { ThreadCanvasElement, ThreadCanvasScene } from "@t3tools/contracts";
+import type { ThreadCanvasElement, ThreadCanvasScene } from "@t3tools/contracts/threadCanvas";
 import { type CanvasSurfaceCard, canvasSurfaceCardOf } from "@t3tools/shared/canvasSurfaceCard";
 import { isStaleDrawingCopy, turnAnchorOf, turnSpineOf } from "@t3tools/shared/threadCanvasDrawing";
 import {

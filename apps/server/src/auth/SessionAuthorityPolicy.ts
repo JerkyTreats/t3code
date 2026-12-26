@@ -1,11 +1,10 @@
 import {
-  AuthClientId,
-  AuthSessionId,
   AuthStandardClientScopes,
   type AuthEnvironmentScope,
   type AuthSessionAuthorityClass,
   type ServerAuthSessionMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthClientId, AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

@@ -16,12 +16,9 @@ import type {
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
-import {
-  type AssistantCitation,
-  MessageId,
-  type ThreadCanvasScene,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadCanvasScene } from "@t3tools/contracts/threadCanvas";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { canvasSurfaceCardOf } from "@t3tools/shared/canvasSurfaceCard";
 import {

@@ -1,4 +1,5 @@
-import { DesktopLauncherActivation, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { DesktopLauncherActivation } from "@t3tools/contracts/desktopLauncher";
 import * as Schema from "effect/Schema";
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

@@ -4,13 +4,12 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import {
@@ -47,7 +46,6 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     desktopManaged: serverConfig.mode === "desktop",
     desktopAdapterAvailable: desktopAppUpdate.available,
   });
-
   return ServerSelfUpdate.of({
     update: Effect.fn("ServerSelfUpdate.update")(function (
       input,

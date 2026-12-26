@@ -3,14 +3,14 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   PreviewZoomFactor,
-  type EnvironmentId,
   type PreviewAdjustInput,
   type PreviewResizeInput,
   type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import type { OpenPreviewMutation } from "~/browser/openFileInPreview";
 import {
   applyPreviewServerSnapshot,

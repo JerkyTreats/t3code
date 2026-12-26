@@ -1,5 +1,5 @@
 import { type M, mSource, msg } from "gt-react";
-import type { ServerSelfUpdateCapability } from "@t3tools/contracts";
+import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 
 /** Only the origin-bound desktop artifact owns an in-app runtime replacement. */

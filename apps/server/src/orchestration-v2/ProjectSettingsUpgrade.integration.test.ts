@@ -3,7 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { assert, it } from "@effect/vitest";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -12,7 +12,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -330,6 +330,19 @@ it.live("keeps project settings through the V2 migrations and the first V2 boot"
           [195, "DeletedThreadWorktreeIndex"],
           [196, "PullRequestWatchCandidateIndex"],
           [197, "RemoteResultIndex"],
+          [198, "DeletedThreadIndex"],
+          [199, "RunProviderInstanceIndex"],
+          [200, "WorkflowStepThreadIndexes"],
+          [201, "ProviderAutoUpdateReleases"],
+          [202, "ScheduledTaskCreatedFrom"],
+          [203, "ContextHandoffWindowIndex"],
+          [204, "ScopedMessageSearchThreadTriggers"],
+          [205, "RefreshEscapeSearchText"],
+          [206, "WorkflowStepMessage"],
+          [207, "DeletedThreadCleanupClaims"],
+          [208, "LatestAuthoredMessageIndex"],
+          [209, "FewerEventIndexWrites"],
+          [210, "ResumingMessageIndex"],
         ]);
         assert.deepEqual(yield* readSettings, expectedSettings);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));

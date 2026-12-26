@@ -1,11 +1,13 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatImageAttachment,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+} from "@t3tools/contracts/chatAttachment";
+import {
   type ThreadCanvasElement,
   ThreadCanvasError,
   ThreadCanvasScene,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadCanvas";
 // oxlint-disable effecttsgo/node-builtin-import -- Canvas state persists as files under the server state directory.
 import * as NodeCrypto from "node:crypto";
 

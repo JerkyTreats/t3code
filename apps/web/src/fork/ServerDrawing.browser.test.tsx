@@ -1,6 +1,6 @@
 import "../index.css";
 
-import type { ThreadCanvasScene, ThreadCanvasShape } from "@t3tools/contracts";
+import type { ThreadCanvasScene, ThreadCanvasShape } from "@t3tools/contracts/threadCanvas";
 import { buildDrawingElements, shapeSize } from "@t3tools/shared/threadCanvasDrawing";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";

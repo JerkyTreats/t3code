@@ -9,8 +9,12 @@ Use direct pairing when the other device can reach the host's network address.
 
 On a desktop host, open **Settings → Sharing & access** and enable **Network access**.
 Changing network access restarts the desktop app. You can turn it off in the
-same place. Generate a pairing link with the installed command-line runtime on
-the host, as described below.
+same place. Closing the desktop app's last window stops its local server unless
+you turn on **Settings → Labs → Keep running in tray** on Windows or Linux (on
+Linux, this requires a desktop with a system tray); then T3 Code keeps running
+in the system tray until you choose **Quit** from the tray icon. Generate a
+pairing link with the installed command-line runtime on the host, as described
+below.
 
 For a command-line host, replace `<private-ip>` with the host's LAN or tailnet
 address:

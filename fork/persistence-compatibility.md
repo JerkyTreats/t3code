@@ -41,7 +41,8 @@ lineage selector already owns both checks.
 For fresh databases and the mainline history, migrations 105 through 132 append upstream migrations 81 through 108 in upstream source order with
 a constant offset of 24, from `105_ProjectionMessageSearchText` to `132_AgentFeedback`. Migrations
 133 through 197 append upstream 109 through 173 with the same offset, from `133_IssueTrackerAccounts`
-to `197_RemoteResultIndex`. Fork 197 is the head that startup, `hasPendingMigrations`
+to `197_RemoteResultIndex`, and migrations 198 through 210 append upstream 174 through 186 from
+`198_DeletedThreadIndex` to `210_ResumingMessageIndex`. Fork 210 is the head that startup, `hasPendingMigrations`
 and the reported database migration use. Upstream-numbered 81 through 108 rows collide with fork identities or are unknown names, so they fail before
 continuation writes. Migration 114 adds the T3 Connect device columns beside fork 58's pairing
 enrollment class; F17 still gates T3 Connect at runtime. Migration 132 adds the `agent_feedback` table
@@ -49,7 +50,7 @@ for schema parity only, and migration 145 its error code column; agent feedback 
 
 The released history identified by `114_QueuedTurnInputIndexJsonValid` retains upstream migrations
 92 through 98 at fork IDs 114 through 120. Its continuation appends `121_AuthConnectDevices` and
-`122_AuthConnectDeniedRequests`, then shares mainline migrations 123 through 197. The loader selects
+`122_AuthConnectDeniedRequests`, then shares mainline migrations 123 through 210. The loader selects
 the entire sequence from migration 114 and validates every recorded identity against that sequence;
 mixing the two sequences fails before writes. Existing journal rows remain unchanged, including
 when an interrupted upgrade resumes after 121. Histories ending before 114 follow the mainline
@@ -105,10 +106,10 @@ with retained project and authority rows, reopens without new migrations, repeat
 through an independent runner and rejects an upstream-numbered 70 journal before writes.
 
 `ForkMigrationUpstream81To108.test.ts` continues a populated fork 104 file database through 105 to
-197 with retained thread, attachment, pairing enrollment class and authority rows and the desktop
+210 with retained thread, attachment, pairing enrollment class and authority rows and the desktop
 migration log lines. It reopens through the production initializer with nothing pending, repeats the
 continuation through an independent runner, rejects upstream-numbered 81, 90, 104 and 105 rows before
-writes, and proves that a failure inside 105 to 197 rolls back only that migration before a rerun
+writes, and proves that a failure inside 105 to 210 rolls back only that migration before a rerun
 completes. The upstream 75, 81, 85 to 87, 94 to 96, 102 and 103 migration tests run at their fork
 identities.
 
@@ -157,7 +158,7 @@ A runtime built before migration 87 rejects the 87 through 92 journal identities
 runtime built before migration 93 rejects 93 through 96, a runtime built before migration 97
 rejects 97 through 103, a runtime built before migration 104 rejects 104, and a runtime built
 before migration 105 rejects 105 through 132 on reopen, and a runtime built before migration 133
-rejects 133 through 197. A build at 159 rejects migrations 160 through 197. A build at 169 rejects migrations 170 through 197. Rolling back across 105, 133, 160 or 170 means restoring the `statev2.sqlite`
+rejects 133 through 210. A build at 159 rejects migrations 160 through 210. A build at 169 rejects migrations 170 through 210. A build at 197 rejects migrations 198 through 210. Rolling back across 105, 133, 160, 170 or 198 means restoring the `statev2.sqlite`
 snapshot taken before the upgrade.
 Binary rollback across this intake therefore needs the matching pre-upgrade `statev2.sqlite`
 copy or the retained `state.sqlite` reconciliation path below.

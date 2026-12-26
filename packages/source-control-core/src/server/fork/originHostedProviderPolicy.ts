@@ -1,8 +1,10 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  SourceControlProviderError,
+  SourceControlProviderKind,
+} from "@t3tools/contracts/sourceControl";
 import { PullRequestProviderError } from "../PullRequestProvider.ts";
 import { azureDevOpsRepositoryTargetFromOrigin } from "./AzureDevOpsRepositoryTarget.ts";
 import { gitLabRepositoryTargetFromOrigin } from "./GitLabRepositoryTarget.ts";
-import { SourceControlProviderError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { normalizeGitRemoteMutationTarget, parseGitRemoteRepository } from "@t3tools/shared/git";
 import * as SourceControlProvider from "../SourceControlProvider.ts";
@@ -414,13 +416,17 @@ export function originAdmitsGitHubMedia(
   const segments = url.pathname.split("/").filter((segment) => segment.length > 0);
   if (GITHUB_WEB_HOSTS.has(host) && segments[0] === "user-attachments") return true;
   const repository =
-    host === "media.githubusercontent.com"
-      ? segments[0] === "media"
+    host === "api.github.com"
+      ? segments[0] === "repos"
         ? segments.slice(1, 3)
         : []
-      : GITHUB_WEB_HOSTS.has(host) || host === "raw.githubusercontent.com"
-        ? segments.slice(0, 2)
-        : [];
+      : host === "media.githubusercontent.com"
+        ? segments[0] === "media"
+          ? segments.slice(1, 3)
+          : []
+        : GITHUB_WEB_HOSTS.has(host) || host === "raw.githubusercontent.com"
+          ? segments.slice(0, 2)
+          : [];
   if (repository.length < 2) return false;
   const expected = repositoryFromContext(origin ?? undefined);
   return expected !== null && expected === `github.com/${repository.join("/")}`.toLowerCase();

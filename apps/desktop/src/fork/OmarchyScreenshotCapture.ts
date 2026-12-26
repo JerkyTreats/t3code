@@ -9,7 +9,7 @@ import * as NodeProcess from "node:process";
 import {
   DESKTOP_SCREENSHOT_CAPTURE_MAX_BYTES,
   type DesktopScreenshotCapture,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { clipboard } from "electron";
 import * as Schema from "effect/Schema";
 

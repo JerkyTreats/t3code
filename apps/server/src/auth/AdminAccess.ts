@@ -1,14 +1,13 @@
-import {
-  type AdminAccessSnapshot,
-  type AdminClientSummary,
-  type AdminCreatePairingCodeInput,
-  type AdminMutationResult,
-  type AdminPairingCodeIssued,
-  type AdminPairingCodeSummary,
-  AuthClientId,
-  AuthStandardClientScopes,
-  NonNegativeInt,
-} from "@t3tools/contracts";
+import type {
+  AdminAccessSnapshot,
+  AdminClientSummary,
+  AdminCreatePairingCodeInput,
+  AdminMutationResult,
+  AdminPairingCodeIssued,
+  AdminPairingCodeSummary,
+} from "@t3tools/contracts/adminAccess";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthClientId, NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

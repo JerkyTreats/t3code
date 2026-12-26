@@ -4,7 +4,7 @@ import type {
 } from "@t3tools/contracts/threadAppActivation";
 import { decodeThreadAppActivationCompletion } from "@t3tools/shared/threadAppActivation";
 import { contextBridge, ipcRenderer } from "electron";
-import type { DesktopSystemTheme } from "@t3tools/contracts";
+import type { DesktopSystemTheme } from "@t3tools/contracts/ipc";
 import { decodeDesktopSystemTheme } from "@t3tools/shared/desktopSystemTheme";
 
 import { decodeThreadAppActivation } from "./activationContract.ts";

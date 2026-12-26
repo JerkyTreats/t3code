@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { refineUnknownRemoteProvider } from "@t3tools/source-control-core/server/discovery";
@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitLabCli from "./GitLabCli.ts";
@@ -147,7 +147,7 @@ it.effect("pins GitLab MR creation to origin when another remote may be present"
     const provider = yield* makeProvider({
       createMergeRequest: (input) => {
         createInput = input;
-        return Effect.void;
+        return Effect.undefined;
       },
     });
 
@@ -413,7 +413,20 @@ it.effect.each([
             "description=@-",
           ]);
           assert.strictEqual(input.stdin, "Body");
-          return Effect.succeed(processOutput("{}"));
+          return Effect.succeed(
+            processOutput(
+              JSON.stringify({
+                iid: 42,
+                web_url: "https://gitlab.com/team/t3code/-/merge_requests/42",
+                target_branch: "main",
+                source_branch: "feature/fix",
+                title: "Fix remote flow",
+                state: "opened",
+                source_project_id: 50,
+                target_project_id: 100,
+              }),
+            ),
+          );
         },
       },
     });
@@ -428,7 +441,7 @@ it.effect.each([
         ),
       ),
     );
-    yield* provider.createChangeRequest({
+    const created = yield* provider.createChangeRequest({
       cwd: "/repo",
       context: { ...originContext, remoteUrl: "git@gitlab.com:fork/t3code.git" },
       baseRefName: "main",
@@ -436,6 +449,15 @@ it.effect.each([
       ...(testCase.source ? { source: testCase.source } : {}),
       title: "Fix remote flow",
       bodyFile: "/tmp/body.md",
+    });
+    assert.deepInclude(created, {
+      number: 42,
+      url: "https://gitlab.com/team/t3code/-/merge_requests/42",
+      baseRefName: "main",
+      headRefName: "feature/fix",
+      title: "Fix remote flow",
+      state: "open",
+      isCrossRepository: true,
     });
     assert.strictEqual(requests.length, 2);
     assert.deepStrictEqual(requests[0], [

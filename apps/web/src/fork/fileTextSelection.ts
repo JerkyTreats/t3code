@@ -1,4 +1,4 @@
-import type { AssistantCitationFile } from "@t3tools/contracts";
+import type { AssistantCitationFile } from "@t3tools/contracts/assistantCitations";
 
 /** The line a node sits on in a file view: a code row's `data-line` or a gutter number. */
 function lineOf(node: Node) {

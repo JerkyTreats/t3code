@@ -1,4 +1,4 @@
-import { AuthSessionId, type AuthClientId } from "@t3tools/contracts";
+import { AuthSessionId, type AuthClientId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

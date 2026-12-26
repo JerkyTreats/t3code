@@ -1,5 +1,6 @@
 import { T, useGT, Var } from "gt-react";
-import type { ScopedThreadRef, ThreadCanvasBrowserTrailFrame } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadCanvasBrowserTrailFrame } from "@t3tools/contracts/threadCanvas";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 

@@ -1,9 +1,10 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import { DesktopPreviewBrowserActionEventSchema, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { DesktopPreviewBrowserActionEventSchema } from "@t3tools/contracts/ipc";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useEffectEvent } from "react";
 
 import { rendersPreviewTabNatively } from "~/browser/previewRuntime";

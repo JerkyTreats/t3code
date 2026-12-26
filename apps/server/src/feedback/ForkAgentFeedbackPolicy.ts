@@ -1,4 +1,4 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 
 /**
  * Fork override of upstream agent feedback (`fe9c98c98f`): reports go to upstream T3 telemetry,

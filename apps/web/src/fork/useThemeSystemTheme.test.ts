@@ -1,5 +1,5 @@
 // F02 host evidence: current useTheme precedence, transient application and persistence non-mutation.
-import type { DesktopSystemTheme } from "@t3tools/contracts";
+import type { DesktopSystemTheme } from "@t3tools/contracts/ipc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 // The environment theme feed reaches the connection runtime, which reads desktop bridge state at

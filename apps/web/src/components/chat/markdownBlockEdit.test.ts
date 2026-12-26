@@ -1,5 +1,5 @@
 import { markdownTopLevelBlocks } from "@t3tools/shared/markdownBlocks";
-import { prepareMarkdownChunk, splitMarkdown } from "@t3tools/shared/markdownChunks";
+import { splitMarkdown, withMarkdownDefinitions } from "@t3tools/shared/markdownChunks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -133,26 +133,31 @@ describe("spliceMarkdownBlock", () => {
 
 describe("chunkBlockToFile", () => {
   it("maps a block in a prepared chunk back to its place in the file", () => {
-    const file = "See [docs].\n\n# Later\n\nBody text\n\n[docs]: https://example.com/docs\n";
-    const { chunks, definitions } = splitMarkdown(file, 10);
-    expect(chunks.length).toBeGreaterThan(1);
+    const filler = Array.from(
+      { length: 120 },
+      (_, i) => `Paragraph ${i}: ${"word ".repeat(8)}`,
+    ).join("\n\n");
+    const file = `See [docs].\n\n${filler}\n\n# Later\n\nBody text\n\n[docs]: https://example.com/docs\n`;
+    const { pieces, definitions } = splitMarkdown(file);
+    expect(pieces.length).toBeGreaterThan(1);
     expect(definitions).not.toBe("");
+    const offsetShift = definitions.length + 1;
     let chunkStart = 0;
     let mapped = 0;
-    for (const [index, chunk] of chunks.entries()) {
-      const prepared = prepareMarkdownChunk(chunk.text, index, definitions);
-      const tree = markdownTree(prepared.text);
-      const blocks = markdownTopLevelBlocks(prepared.text, { math: false });
-      for (const range of topLevelBlockRanges(tree, blocks, prepared.text)) {
+    for (const piece of pieces) {
+      const prepared = withMarkdownDefinitions(piece.text, definitions);
+      const tree = markdownTree(prepared);
+      const blocks = markdownTopLevelBlocks(prepared, { math: false });
+      for (const range of topLevelBlockRanges(tree, blocks, prepared)) {
         if (range === null) continue;
-        const block = { ...range, source: prepared.text.slice(range.start, range.end) };
-        const inFile = chunkBlockToFile(block, chunkStart, prepared.offsetShift);
+        const block = { ...range, source: prepared.slice(range.start, range.end) };
+        const inFile = chunkBlockToFile(block, chunkStart, offsetShift);
         expect(inFile && file.slice(inFile.start, inFile.end)).toBe(block.source);
         mapped++;
       }
-      chunkStart += chunk.text.length + 1;
+      chunkStart += piece.text.length;
     }
-    expect(mapped).toBe(3);
+    expect(mapped).toBe(123);
   });
 
   it("leaves out blocks from the prepended prefix", () => {

@@ -1,9 +1,5 @@
-import {
-  ProjectId,
-  ThreadId,
-  isWorkspaceCanvasId,
-  workspaceCanvasThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isWorkspaceCanvasId, workspaceCanvasThreadId } from "@t3tools/contracts/workspaceCanvas";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

@@ -2,7 +2,7 @@ import {
   SourceControlProviderKind,
   type SourceControlDiscoveryResult,
   type SourceControlProviderDiscoveryItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sourceControl";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 

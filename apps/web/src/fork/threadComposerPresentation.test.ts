@@ -3,7 +3,7 @@ import {
   threadComposerPresentation,
   threadModelIdentifierPresentation,
 } from "./threadComposerPresentation";
-import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 
 describe("Thread composer presentation owner", () => {
   it("keeps exact identity and accessible labels without the picker host", () => {

@@ -1,14 +1,14 @@
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import { isTailscaleHttpsEndpoint } from "@t3tools/client-runtime/environment-access";
 import { type ReactNode, memo } from "react";
 import { T, useGT, useMessages } from "gt-react";
-import { type AdvertisedEndpoint } from "@t3tools/contracts";
+import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 
 import { cn } from "../../lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { ManagedControl } from "../ManagedPolicy";
-import { isTailscaleHttpsEndpoint } from "./ConnectionsSettings.logic";
 
 // Fork F17: the embedded pairing-link and authorized-client inventory is absent. Device
 // admission and lifecycle belong to the external Admin portal; only the desktop's

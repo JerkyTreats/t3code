@@ -18,6 +18,7 @@ import { makeMigrationLoader, migrationManifest } from "./ForkMigrationPlan.ts";
 
 export { migrationEntries, migrationManifest } from "./ForkMigrationPlan.ts";
 
+// Node accounts for the process's cgroup limit. Leave room for the WAL and other allocations.
 const migrationPrefetchBytes = (availableBytes: number) => Math.floor(availableBytes * 0.75);
 
 // SQLite skips overflow pages during index builds, defeating filesystem read-ahead.
@@ -125,7 +126,7 @@ export interface RunMigrationsOptions {
 // Full scans and index builds use the journal IDs assigned by the fork.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   82, 86, 88, 90, 92, 93, 96, 97, 105, 106, 109, 110, 112, 116, 118, 119, 123, 154, 157, 158, 163,
-  173, 177, 185, 187, 189, 192,
+  173, 177, 185, 187, 189, 192, 205, 208, 209, 210,
 ]);
 
 export const runMigrations = Effect.fn("runMigrations")(function* ({
@@ -154,7 +155,8 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const executedMigrations: Array<readonly [id: number, name: string]> = [];
   yield* Effect.gen(function* () {
     const prefetch =
-      latestRecordedId > 0 && pending.some(([id]) => id === 163 || id === 173 || id === 177)
+      latestRecordedId > 0 &&
+      pending.some(([id]) => id === 163 || id === 173 || id === 177 || id === 209)
         ? yield* migrationPrefetch()
         : undefined;
     for (const [index, [id, name]] of pending.entries()) {

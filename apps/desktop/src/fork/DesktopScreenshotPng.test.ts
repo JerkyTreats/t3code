@@ -1,4 +1,4 @@
-import { DESKTOP_SCREENSHOT_CAPTURE_MAX_BYTES } from "@t3tools/contracts";
+import { DESKTOP_SCREENSHOT_CAPTURE_MAX_BYTES } from "@t3tools/contracts/ipc";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

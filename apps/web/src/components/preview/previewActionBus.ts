@@ -1,4 +1,5 @@
-import type { DesktopPreviewBrowserActionEvent, KeybindingCommand } from "@t3tools/contracts";
+import type { DesktopPreviewBrowserActionEvent } from "@t3tools/contracts/ipc";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 
 export type PreviewAction =
   | "toggle-panel"

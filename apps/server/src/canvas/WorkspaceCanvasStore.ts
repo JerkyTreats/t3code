@@ -1,16 +1,14 @@
+import { IsoDateTime, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadCanvasError } from "@t3tools/contracts/threadCanvas";
 import {
-  IsoDateTime,
   isWorkspaceCanvasId,
-  type ProjectId,
-  ThreadCanvasError,
-  type ThreadId,
   WORKSPACE_CANVAS_ID_PREFIX,
   WorkspaceCanvasError,
   WorkspaceCanvasId,
   WorkspaceCanvasList,
   type WorkspaceCanvasRecord,
   workspaceCanvasThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workspaceCanvas";
 // oxlint-disable effecttsgo/node-builtin-import -- Canvas state persists as files under the server state directory.
 import * as NodeCrypto from "node:crypto";
 

@@ -1,4 +1,4 @@
-import type { ThreadCanvasScene } from "@t3tools/contracts";
+import type { ThreadCanvasScene } from "@t3tools/contracts/threadCanvas";
 import { canvasMarkStamps, canvasMarksSeenOnLoad } from "@t3tools/shared/threadCanvasMarks";
 import { describe, expect, it } from "vite-plus/test";
 

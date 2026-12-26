@@ -9,12 +9,11 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 
 import {
   AuthClientMetadataDeviceType,
-  AuthClientId,
   AuthSessionAuthorityClass,
   AuthEnvironmentScopes,
-  AuthSessionId,
   ServerAuthSessionMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthClientId, AuthSessionId } from "@t3tools/contracts/baseSchemas";
 
 import {
   type AuthSessionRepositoryError,
@@ -50,6 +49,7 @@ export const AuthSessionRecord = Schema.Struct({
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   clientDisabledAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   clientDeletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  proofKeyThumbprint: Schema.NullOr(Schema.String),
 });
 export type AuthSessionRecord = typeof AuthSessionRecord.Type;
 
@@ -179,6 +179,7 @@ const AuthSessionDbRow = Schema.Struct({
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   clientDisabledAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   clientDeletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  proofKeyThumbprint: Schema.NullOr(Schema.String),
 });
 
 const AuthSessionRawDbRow = Schema.Struct({
@@ -200,6 +201,7 @@ const AuthSessionRawDbRow = Schema.Struct({
   revokedAt: Schema.Unknown,
   clientDisabledAt: Schema.Unknown,
   clientDeletedAt: Schema.Unknown,
+  proofKeyThumbprint: Schema.Unknown,
 });
 
 const decodeAuthSessionDbRow = Schema.decodeUnknownEffect(AuthSessionDbRow);
@@ -227,6 +229,7 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     revokedAt: row.revokedAt,
     clientDisabledAt: row.clientDisabledAt,
     clientDeletedAt: row.clientDeletedAt,
+    proofKeyThumbprint: row.proofKeyThumbprint,
   };
 }
 
@@ -313,7 +316,8 @@ export const make = Effect.gen(function* () {
           auth_sessions.last_connected_at AS "lastConnectedAt",
           revoked_at AS "revokedAt",
           auth_clients.disabled_at AS "clientDisabledAt",
-          auth_clients.deleted_at AS "clientDeletedAt"
+          auth_clients.deleted_at AS "clientDeletedAt",
+          proof_key_thumbprint AS "proofKeyThumbprint"
         FROM auth_sessions
         INNER JOIN auth_clients USING (client_id)
         WHERE session_id = ${sessionId}
@@ -362,7 +366,8 @@ export const make = Effect.gen(function* () {
           auth_sessions.last_connected_at AS "lastConnectedAt",
           revoked_at AS "revokedAt",
           auth_clients.disabled_at AS "clientDisabledAt",
-          auth_clients.deleted_at AS "clientDeletedAt"
+          auth_clients.deleted_at AS "clientDeletedAt",
+          proof_key_thumbprint AS "proofKeyThumbprint"
         FROM auth_sessions
         INNER JOIN auth_clients USING (client_id)
         WHERE revoked_at IS NULL

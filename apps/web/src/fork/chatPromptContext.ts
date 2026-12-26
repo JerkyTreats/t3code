@@ -1,4 +1,4 @@
-import type { OrchestrationMessageContext } from "@t3tools/contracts";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { applyClaudePromptEffortPrefix, trimMessageText } from "@t3tools/shared/model";
 
 /** Keep authored bytes when structured terminal or preview context travels beside the message. */

@@ -1,4 +1,4 @@
-import type { ClientSurface } from "@t3tools/contracts";
+import type { ClientSurface } from "@t3tools/contracts/baseSchemas";
 
 export type SidebarView = "projects" | "threads";
 

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ServerConfig from "../config.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

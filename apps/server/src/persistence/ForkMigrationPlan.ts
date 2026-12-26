@@ -181,6 +181,19 @@ import UpstreamMigration0170 from "./Migrations/170_TaskFolderBaseBranch.ts";
 import UpstreamMigration0171 from "./Migrations/171_DeletedThreadWorktreeIndex.ts";
 import UpstreamMigration0172 from "./Migrations/172_PullRequestWatchCandidateIndex.ts";
 import UpstreamMigration0173 from "./Migrations/173_RemoteResultIndex.ts";
+import UpstreamMigration0174 from "./Migrations/174_DeletedThreadIndex.ts";
+import UpstreamMigration0175 from "./Migrations/175_RunProviderInstanceIndex.ts";
+import UpstreamMigration0176 from "./Migrations/176_WorkflowStepThreadIndexes.ts";
+import UpstreamMigration0177 from "./Migrations/177_ProviderAutoUpdateReleases.ts";
+import UpstreamMigration0178 from "./Migrations/178_ScheduledTaskCreatedFrom.ts";
+import UpstreamMigration0179 from "./Migrations/179_ContextHandoffWindowIndex.ts";
+import UpstreamMigration0180 from "./Migrations/180_ScopedMessageSearchThreadTriggers.ts";
+import UpstreamMigration0181 from "./Migrations/181_RefreshEscapeSearchText.ts";
+import UpstreamMigration0182 from "./Migrations/182_WorkflowStepMessage.ts";
+import UpstreamMigration0183 from "./Migrations/183_DeletedThreadCleanupClaims.ts";
+import UpstreamMigration0184 from "./Migrations/184_LatestAuthoredMessageIndex.ts";
+import UpstreamMigration0185 from "./Migrations/185_FewerEventIndexWrites.ts";
+import UpstreamMigration0186 from "./Migrations/186_ResumingMessageIndex.ts";
 import UpstreamMigration0145 from "./Migrations/145_SubagentResultTransferIndex.ts";
 
 import Migration0083 from "./Migrations/083_RetireBoardAndCollective.ts";
@@ -310,7 +323,7 @@ export const migrationEntries = [
   [130, "WorktreePathKeyIndex", UpstreamMigration0106],
   [131, "DeferredSlashCommandIndex", UpstreamMigration0107],
   [132, "AgentFeedback", UpstreamMigration0108],
-  // Upstream 109 through 173 keep their source order after fork 132 (constant +24 offset).
+  // Upstream 109 through 186 keep their source order after fork 132 (constant +24 offset).
   [133, "IssueTrackerAccounts", UpstreamMigration0109],
   [134, "Workflows", UpstreamMigration0110],
   [135, "SupersededRunAttemptIndex", UpstreamMigration0111],
@@ -376,6 +389,19 @@ export const migrationEntries = [
   [195, "DeletedThreadWorktreeIndex", UpstreamMigration0171],
   [196, "PullRequestWatchCandidateIndex", UpstreamMigration0172],
   [197, "RemoteResultIndex", UpstreamMigration0173],
+  [198, "DeletedThreadIndex", UpstreamMigration0174],
+  [199, "RunProviderInstanceIndex", UpstreamMigration0175],
+  [200, "WorkflowStepThreadIndexes", UpstreamMigration0176],
+  [201, "ProviderAutoUpdateReleases", UpstreamMigration0177],
+  [202, "ScheduledTaskCreatedFrom", UpstreamMigration0178],
+  [203, "ContextHandoffWindowIndex", UpstreamMigration0179],
+  [204, "ScopedMessageSearchThreadTriggers", UpstreamMigration0180],
+  [205, "RefreshEscapeSearchText", UpstreamMigration0181],
+  [206, "WorkflowStepMessage", UpstreamMigration0182],
+  [207, "DeletedThreadCleanupClaims", UpstreamMigration0183],
+  [208, "LatestAuthoredMessageIndex", UpstreamMigration0184],
+  [209, "FewerEventIndexWrites", UpstreamMigration0185],
+  [210, "ResumingMessageIndex", UpstreamMigration0186],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

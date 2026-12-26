@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopScreenshotCapture } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopScreenshotCapture } from "@t3tools/contracts/ipc";
 
 export type ComposerScreenshotCapture = NonNullable<DesktopBridge["captureDesktopScreenshot"]>;
 

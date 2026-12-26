@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  type EnvironmentId,
   type PageStateDocument,
   PageStateError,
   type PageStateWriteInput,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pageState";
 import {
   htmlRenderStateChanged,
   htmlRenderStateRefused,
@@ -17,7 +16,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import { pageStateDocument, pageStateWrite } from "../state/pageState";

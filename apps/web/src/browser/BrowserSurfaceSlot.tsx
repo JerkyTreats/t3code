@@ -7,6 +7,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../components/ui/e
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { useReturnToMainWindow } from "../threadPopoutActions";
 
+import { connectBrowserSurfaceFocus } from "./browserSurfaceFocus";
 import {
   acquireBrowserSurface,
   browserSurfaceElementId,
@@ -140,9 +141,11 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
     mountedSlots.add(update);
     // A sheet slides in with a transform, which moves the slot without resizing anything.
     sheet?.addEventListener("transitionend", update);
+    const disconnectFocus = connectBrowserSurfaceFocus(element, tabId);
     return () => {
       mountedSlots.delete(update);
       stopObserving();
+      disconnectFocus();
       sheet?.removeEventListener("transitionend", update);
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
@@ -169,6 +172,7 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
         ref={attachSurface}
         className={className}
         data-browser-surface-slot={tabId}
+        data-browser-surface-visible={visible ? "" : undefined}
         // A modal sheet aria-hides the webview's fixed layer, so the slot adopts it in the
         // accessibility tree; the webview cannot move into the sheet without losing its guest.
         aria-owns={lifted !== null && visible ? browserSurfaceElementId(tabId) : undefined}

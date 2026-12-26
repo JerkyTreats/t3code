@@ -1,10 +1,7 @@
-import type {
-  AcpRegistryImportSessionInput,
-  CommandId,
-  OrchestrationClientOrigin,
-  ProviderDriverKind,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { AcpRegistryImportSessionInput } from "@t3tools/contracts/acpRegistry";
+import type { OrchestrationClientOrigin } from "@t3tools/contracts/applicationEvent";
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ThreadLaunchInput } from "../orchestration-v2/ThreadLaunchService.ts";
 
 /** Builds ACP import provenance from the admitted connection, including legacy origins. */

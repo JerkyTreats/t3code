@@ -1,4 +1,4 @@
-import type { ThreadCanvasElement } from "@t3tools/contracts";
+import type { ThreadCanvasElement } from "@t3tools/contracts/threadCanvas";
 import { type CanvasMarksSeen, unseenCanvasMarkIds } from "@t3tools/shared/threadCanvasMarks";
 
 import type { TurnCard } from "./turnBoard";

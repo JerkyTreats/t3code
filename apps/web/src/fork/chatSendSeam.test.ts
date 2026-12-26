@@ -1,4 +1,5 @@
-import { ProviderDriverKind, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import { formatOutgoingPrompt, snapshotComposerSend } from "../components/ChatView.logic";
