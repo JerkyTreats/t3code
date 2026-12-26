@@ -411,9 +411,17 @@ export function originAdmitsGitHubMedia(
   url: URL,
 ): boolean {
   if (url.protocol !== "https:" || url.port || url.username || url.password) return false;
-  if (/%2f|%5c/iu.test(url.pathname)) return false;
+  if (/%5c/iu.test(url.pathname)) return false;
   const host = url.hostname.toLowerCase();
   const segments = url.pathname.split("/").filter((segment) => segment.length > 0);
+  const prefixCount =
+    GITHUB_WEB_HOSTS.has(host) && segments[0] === "user-attachments"
+      ? 1
+      : host === "api.github.com" || host === "media.githubusercontent.com"
+        ? 3
+        : 2;
+  // Encoded slashes in the routing/repository prefix could smuggle a repository; release tags may carry %2F.
+  if (segments.slice(0, prefixCount).some((segment) => /%2f/iu.test(segment))) return false;
   if (GITHUB_WEB_HOSTS.has(host) && segments[0] === "user-attachments") return true;
   const repository =
     host === "api.github.com"

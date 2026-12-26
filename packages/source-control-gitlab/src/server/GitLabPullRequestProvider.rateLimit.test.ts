@@ -68,6 +68,10 @@ it.effect("tells a refused search from a host-wide limit during one", () =>
             cwd: "/repo",
             repository: "acme/web",
             host: "gitlab.example.test",
+            origin: {
+              remoteName: "origin",
+              remoteUrl: "https://gitlab.example.test/acme/web.git",
+            },
             state: "open",
             involvement: "all",
             viewer: "someone",
