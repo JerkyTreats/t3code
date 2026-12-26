@@ -12,6 +12,7 @@ import {
 } from "@t3tools/source-control-core/shared/definition";
 import { sanitizeBranchFragment } from "@t3tools/shared/git";
 import * as Cache from "effect/Cache";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -56,8 +57,26 @@ const FORKS_TTL = Duration.minutes(2);
 
 const STATE = { open: "OPEN", closed: "DECLINED", merged: "MERGED", all: "ALL" } as const;
 
-function toSourceControlChangeRequest(pullRequest: PullRequest): ChangeRequest {
+function toSourceControlChangeRequest(
+  pullRequest: PullRequest,
+  originRepository?: RepositoryAddress,
+): ChangeRequest {
   const change = toChangeRequest(pullRequest, "");
+  const originCanonical = originRepository ? canonicalRepositoryName(originRepository) : null;
+  const fromCanonical = canonicalRepositoryName({
+    mount: "",
+    project: pullRequest.fromRef.repository.project.key.trim(),
+    slug: pullRequest.fromRef.repository.slug.trim(),
+  });
+  const toCanonical = canonicalRepositoryName({
+    mount: "",
+    project: pullRequest.toRef.repository.project.key.trim(),
+    slug: pullRequest.toRef.repository.slug.trim(),
+  });
+  const crossRepository =
+    isCrossRepository(pullRequest) ||
+    fromCanonical !== toCanonical ||
+    (originCanonical !== null && fromCanonical !== originCanonical);
   return {
     provider: definition.kind,
     number: change.number,
@@ -69,7 +88,7 @@ function toSourceControlChangeRequest(pullRequest: PullRequest): ChangeRequest {
     state: change.state,
     ...(change.isDraft ? { isDraft: true } : {}),
     updatedAt: DateTime.make(pullRequest.updatedDate),
-    isCrossRepository: isCrossRepository(pullRequest),
+    isCrossRepository: crossRepository,
     headRepositoryNameWithOwner: change.headRepositoryNameWithOwner,
     headRepositoryOwnerLogin: pullRequest.fromRef.repository.project.key,
   };
@@ -215,9 +234,6 @@ export const make = Effect.gen(function* () {
     );
     return { originRepository, pullRequest };
   });
-
-  const getPullRequest = (input: Parameters<Service["getChangeRequest"]>[0]) =>
-    getOriginPullRequest(input).pipe(Effect.map(({ pullRequest }) => pullRequest));
 
   const forks = yield* Cache.makeWith(
     (path: string) =>
@@ -393,15 +409,17 @@ export const make = Effect.gen(function* () {
         return items
           .filter(({ toRef }) => repositoryNameOf(toRef.repository).toLowerCase() === targetName)
           .slice(0, input.limit ?? 20)
-          .map(toSourceControlChangeRequest);
+          .map((item) => toSourceControlChangeRequest(item, target));
       },
       (effect, input) =>
         effect.pipe(mapError("listChangeRequests", input.cwd, { reference: input.headSelector })),
     ),
     getChangeRequest: Effect.fn("BitbucketDataCenterSourceControlProvider.getChangeRequest")(
       function (input) {
-        return getPullRequest(input).pipe(
-          Effect.map(toSourceControlChangeRequest),
+        return getOriginPullRequest(input).pipe(
+          Effect.map(({ originRepository, pullRequest }) =>
+            toSourceControlChangeRequest(pullRequest, originRepository),
+          ),
           mapError("getChangeRequest", input.cwd, { reference: input.reference }),
         );
       },
@@ -463,7 +481,7 @@ export const make = Effect.gen(function* () {
             },
             PullRequest,
           )
-          .pipe(Effect.map(toSourceControlChangeRequest));
+          .pipe(Effect.map((created) => toSourceControlChangeRequest(created, target)));
       },
       (effect, input) =>
         effect.pipe(mapError("createChangeRequest", input.cwd, { reference: input.headSelector })),
@@ -555,7 +573,8 @@ export const make = Effect.gen(function* () {
           : head.displayId;
         const exists = (yield* git.listLocalBranchNames(input.cwd)).includes(localBranch);
         // Fork F06: cross-repository PR checkouts fetch Bitbucket's PR head ref through literal
-        // `origin` and never create, fetch, or track a foreign remote.
+        // `origin` into a private ref (avoiding shared FETCH_HEAD races) and never create, fetch,
+        // or track a foreign remote.
         if (crossRepository) {
           const prRef = definition.changeRequestHeadRef?.(pullRequest.id);
           if (!prRef) {
@@ -564,27 +583,45 @@ export const make = Effect.gen(function* () {
               "Origin-only policy could not establish a Bitbucket Data Center pull request ref on origin.",
             );
           }
-          yield* git.execute({
-            operation: "BitbucketDataCenterSourceControlProvider.checkoutChangeRequest.fetch",
-            cwd: input.cwd,
-            args: ["fetch", "--quiet", "--no-tags", "--", "origin", prRef],
-          });
-          if (!exists) {
-            yield* git.createBranch({
+          const fetchedRef = `refs/t3/fetch-ref/${SecureRandom.uuidV4Unsafe()}`;
+          const dropFetchedRef = git
+            .execute({
+              operation: "BitbucketDataCenterSourceControlProvider.checkoutChangeRequest.dropRef",
               cwd: input.cwd,
-              branch: localBranch,
-              startPoint: "FETCH_HEAD",
-            });
-          } else if (input.force === true) {
+              args: ["update-ref", "-d", fetchedRef],
+            })
+            .pipe(Effect.ignore({ log: true }));
+          yield* Effect.gen(function* () {
             yield* git.execute({
-              operation:
-                "BitbucketDataCenterSourceControlProvider.checkoutChangeRequest.resetBranch",
+              operation: "BitbucketDataCenterSourceControlProvider.checkoutChangeRequest.fetch",
               cwd: input.cwd,
-              args: ["checkout", "-B", localBranch, "FETCH_HEAD"],
+              args: [
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--",
+                "origin",
+                `+${prRef}:${fetchedRef}`,
+              ],
             });
-            return;
-          }
-          yield* git.switchRef({ cwd: input.cwd, refName: localBranch });
+            if (!exists) {
+              yield* git.createBranch({
+                cwd: input.cwd,
+                branch: localBranch,
+                startPoint: fetchedRef,
+              });
+            } else if (input.force === true) {
+              yield* git.execute({
+                operation:
+                  "BitbucketDataCenterSourceControlProvider.checkoutChangeRequest.resetBranch",
+                cwd: input.cwd,
+                args: ["checkout", "-B", localBranch, fetchedRef],
+              });
+              return;
+            }
+            yield* git.switchRef({ cwd: input.cwd, refName: localBranch });
+          }).pipe(Effect.ensuring(dropFetchedRef));
           return;
         }
         const remote = { cwd: input.cwd, remoteName: "origin", remoteBranch: head.displayId };

@@ -478,11 +478,11 @@ export const make = Effect.gen(function* () {
   ) {
     const { toRef } = read.pullRequest;
     const originHead = isOriginHead(target, read.pullRequest);
-    // Not knowing must not hide a control: Bitbucket still refuses what the account may not do.
-    // Fork F06: never offer or probe head-branch write controls when head is outside origin.
+    // Fork F06: never offer or probe head-branch write controls when head is outside origin, and
+    // fail closed on permission lookup failure instead of assuming write access.
     const [base, autoMerge] = yield* Effect.all(
       [
-        recover(writable(toRef.repository), true),
+        recover(writable(toRef.repository), false),
         recover(
           Cache.get(autoMergeSettings, { path: target.repository, baseUrl: target.baseUrl }),
           false,

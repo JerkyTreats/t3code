@@ -275,31 +275,43 @@ describe("originAdmitsThreadPullRequest", () => {
       }),
     ).toBe(false);
 
-    const sshRoot = {
+    const sshPortedUnrefined = {
       ...identity("ssh://git@git.example.test:7999/web/shop.git", "bitbucket-data-center"),
       canonicalKey: "git.example.test/web/shop",
     };
+    // Unverified explicit SSH port without a refined webUrl must fail closed.
     expect(
-      originAdmitsThreadPullRequest(sshRoot, {
+      originAdmitsThreadPullRequest(sshPortedUnrefined, {
+        url: "https://git.example.test/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(false);
+
+    const sshDefaultPort = {
+      ...identity("git@git.example.test:web/shop.git", "bitbucket-data-center"),
+      canonicalKey: "git.example.test/web/shop",
+    };
+    expect(
+      originAdmitsThreadPullRequest(sshDefaultPort, {
         url: "https://git.example.test/projects/WEB/repos/shop/pull-requests/7",
         number: 7,
       }),
     ).toBe(true);
     expect(
-      originAdmitsThreadPullRequest(sshRoot, {
+      originAdmitsThreadPullRequest(sshDefaultPort, {
         url: "https://git.example.test/bb1/projects/WEB/repos/shop/pull-requests/7",
         number: 7,
       }),
     ).toBe(false);
     expect(
-      originAdmitsThreadPullRequest(sshRoot, {
+      originAdmitsThreadPullRequest(sshDefaultPort, {
         url: "https://git.example.test:8443/projects/WEB/repos/shop/pull-requests/7",
         number: 7,
       }),
     ).toBe(false);
 
     const sshMountedRefined = {
-      ...sshRoot,
+      ...sshPortedUnrefined,
       webUrl: "https://git.example.test:8443/bb1/projects/WEB/repos/shop",
     };
     expect(
@@ -311,6 +323,25 @@ describe("originAdmitsThreadPullRequest", () => {
     expect(
       originAdmitsThreadPullRequest(sshMountedRefined, {
         url: "https://git.example.test:8443/bb2/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(false);
+
+    // Verified separate SSH hostname and case-sensitive mount path.
+    const sshSeparateHostRefined = {
+      ...identity("ssh://git@ssh.git.example.test:7999/web/shop.git", "bitbucket-data-center"),
+      canonicalKey: "git.example.test/web/shop",
+      webUrl: "https://git.example.test:8443/Bitbucket/projects/WEB/repos/shop",
+    };
+    expect(
+      originAdmitsThreadPullRequest(sshSeparateHostRefined, {
+        url: "https://git.example.test:8443/Bitbucket/projects/WEB/repos/shop/pull-requests/7",
+        number: 7,
+      }),
+    ).toBe(true);
+    expect(
+      originAdmitsThreadPullRequest(sshSeparateHostRefined, {
+        url: "https://git.example.test:8443/bitbucket/projects/WEB/repos/shop/pull-requests/7",
         number: 7,
       }),
     ).toBe(false);

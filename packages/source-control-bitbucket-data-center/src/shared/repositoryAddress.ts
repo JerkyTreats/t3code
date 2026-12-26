@@ -61,11 +61,11 @@ export function parseRepositoryPath(path: string): RepositoryAddress | null {
   return parseWebPath(rooted) ?? parseHttpClonePath(rooted) ?? parseTwoSegmentPath(rooted);
 }
 
-/** Normalizes an optional server mount path (e.g. `/bitbucket` or empty string). */
+/** Normalizes an optional server mount path (e.g. `/Bitbucket` or empty string), preserving case. */
 export function normalizeMountPath(mount: string | undefined): string {
   const trimmed = (mount ?? "").trim().replace(/\/+$/u, "");
   if (trimmed.length === 0) return "";
-  return (trimmed.startsWith("/") ? trimmed : `/${trimmed}`).toLowerCase();
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 
 export const repositoryName = ({ project, slug }: RepositoryAddress): string =>

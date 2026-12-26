@@ -51,7 +51,7 @@ describe("Bitbucket Data Center addresses", () => {
     )!.link;
     for (const remoteUrl of [
       "https://bitbucket.acme.test/scm/web/shop.git",
-      "ssh://git@bitbucket.acme.test:7999/web/shop.git",
+      "git@bitbucket.acme.test:web/shop.git",
     ]) {
       const canonicalKey = registry.repositoryKeyFromRemote(remoteUrl);
       expect(registry.canonicalRepositoryKey(canonicalKey)).toBe("bitbucket.acme.test/web/shop");
@@ -66,6 +66,37 @@ describe("Bitbucket Data Center addresses", () => {
         ),
       ).toBe(true);
     }
+    // Explicit SSH ports require a verified refined webUrl before admission.
+    expect(
+      definition.isChangeRequestInRepository(
+        {
+          canonicalKey: "bitbucket.acme.test/web/shop",
+          displayName: "WEB/shop",
+          locator: {
+            source: "git-remote",
+            remoteName: "origin",
+            remoteUrl: "ssh://git@bitbucket.acme.test:7999/web/shop.git",
+          },
+        },
+        link,
+      ),
+    ).toBe(false);
+    expect(
+      definition.isChangeRequestInRepository(
+        {
+          canonicalKey: "bitbucket.acme.test/web/shop",
+          displayName: "WEB/shop",
+          provider: definition.kind,
+          webUrl: "https://bitbucket.acme.test/projects/WEB/repos/shop",
+          locator: {
+            source: "git-remote",
+            remoteName: "origin",
+            remoteUrl: "ssh://git@bitbucket.acme.test:7999/web/shop.git",
+          },
+        },
+        link,
+      ),
+    ).toBe(true);
     // Another host may have a group named `scm`.
     expect(registry.canonicalRepositoryKey("git.acme.test/scm/web/shop")).toBe(
       "git.acme.test/scm/web/shop",
@@ -161,9 +192,41 @@ describe("Bitbucket Data Center addresses", () => {
         expect(admits(identity, rootLink)).toBe(false);
         expect(admits(identity, otherPortLink)).toBe(false);
       }
-      // Unrefined SSH remotes cannot claim a mounted or non-default-port installation.
+      // Unrefined SSH remotes with an explicit port cannot claim any installation (even default-port root).
+      const defaultRootLink = registry.parseChangeRequestUrl(
+        "https://git.acme.test/projects/WEB/repos/shop/pull-requests/7",
+      )!.link;
       expect(admits(sshUnrefined, bb1Link)).toBe(false);
       expect(admits(sshUnrefined, rootLink)).toBe(false);
+      expect(admits(sshUnrefined, defaultRootLink)).toBe(false);
     }
+
+    // Verified separate SSH hostname is admitted when refined to the Bitbucket Data Center webUrl,
+    // and installation mount paths remain case-sensitive.
+    const upperMountLink = registry.parseChangeRequestUrl(
+      "https://git.acme.test:8443/Bitbucket/projects/WEB/repos/shop/pull-requests/7",
+    )!.link;
+    const lowerMountLink = registry.parseChangeRequestUrl(
+      "https://git.acme.test:8443/bitbucket/projects/WEB/repos/shop/pull-requests/7",
+    )!.link;
+    const verifiedSeparateSsh = {
+      canonicalKey: "git.acme.test/web/shop",
+      displayName: "WEB/shop",
+      provider: definition.kind,
+      webUrl: "https://git.acme.test:8443/Bitbucket/projects/WEB/repos/shop",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "ssh://git@ssh.git.acme.test:7999/web/shop.git",
+      },
+    };
+    expect(definition.isChangeRequestInRepository(verifiedSeparateSsh, upperMountLink)).toBe(true);
+    expect(definition.isChangeRequestInRepository(verifiedSeparateSsh, lowerMountLink)).toBe(false);
+    expect(
+      definition.isChangeRequestInRepository(
+        { ...verifiedSeparateSsh, provider: undefined },
+        upperMountLink,
+      ),
+    ).toBe(false);
   });
 });

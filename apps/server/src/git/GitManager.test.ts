@@ -7132,4 +7132,100 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       ]);
     }),
   );
+
+  it.effect(
+    "checks out Bitbucket Data Center worktree PRs via literal origin without foreign remotes even when self-link is missing",
+    () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("t3code-git-manager-");
+        yield* initRepo(repoDir);
+        const originDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "origin", originDir]);
+        yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+
+        // Publish a cross-repository PR head ref on literal `origin` (refs/pull-requests/15/from).
+        yield* runGit(repoDir, ["checkout", "-b", "seed-cross-repo"]);
+        NodeFS.writeFileSync(NodePath.join(repoDir, "cross.txt"), "cross-repo head\n");
+        yield* runGit(repoDir, ["add", "cross.txt"]);
+        yield* runGit(repoDir, ["commit", "-m", "Cross-repo PR commit"]);
+        const crossHead = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
+        yield* runGit(repoDir, ["push", "origin", "HEAD:refs/pull-requests/15/from"]);
+
+        // Publish a same-repository PR branch on literal `origin`.
+        yield* runGit(repoDir, ["checkout", "main"]);
+        yield* runGit(repoDir, ["checkout", "-b", "feature/bb-same"]);
+        NodeFS.writeFileSync(NodePath.join(repoDir, "same.txt"), "same-repo head\n");
+        yield* runGit(repoDir, ["add", "same.txt"]);
+        yield* runGit(repoDir, ["commit", "-m", "Same-repo PR commit"]);
+        const sameHead = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
+        yield* runGit(repoDir, ["push", "origin", "feature/bb-same"]);
+        yield* runGit(repoDir, ["checkout", "main"]);
+        yield* runGit(repoDir, ["branch", "-D", "seed-cross-repo", "feature/bb-same"]);
+
+        // Cross-repo Bitbucket Data Center PR with missing self-link URL must still fetch via origin.
+        const { manager: crossManager, providerCalls: crossCalls } = yield* makeManager({
+          providerScenario: {
+            kind: "bitbucket-data-center",
+            pullRequest: {
+              number: 15,
+              title: "Cross-repo PR without self-link",
+              url: "",
+              baseRefName: "main",
+              headRefName: "fork-branch",
+              state: "open",
+              isCrossRepository: true,
+              headRepositoryNameWithOwner: "FORK/shop-fork",
+              headRepositoryOwnerLogin: "FORK",
+            },
+          },
+        });
+        const crossResult = yield* preparePullRequestThread(crossManager, {
+          cwd: repoDir,
+          reference: "15",
+          mode: "worktree",
+        });
+        expect(crossResult.worktreePath).not.toBeNull();
+        expect(
+          (yield* runGit(crossResult.worktreePath ?? "", ["rev-parse", "HEAD"])).stdout.trim(),
+        ).toBe(crossHead);
+        expect(crossCalls.filter((call) => call.operation === "getRepositoryCloneUrls")).toEqual(
+          [],
+        );
+        expect((yield* runGit(repoDir, ["remote"])).stdout.trim().split("\n")).toEqual(["origin"]);
+
+        // Same-repo Bitbucket Data Center PR must use literal `origin` without calling ensureRemote.
+        const { manager: sameManager, providerCalls: sameCalls } = yield* makeManager({
+          providerScenario: {
+            kind: "bitbucket-data-center",
+            pullRequest: {
+              number: 16,
+              title: "Same-repo PR",
+              url: "",
+              baseRefName: "main",
+              headRefName: "feature/bb-same",
+              state: "open",
+              isCrossRepository: false,
+            },
+          },
+        });
+        const sameResult = yield* preparePullRequestThread(sameManager, {
+          cwd: repoDir,
+          reference: "16",
+          mode: "worktree",
+        });
+        expect(sameResult.worktreePath).not.toBeNull();
+        expect(
+          (yield* runGit(sameResult.worktreePath ?? "", ["rev-parse", "HEAD"])).stdout.trim(),
+        ).toBe(sameHead);
+        expect(
+          (yield* runGit(sameResult.worktreePath ?? "", [
+            "rev-parse",
+            "--abbrev-ref",
+            "@{upstream}",
+          ])).stdout.trim(),
+        ).toBe("origin/feature/bb-same");
+        expect(sameCalls.filter((call) => call.operation === "getRepositoryCloneUrls")).toEqual([]);
+        expect((yield* runGit(repoDir, ["remote"])).stdout.trim().split("\n")).toEqual(["origin"]);
+      }),
+  );
 });

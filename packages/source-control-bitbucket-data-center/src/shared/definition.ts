@@ -197,9 +197,53 @@ function expectedLinkMount(link: ChangeRequestLink | CommitLink): string {
 }
 
 /**
+ * Fork F06: validates that a projected Bitbucket Data Center identity's `canonicalKey` (and
+ * optional `webUrl`) agrees with its exact `origin` remote URL across HTTP `/scm/` mounts and
+ * server-refined SSH authorities.
+ */
+export function bitbucketDataCenterExpectedCanonicalKeyMatches(input: {
+  readonly remoteUrl: string;
+  readonly canonicalKey: string;
+  readonly webUrl?: string | undefined;
+}): boolean {
+  const parsed = parseBitbucketDataCenterOriginRemote(input.remoteUrl);
+  if (parsed === null) return false;
+  const expectedKey = input.canonicalKey.trim().toLowerCase();
+  if (parsed.transport === "http") {
+    if (input.webUrl !== undefined) {
+      const web = httpUrl(input.webUrl);
+      if (web === null || web.username !== "" || web.password !== "") return false;
+      const webRepository = parseWebPath(web.pathname);
+      if (
+        webRepository === null ||
+        web.host.toLowerCase() !== parsed.authority ||
+        normalizeMountPath(webRepository.mount) !== parsed.mount ||
+        canonicalRepositoryName(webRepository) !== parsed.canonicalRepository
+      ) {
+        return false;
+      }
+    }
+    return expectedKey === `${parsed.hostname}/${parsed.canonicalRepository}`;
+  }
+  if (input.webUrl !== undefined) {
+    const web = httpUrl(input.webUrl);
+    if (web === null || web.username !== "" || web.password !== "") return false;
+    const webRepository = parseWebPath(web.pathname);
+    if (
+      webRepository === null ||
+      canonicalRepositoryName(webRepository) !== parsed.canonicalRepository
+    ) {
+      return false;
+    }
+    return expectedKey === `${web.hostname.toLowerCase()}/${parsed.canonicalRepository}`;
+  }
+  return parsed.port === null && expectedKey === `${parsed.hostname}/${parsed.canonicalRepository}`;
+}
+
+/**
  * Fork F06: membership and host-read admission require the checkout's exact origin locator,
- * preserving host, port, installation mount path, and repository identity across Bitbucket Data
- * Center HTTP and SSH forms.
+ * preserving host, port, case-sensitive installation mount path, and repository identity across
+ * Bitbucket Data Center HTTP and SSH forms.
  */
 function originAdmitsBitbucketDataCenterChangeRequest(
   identity: ChangeRequestProjectIdentity,
@@ -220,14 +264,22 @@ function originAdmitsBitbucketDataCenterChangeRequest(
       if (web === null || web.username !== "" || web.password !== "") return false;
       const webRepository = parseWebPath(web.pathname);
       if (webRepository === null) return false;
+      const sameHost = web.hostname.toLowerCase() === parsedRemote.hostname;
+      // Verified Bitbucket Data Center refinement bridges an explicit SSH port or separate SSH
+      // hostname to its configured web authority; unrefined identities cannot cross hostnames.
+      if (!sameHost && identity.provider !== KIND) return false;
       return (
-        web.hostname.toLowerCase() === parsedRemote.hostname &&
         web.host.toLowerCase() === expectedAuthority &&
         normalizeMountPath(webRepository.mount) === expectedMount &&
         canonicalRepositoryName(webRepository) === parsedRemote.canonicalRepository
       );
     }
-    return expectedMount === "" && parsedRemote.hostname === expectedAuthority;
+    // Fail closed on any unverified explicit SSH port when no verified webUrl is present.
+    return (
+      parsedRemote.port === null &&
+      expectedMount === "" &&
+      parsedRemote.hostname === expectedAuthority
+    );
   }
 
   return parsedRemote.authority === expectedAuthority && parsedRemote.mount === expectedMount;

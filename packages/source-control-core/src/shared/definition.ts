@@ -90,7 +90,9 @@ export interface ChangeRequestUrlInput {
 export type ChangeRequestProjectIdentity = Pick<
   RepositoryIdentity,
   "canonicalKey" | "locator" | "webUrl" | "displayName" | "owner" | "name"
->;
+> & {
+  readonly provider?: RepositoryIdentity["provider"] | undefined;
+};
 
 export type ChangeRequestHostIdentity =
   | {

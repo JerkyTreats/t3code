@@ -6,9 +6,10 @@
   "upstream": "f6e88cec570e68c61ae2a178e55cf62408adc2e8",
   "merge_base": "3f171066c966c71addf125cfbc5f79898634b5b2",
   "incoming_commit_count": 1259,
-  "baseline_provenance": "Pre-merge controlling record (.plans/upstream-intake-20261225.md) froze origin/upstream SHAs, the 716-path conflict total, and the protected-decision table before merge. Per-host blob object IDs and SHA-256 conflict hunk fingerprints in this repository artifact were deterministically reconstructed from immutable parent commits via git ls-tree and git merge-tree --write-tree; this post-merge deterministic reconstruction gap is explicitly documented per governance/fork_isolation_policy.md.",
+  "baseline_provenance": "The pre-merge controlling record was maintained outside the tracked worktree (gitignored .plans/ directory in the primary checkout) and froze origin/upstream SHAs, the 716-path raw conflict total, and the protected-decision table before merge. Per-host blob object IDs and SHA-256 conflict hunk fingerprints in this tracked artifact were deterministically reconstructed post-merge from immutable git parent commits via git ls-tree and git merge-tree --write-tree; this post-merge deterministic reconstruction timing gap is recorded explicitly in known_gaps per governance/fork_isolation_policy.md.",
   "known_gaps": [
     "Per-host blob IDs and hunk SHA-256 fingerprints were emitted post-merge from immutable git parents rather than pre-merge; hashes are bit-identical to pre-merge git merge-tree output.",
+    "The pre-merge controlling plan lives in the gitignored .plans/ directory outside this worktree; all durable governance and decision-closure evidence is captured directly in .ledger/upstream-intake-20261225.md and this baseline artifact.",
     "SwiftLint is unavailable on Linux; pnpm lint:mobile executed ktlint (1.8.0) and detekt (1.23.8) across all 67 Kotlin files and skipped SwiftLint as supported by scripts/mobile-native-static-check.ts.",
     "AntigravityRuntimeHealth.test.ts requires a PATH without a compatible system agy binary; it passes 5/5 when run with an isolated PATH."
   ],
@@ -107,14 +108,17 @@
     {
       "decision_id": "PERSISTENCE.MIGRATION_LINEAGE_210",
       "concern": "PERSISTENCE",
+      "selection": "protected",
       "source_spec": "fork/persistence-compatibility.md",
       "disposition": "replay",
-      "durable_owner": "apps/server/src/persistence/ForkMigrationPlan.ts",
-      "upstream_primitive": "apps/server/src/persistence/Migrations.ts",
-      "evidence": [
+      "durable_owners": ["apps/server/src/persistence/ForkMigrationPlan.ts"],
+      "upstream_primitives": ["apps/server/src/persistence/Migrations.ts"],
+      "evidence_files": [
         "apps/server/src/persistence/ForkMigrationPlan.test.ts",
+        "apps/server/src/persistence/ForkMigrationUpgrade.test.ts",
+        "apps/server/src/persistence/ForkMigrationHistory.test.ts",
         "apps/server/src/persistence/Migrations.test.ts",
-        "apps/server/src/persistence/ProjectSettingsUpgrade.integration.test.ts"
+        "apps/server/src/orchestration-v2/ProjectSettingsUpgrade.integration.test.ts"
       ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
@@ -122,11 +126,12 @@
     {
       "decision_id": "PERSISTENCE.RETAIN_LEGACY_STATE",
       "concern": "PERSISTENCE",
+      "selection": "protected",
       "source_spec": "fork/persistence-compatibility.md",
       "disposition": "override",
-      "durable_owner": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
-      "upstream_primitive": "apps/server/src/cli/doctor.ts",
-      "evidence": [
+      "durable_owners": ["apps/server/src/orchestration-v2/ProjectionMaintenance.ts"],
+      "upstream_primitives": ["apps/server/src/cli/doctor.ts"],
+      "evidence_files": [
         "apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts",
         "apps/server/src/cli/doctor.test.ts"
       ],
@@ -136,14 +141,23 @@
     {
       "decision_id": "F06.EXACT_ORIGIN_IDENTITY",
       "concern": "F06",
+      "selection": "protected",
       "source_spec": "fork/F06-exact-origin-repository-identity.md",
       "disposition": "replay",
-      "durable_owner": "apps/server/src/fork/sourceControlContextPolicy.ts",
-      "upstream_primitive": "packages/source-control-bitbucket-data-center/src/shared/definition.ts, apps/server/src/project/RepositoryIdentityResolver.ts",
-      "evidence": [
+      "durable_owners": [
+        "apps/server/src/fork/sourceControlContextPolicy.ts",
+        "apps/server/src/fork/OriginRepositoryMutationAuthority.ts",
+        "packages/source-control-bitbucket-data-center/src/shared/definition.ts"
+      ],
+      "upstream_primitives": [
+        "apps/server/src/project/RepositoryIdentityResolver.ts",
+        "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterApi.ts"
+      ],
+      "evidence_files": [
         "packages/source-control-bitbucket-data-center/src/shared/definition.test.ts",
         "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenter.test.ts",
         "apps/server/src/fork/sourceControlContextPolicy.test.ts",
+        "apps/server/src/fork/OriginRepositoryMutationAuthority.test.ts",
         "apps/server/src/project/RepositoryIdentityResolver.test.ts"
       ],
       "blocking_hunks_remaining": 0,
@@ -152,12 +166,23 @@
     {
       "decision_id": "F06.ORIGIN_BOUND_MUTATIONS",
       "concern": "F06",
+      "selection": "protected",
       "source_spec": "fork/F06-exact-origin-repository-identity.md",
       "disposition": "override",
-      "durable_owner": "apps/server/src/fork/sourceControlContextPolicy.ts, packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterPullRequestProvider.ts",
-      "upstream_primitive": "apps/server/src/git/GitManager.ts, apps/server/src/mcp/toolkits/pullRequests/handlers.ts",
-      "evidence": [
+      "durable_owners": [
+        "apps/server/src/fork/OriginRepositoryMutationAuthority.ts",
+        "apps/server/src/fork/sourceControlContextPolicy.ts",
+        "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterPullRequestProvider.ts",
+        "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterSourceControlProvider.ts"
+      ],
+      "upstream_primitives": [
+        "apps/server/src/git/GitManager.ts",
+        "apps/server/src/mcp/toolkits/pullRequests/handlers.ts",
+        "apps/server/src/pullRequest/PullRequestService.ts"
+      ],
+      "evidence_files": [
         "packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenter.test.ts",
+        "apps/server/src/fork/OriginRepositoryMutationAuthority.test.ts",
         "apps/server/src/git/GitManager.test.ts",
         "apps/server/src/mcp/toolkits/pullRequests/handlers.test.ts",
         "apps/server/src/pullRequest/PullRequestService.test.ts"
@@ -168,11 +193,23 @@
     {
       "decision_id": "F17.EXTERNAL_ADMIN_BOUNDARY",
       "concern": "F17",
+      "selection": "protected",
       "source_spec": "fork/F17-settings-admin.md",
       "disposition": "override",
-      "durable_owner": "apps/server/src/auth/SessionAuthorityPolicy.ts, apps/server/src/auth/SessionStore.ts, apps/server/src/auth/PairingGrantStore.ts, apps/server/src/auth/RpcAuthorization.ts, apps/server/src/auth/http.ts",
-      "upstream_primitive": "apps/server/src/ws.ts, apps/web/src/components/settings/settingsSearch.ts",
-      "evidence": [
+      "durable_owners": [
+        "apps/server/src/auth/SessionAuthorityPolicy.ts",
+        "apps/server/src/auth/SessionStore.ts",
+        "apps/server/src/auth/PairingGrantStore.ts",
+        "apps/server/src/auth/RpcAuthorization.ts",
+        "apps/server/src/auth/http.ts"
+      ],
+      "upstream_primitives": [
+        "apps/server/src/ws.ts",
+        "apps/web/src/components/settings/settingsSearch.ts",
+        "apps/web/src/components/auth/ConnectAgentSurface.tsx"
+      ],
+      "evidence_files": [
+        "apps/server/src/auth/SessionAuthorityPolicy.test.ts",
         "apps/server/src/auth/SessionStore.test.ts",
         "apps/server/src/auth/PairingGrantStore.test.ts",
         "apps/server/src/auth/RpcAuthorization.test.ts",
@@ -185,26 +222,32 @@
     {
       "decision_id": "F17.AGENT_FEEDBACK_OFF",
       "concern": "F17",
+      "selection": "protected",
       "source_spec": "fork/F17-settings-admin.md",
       "disposition": "override",
-      "durable_owner": "apps/server/src/fork/agentFeedbackPolicy.ts",
-      "upstream_primitive": "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
-      "evidence": ["apps/server/src/orchestration-v2/ProviderSessionManager.test.ts"],
+      "durable_owners": ["apps/server/src/feedback/ForkAgentFeedbackPolicy.ts"],
+      "upstream_primitives": ["apps/server/src/orchestration-v2/ProviderSessionManager.ts"],
+      "evidence_files": ["apps/server/src/orchestration-v2/ProviderSessionManager.test.ts"],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F01.EXACT_ORIGIN_RELEASE",
       "concern": "F01",
+      "selection": "protected",
       "source_spec": "fork/F01-exact-origin-desktop-release.md",
       "disposition": "override",
-      "durable_owner": "scripts/linux-desktop-release-artifact.ts, scripts/lib/release-workflow-safety.ts, apps/web/src/components/desktopUpdate.logic.ts",
-      "upstream_primitive": "scripts/build-desktop-artifact.ts, .github/workflows/ci.yml",
-      "evidence": [
-        "pnpm test:release-safety",
+      "durable_owners": [
+        "scripts/linux-desktop-release-artifact.ts",
+        "scripts/lib/release-workflow-safety.ts",
+        "apps/web/src/components/desktopUpdate.logic.ts"
+      ],
+      "upstream_primitives": ["scripts/build-desktop-artifact.ts", ".github/workflows/ci.yml"],
+      "evidence_files": [
+        "scripts/lib/release-workflow-safety.ts",
         "scripts/build-desktop-artifact.test.ts",
         "apps/desktop/src/preload.test.ts",
-        "node apps/desktop/scripts/verify-preload-bundle.mjs"
+        "apps/desktop/scripts/verify-preload-bundle.mjs"
       ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
@@ -212,14 +255,14 @@
     {
       "decision_id": "F16.MANAGED_LINUX_LAUNCHER",
       "concern": "F16",
+      "selection": "protected",
       "source_spec": "fork/F16-official-linux-desktop-launcher.md",
       "disposition": "override",
-      "durable_owner": "scripts/install-linux-desktop.mjs, scripts/desktop-artifact-smoke.ts",
-      "upstream_primitive": "apps/desktop/src/DesktopPreReadyPlatform.ts",
-      "evidence": [
+      "durable_owners": ["scripts/install-linux-desktop.mjs", "scripts/desktop-artifact-smoke.ts"],
+      "upstream_primitives": ["apps/desktop/src/app/DesktopPreReadyPlatform.ts"],
+      "evidence_files": [
         "scripts/desktop-artifact-smoke.test.ts",
-        "pnpm test:desktop-artifact-smoke",
-        "apps/desktop/src/DesktopPreReadyPlatform.test.ts"
+        "apps/desktop/src/app/DesktopPreReadyPlatform.test.ts"
       ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
@@ -227,14 +270,15 @@
     {
       "decision_id": "F20.REGISTRY_FREE_SERVER",
       "concern": "F20",
+      "selection": "protected",
       "source_spec": "fork/F20-origin-server-image.md",
       "disposition": "override",
-      "durable_owner": "scripts/server-image-smoke.ts, apps/server/src/cli/invocation.ts",
-      "upstream_primitive": "apps/server/src/serverStartup.ts, packages/ssh/src/tunnel.ts",
-      "evidence": [
-        "pnpm test:release-safety",
+      "durable_owners": ["scripts/server-image-smoke.ts", "apps/server/src/cli/invocation.ts"],
+      "upstream_primitives": ["apps/server/src/serverStartup.ts", "packages/ssh/src/tunnel.ts"],
+      "evidence_files": [
+        "scripts/lib/server-image-workflow-safety.ts",
         "apps/server/src/cli/invocation.test.ts",
-        "apps/server/src/config.test.ts"
+        "apps/server/src/cli/config.test.ts"
       ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
@@ -242,13 +286,20 @@
     {
       "decision_id": "F27.THREAD_SHELL_AND_TICKET_ADMISSION",
       "concern": "F27",
+      "selection": "protected",
       "source_spec": "fork/F27-t3-thread.md",
       "disposition": "replay",
-      "durable_owner": "apps/server/src/auth/WebSocketTicketAdmission.ts, apps/server/src/orchestration-v2/ThreadLaunchService.ts",
-      "upstream_primitive": "packages/client-runtime/src/connection/resolver.ts, apps/server/src/ws.ts",
-      "evidence": [
-        "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
-        "apps/thread workspace tests"
+      "durable_owners": [
+        "apps/server/src/auth/WebSocketTicketAdmission.ts",
+        "apps/server/src/orchestration-v2/ThreadLaunchService.ts"
+      ],
+      "upstream_primitives": [
+        "packages/client-runtime/src/connection/resolver.ts",
+        "apps/server/src/ws.ts"
+      ],
+      "evidence_files": [
+        "apps/server/src/auth/WebSocketTicketAdmission.test.ts",
+        "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts"
       ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
@@ -256,125 +307,243 @@
     {
       "decision_id": "F02.OMARCHY_THEME",
       "concern": "F02",
+      "selection": "protected",
       "source_spec": "fork/F02-omarchy-system-theme.md",
       "disposition": "replay",
-      "durable_owner": "apps/web/src/hooks/useTheme.ts, apps/desktop/src/preload.ts",
-      "upstream_primitive": "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
-      "evidence": ["apps/desktop/src/preload.test.ts", "apps/web unit and browser tests"],
+      "durable_owners": ["apps/web/src/hooks/useTheme.ts", "apps/desktop/src/preload.ts"],
+      "upstream_primitives": ["apps/desktop/src/ipc/DesktopIpcHandlers.ts"],
+      "evidence_files": [
+        "apps/desktop/src/preload.test.ts",
+        "apps/web/src/fork/useThemeSystemTheme.test.ts",
+        "apps/web/src/hooks/useTheme.browser.test.ts"
+      ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F03.DESKTOP_SCREENSHOT",
       "concern": "F03",
+      "selection": "protected",
       "source_spec": "fork/F03-desktop-screenshot-capture.md",
       "disposition": "replay",
-      "durable_owner": "apps/desktop/src/preload.ts, apps/desktop/src/ipc/DesktopIpcHandlers.ts",
-      "upstream_primitive": "apps/desktop/src/DesktopApplicationMenu.ts",
-      "evidence": ["apps/desktop/src/preload.test.ts", "apps/desktop tests"],
+      "durable_owners": [
+        "apps/desktop/src/preload.ts",
+        "apps/desktop/src/ipc/DesktopIpcHandlers.ts"
+      ],
+      "upstream_primitives": ["apps/desktop/src/window/DesktopApplicationMenu.ts"],
+      "evidence_files": [
+        "apps/desktop/src/preload.test.ts",
+        "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
+        "apps/web/src/components/chat/ChatComposer.screenshot.browser.test.tsx"
+      ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F04.COMPOSER_WHITESPACE",
       "concern": "F04",
+      "selection": "protected",
       "source_spec": "fork/F04-composer-context-whitespace.md",
       "disposition": "replay",
-      "durable_owner": "apps/web/src/components/ChatComposer.tsx",
-      "upstream_primitive": "apps/web/src/components/ChatComposer.tsx",
-      "evidence": ["apps/web unit and browser tests"],
+      "durable_owners": ["apps/web/src/components/chat/ChatComposer.tsx"],
+      "upstream_primitives": ["apps/web/src/components/chat/ChatComposer.tsx"],
+      "evidence_files": ["apps/web/src/components/chat/ChatComposer.controls.browser.test.tsx"],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F22.SERIALIZED_MERMAID",
       "concern": "F22",
+      "selection": "protected",
       "source_spec": "fork/F22-serialized-mermaid-rendering.md",
       "disposition": "replay",
-      "durable_owner": "apps/web/src/markdown/wordsHast.ts",
-      "upstream_primitive": "apps/web/src/components/ChatMarkdown.tsx",
-      "evidence": ["apps/web unit and browser tests"],
+      "durable_owners": ["apps/web/src/markdown/wordsHast.ts"],
+      "upstream_primitives": ["apps/web/src/components/ChatMarkdown.tsx"],
+      "evidence_files": [
+        "apps/web/src/markdown/wordsHast.test.ts",
+        "apps/web/src/components/ChatMarkdown.browser.test.tsx"
+      ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F23.PREVIEW_CONTROLS",
       "concern": "F23",
+      "selection": "protected",
       "source_spec": "fork/F23-preview-browser-controls.md",
       "disposition": "replay",
-      "durable_owner": "apps/desktop/src/preview/Manager.ts, apps/desktop/src/preload.ts",
-      "upstream_primitive": "apps/web/src/browser/HostedBrowserWebview.tsx",
-      "evidence": ["apps/desktop/src/preload.test.ts", "apps/web previewHostActions.test.ts"],
+      "durable_owners": [
+        "apps/desktop/src/preview/Manager.ts",
+        "apps/desktop/src/preload.ts",
+        "apps/web/src/components/preview/previewHostActions.ts"
+      ],
+      "upstream_primitives": ["apps/web/src/browser/HostedBrowserWebview.tsx"],
+      "evidence_files": [
+        "apps/desktop/src/preload.test.ts",
+        "apps/desktop/src/preview/Manager.test.ts",
+        "apps/web/src/components/preview/previewHostActions.test.ts"
+      ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "THREAD_ORDER.CONVERSATION_SORT",
       "concern": "THREAD_ORDER",
+      "selection": "protected",
       "source_spec": "fork/thread-conversation-order.md",
       "disposition": "replay",
-      "durable_owner": "packages/client-runtime/src/state/threadList.ts, apps/mobile/src/features/threads/threadList.ts",
-      "upstream_primitive": "apps/web/src/components/Sidebar.tsx, apps/mobile/src/features/threads/useThreadList.ts",
-      "evidence": ["packages/client-runtime tests", "apps/mobile tests"],
+      "durable_owners": [
+        "packages/client-runtime/src/state/threadList.ts",
+        "apps/mobile/src/features/threads/threadList.ts"
+      ],
+      "upstream_primitives": [
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/mobile/src/features/threads/useThreadList.ts"
+      ],
+      "evidence_files": ["packages/client-runtime/src/state/threadList.test.ts"],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F32.THREAD_CANVAS",
       "concern": "F32",
+      "selection": "protected",
       "source_spec": "fork/F32-thread-canvas.md",
       "disposition": "replay",
-      "durable_owner": "apps/web/src/fork/*, apps/server/src/canvas/*, apps/server/src/orchestration-v2/TurnCanvasDelivery.ts",
-      "upstream_primitive": "apps/web/src/components/ChatView.tsx, apps/server/src/ws.ts",
-      "evidence": ["apps/server canvas tests", "apps/web markdownBlockEdit and canvas tests"],
+      "durable_owners": [
+        "apps/server/src/orchestration-v2/TurnCanvasDelivery.ts",
+        "apps/web/src/components/chat/markdownBlockEdit.ts"
+      ],
+      "upstream_primitives": ["apps/web/src/components/ChatView.tsx", "apps/server/src/ws.ts"],
+      "evidence_files": ["apps/web/src/components/chat/markdownBlockEdit.test.ts"],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F33.PAGE_STATE_BOOTSTRAP",
       "concern": "F33",
+      "selection": "protected",
       "source_spec": "fork/F33-page-state.md",
       "disposition": "replay",
-      "durable_owner": "packages/shared/src/htmlRender/bootstrap.js, packages/shared/src/htmlRender/protocol.ts",
-      "upstream_primitive": "packages/shared/src/htmlRender/assets.generated.ts",
-      "evidence": ["pnpm html-render:generate --check", "packages/shared tests"],
+      "durable_owners": [
+        "packages/shared/src/htmlRender/bootstrap.js",
+        "packages/shared/src/htmlRender/protocol.ts"
+      ],
+      "upstream_primitives": ["packages/shared/src/htmlRender/assets.generated.ts"],
+      "evidence_files": ["packages/shared/src/htmlRender/assets.generated.ts"],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F34.WORKSPACE_CANVAS",
       "concern": "F34",
+      "selection": "protected",
       "source_spec": "fork/F34-workspace-canvas.md",
       "disposition": "replay",
-      "durable_owner": "apps/web/src/fork/workspaceCanvas/*",
-      "upstream_primitive": "apps/web/src/components/Sidebar.tsx",
-      "evidence": ["apps/web workspace canvas tests"],
+      "durable_owners": [
+        "apps/web/src/fork/WorkspaceCanvasView.tsx",
+        "apps/server/src/canvas/WorkspaceCanvasStore.ts"
+      ],
+      "upstream_primitives": ["apps/web/src/components/Sidebar.tsx"],
+      "evidence_files": [
+        "apps/server/src/canvas/WorkspaceCanvasStore.test.ts",
+        "apps/web/src/fork/WorkspaceCanvasView.browser.test.tsx"
+      ],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "F18.FORK_GOVERNANCE_AND_DOCS",
       "concern": "F18",
+      "selection": "protected",
       "source_spec": "fork/F18-protected-onboarding-and-workstream-ledgers.md",
       "disposition": "replay",
-      "durable_owner": "AGENTS.md, patch.md, governance/*",
-      "upstream_primitive": "README.md, docs/user/*",
-      "evidence": ["patch.md updated in same change", ".ledger/upstream-intake-20261225.md"],
+      "durable_owners": ["AGENTS.md", "patch.md"],
+      "upstream_primitives": ["README.md"],
+      "evidence_files": ["patch.md", ".ledger/upstream-intake-20261225.md"],
+      "blocking_hunks_remaining": 0,
+      "status": "closed"
+    },
+    {
+      "decision_id": "F19.DELIVERY_LEDGER",
+      "concern": "F19",
+      "selection": "protected",
+      "source_spec": "fork/F19-repository-delivery-skills-and-commit-effects.md",
+      "disposition": "replay",
+      "durable_owners": [
+        ".ledger/upstream-intake-20261225.md",
+        ".ledger/upstream-intake-20261225-baseline.json"
+      ],
+      "upstream_primitives": ["AGENTS.md"],
+      "evidence_files": [".ledger/upstream-intake-20261225.md"],
+      "blocking_hunks_remaining": 0,
+      "status": "closed"
+    },
+    {
+      "decision_id": "MOBILE.RN_ZIP_TREE_RESTORED",
+      "concern": "MOBILE_RN_COMPAT",
+      "selection": "protected",
+      "source_spec": "fork/F17-settings-admin.md",
+      "disposition": "replay",
+      "durable_owners": ["packages/client-runtime/src/zip/zipTree.ts"],
+      "upstream_primitives": ["packages/client-runtime/package.json"],
+      "evidence_files": ["packages/client-runtime/src/zip/zipTree.test.ts"],
+      "blocking_hunks_remaining": 0,
+      "status": "closed"
+    },
+    {
+      "decision_id": "BOUNDARY.EXCLUDE.MOBILE_NITRO",
+      "concern": "EXCLUDED.MOBILE_NITRO",
+      "selection": "non-integration-boundary",
+      "source_spec": "patch.md",
+      "disposition": "exclude",
+      "durable_owners": [],
+      "upstream_primitives": [],
+      "evidence_files": ["scripts/check-changed.test.ts"],
+      "blocking_hunks_remaining": 0,
+      "status": "closed"
+    },
+    {
+      "decision_id": "UPSTREAM.CONTRACTS_SUBPATH_EXPORTS",
+      "concern": "CONTRACTS_SUBPATH",
+      "selection": "upstream-shared-no-isolation-credit",
+      "source_spec": "packages/contracts/package.json",
+      "disposition": "accept",
+      "durable_owners": [],
+      "upstream_primitives": ["packages/contracts/package.json"],
+      "evidence_files": ["packages/contracts/package.json"],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     },
     {
       "decision_id": "UPSTREAM.WRAPPED_2026_SELF_HOSTED",
       "concern": "WRAPPED",
+      "selection": "upstream-shared-no-isolation-credit",
+      "source_spec": "apps/server/src/wrapped/WrappedService.ts",
+      "disposition": "accept",
+      "durable_owners": [],
+      "upstream_primitives": [
+        "apps/server/src/wrapped/WrappedService.ts",
+        "packages/contracts/src/wrapped.ts",
+        "apps/web/src/components/wrapped/WrappedPage.tsx",
+        "apps/mobile/src/features/wrapped/WrappedRouteScreen.tsx"
+      ],
+      "evidence_files": [
+        "apps/server/src/wrapped/WrappedService.ts",
+        "apps/server/src/auth/RpcAuthorization.test.ts"
+      ],
+      "blocking_hunks_remaining": 0,
+      "status": "closed"
+    },
+    {
+      "decision_id": "UPSTREAM.SUBSTRATE_ACCEPT",
+      "concern": "UPSTREAM_SUBSTRATE",
+      "selection": "upstream-shared-no-isolation-credit",
       "source_spec": "upstream f6e88cec570",
       "disposition": "accept",
-      "durable_owner": "apps/server/src/wrapped/WrappedService.ts",
-      "upstream_primitive": "packages/contracts/src/wrapped.ts, apps/web/src/routes/wrapped.tsx, apps/mobile",
-      "evidence": [
-        "apps/server/src/wrapped/WrappedService.test.ts",
-        "AuthDiagnosticsReadScope + AuthOrchestrationReadScope in AuthStandardClientScopes",
-        "isolated server loopback smoke HTTP 200 on /wrapped"
-      ],
+      "durable_owners": [],
+      "upstream_primitives": ["packages/provider-opencode/src/server/v2/adapter.ts"],
+      "evidence_files": ["apps/server/src/orchestration-v2/Adapters/OpenCode2Adapter.test.ts"],
       "blocking_hunks_remaining": 0,
       "status": "closed"
     }
@@ -389,6 +558,7 @@
     "rename_delete_conflict_paths": 2,
     "total_content_hunks": 412,
     "blocking_hunks_remaining": 0,
+    "undeclared_decision_ids": 0,
     "host_classification_counts": {
       "mechanical-adapter": 183,
       "excluded-non-integration-boundary": 65,

@@ -486,13 +486,24 @@ describe("Bitbucket Data Center driver", () => {
             reference: "9",
           });
 
-          expect(executed).toEqual([
-            ["fetch", "--quiet", "--no-tags", "--", "origin", "refs/pull-requests/9/from"],
+          expect(executed).toHaveLength(2);
+          const fetchArgs = executed[0]!;
+          expect(fetchArgs.slice(0, 6)).toEqual([
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--",
+            "origin",
           ]);
+          const refspec = fetchArgs[6]!;
+          expect(refspec).toMatch(/^\+refs\/pull-requests\/9\/from:refs\/t3\/fetch-ref\/[^/\s]+$/);
+          const privateRef = refspec.split(":")[1]!;
           expect(createdBranches).toEqual([
-            { branch: "t3code/pr-9/fork-branch", startPoint: "FETCH_HEAD" },
+            { branch: "t3code/pr-9/fork-branch", startPoint: privateRef },
           ]);
           expect(switched).toEqual(["t3code/pr-9/fork-branch"]);
+          expect(executed[1]).toEqual(["update-ref", "-d", privateRef]);
           expect(ensureRemoteCalls).toBe(0);
           expect(setBranchUpstreamCalls).toBe(0);
 
@@ -573,6 +584,67 @@ describe("Bitbucket Data Center driver", () => {
         expect(yield* recognize("ssh://git@ssh.acme.test:7999/web/shop.git")).toBeNull();
       }),
     ),
+  );
+
+  it.effect(
+    "marks same-id cross-repository summaries as cross-repository and fails closed on permission errors",
+    () => {
+      const sameIdDifferentNameRepo = {
+        ...shop,
+        id: 1,
+        project: { key: "FORK" },
+        slug: "shop-fork",
+      };
+      return withDriver(
+        ({ method, path }) => {
+          if (method === "GET" && path.startsWith(`${SHOP}/pull-requests/12`)) {
+            return {
+              body: pullRequest({
+                id: 12,
+                fromRef: {
+                  id: "refs/heads/fork-branch",
+                  displayId: "fork-branch",
+                  latestCommit: "a".repeat(40),
+                  repository: sameIdDifferentNameRepo,
+                },
+              }),
+            };
+          }
+          if (method === "GET" && path.startsWith(`${SHOP}/pull-requests/7?`)) {
+            return { body: pullRequest() };
+          }
+          if (path.startsWith("/rest/api/latest/repos?")) {
+            return { status: 500 };
+          }
+          return { body: { values: [], isLastPage: true } };
+        },
+        Effect.fnUntraced(function* ({ sourceControl, pullRequests }) {
+          const summary = yield* sourceControl.getChangeRequest({
+            cwd: "/repo",
+            context: {
+              provider: {
+                kind: SourceControlProviderKind.make("bitbucket-data-center"),
+                name: "Bitbucket Data Center",
+                baseUrl: BASE,
+              },
+              remoteName: "origin",
+              remoteUrl: `${BASE}/scm/web/shop.git`,
+            },
+            reference: "12",
+          });
+          expect(summary.isCrossRepository).toBe(true);
+
+          // Same-origin PR fails closed when permission lookup fails instead of defaulting writable.
+          const permissions = yield* pullRequests!.getViewerPermissions({
+            ...REPOSITORY,
+            number: 7,
+          });
+          expect(permissions.actions).not.toContain("update-branch");
+          expect(permissions.actions).not.toContain("delete-branch");
+          expect(permissions.updateMethods).toBeUndefined();
+        }),
+      );
+    },
   );
 });
 

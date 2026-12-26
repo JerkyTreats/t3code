@@ -88,6 +88,51 @@ it.effect("authorizes an Azure SSH origin whose projected key uses the web spell
   }),
 );
 
+it.effect(
+  "authorizes refined Bitbucket Data Center HTTP /scm/ and separate-host SSH origins and rejects mismatches",
+  () =>
+    Effect.gen(function* () {
+      const httpRemoteUrl = "https://acme.test:8443/Bitbucket/scm/web/shop.git";
+      const httpAuthority = yield* makeAuthority(() =>
+        Effect.succeed(output(`${httpRemoteUrl}\n`)),
+      );
+      yield* httpAuthority.authorize({
+        cwd: "/workspace",
+        expectedIdentity: {
+          canonicalKey: "acme.test/web/shop",
+          locator: { source: "git-remote", remoteName: "origin", remoteUrl: httpRemoteUrl },
+          provider: SourceControlProviderKind.make("bitbucket-data-center"),
+          webUrl: "https://acme.test:8443/Bitbucket/projects/WEB/repos/shop",
+        },
+      });
+
+      const sshRemoteUrl = "ssh://git@ssh.acme.test:7999/web/shop.git";
+      const sshAuthority = yield* makeAuthority(() => Effect.succeed(output(`${sshRemoteUrl}\n`)));
+      yield* sshAuthority.authorize({
+        cwd: "/workspace",
+        expectedIdentity: {
+          canonicalKey: "acme.test/web/shop",
+          locator: { source: "git-remote", remoteName: "origin", remoteUrl: sshRemoteUrl },
+          provider: SourceControlProviderKind.make("bitbucket-data-center"),
+          webUrl: "https://acme.test:8443/Bitbucket/projects/WEB/repos/shop",
+        },
+      });
+
+      const mismatchedMount = yield* Effect.flip(
+        httpAuthority.authorize({
+          cwd: "/workspace",
+          expectedIdentity: {
+            canonicalKey: "acme.test/web/shop",
+            locator: { source: "git-remote", remoteName: "origin", remoteUrl: httpRemoteUrl },
+            provider: SourceControlProviderKind.make("bitbucket-data-center"),
+            webUrl: "https://acme.test:8443/bitbucket/projects/WEB/repos/shop",
+          },
+        }),
+      );
+      assert.strictEqual(mismatchedMount.reason, "expected-identity-invalid");
+    }),
+);
+
 it.effect("rejects a projected identity that is not exact origin without inspecting git", () =>
   Effect.gen(function* () {
     let calls = 0;
