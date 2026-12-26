@@ -8,6 +8,10 @@ import * as Effect from "effect/Effect";
 import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
+  parseBitbucketDataCenterOriginRemote,
+  parseBitbucketDataCenterPublicationTarget,
+} from "@t3tools/source-control-bitbucket-data-center/shared/definition";
+import {
   isOriginRemoteName,
   ORIGIN_REMOTE_NAME,
 } from "@t3tools/source-control-core/server/fork/originOnlySourceControlPolicy";
@@ -114,9 +118,19 @@ interface AzurePublicationRepositoryTarget {
   readonly target: AzureDevOpsRepositoryTarget;
 }
 
+interface BitbucketDataCenterPublicationRepositoryTarget {
+  readonly kind: "bitbucket-data-center";
+  readonly transport: "http" | "ssh";
+  readonly authority: string;
+  readonly hostname: string;
+  readonly mount: string;
+  readonly repository: string;
+}
+
 type PublicationRepositoryTarget =
   | StandardPublicationRepositoryTarget
-  | AzurePublicationRepositoryTarget;
+  | AzurePublicationRepositoryTarget
+  | BitbucketDataCenterPublicationRepositoryTarget;
 
 function normalizeRepositoryPath(repository: string): string | null {
   const normalized = repository
@@ -135,6 +149,20 @@ export function publicationRepositoryTarget(input: {
   if (input.provider === "azure-devops") {
     const target = azureDevOpsRepositoryTargetFromPublication(input);
     return target === null ? null : { kind: "azure-devops", target };
+  }
+
+  if (input.provider === "bitbucket-data-center") {
+    const parsed = parseBitbucketDataCenterPublicationTarget(input);
+    return parsed === null
+      ? null
+      : {
+          kind: "bitbucket-data-center",
+          transport: "http",
+          authority: parsed.authority,
+          hostname: parsed.hostname,
+          mount: parsed.mount,
+          repository: parsed.canonicalRepository,
+        };
   }
 
   const repository = normalizeRepositoryPath(input.repository);
@@ -158,6 +186,29 @@ function remoteRepositoryTarget(input: {
   if (input.provider === "azure-devops") {
     const target = azureDevOpsRepositoryTargetFromRemoteUrl(input.remoteUrl);
     return target === null ? null : { kind: "azure-devops", target };
+  }
+
+  if (input.provider === "bitbucket-data-center") {
+    const parsed = parseBitbucketDataCenterOriginRemote(input.remoteUrl);
+    if (parsed === null) return null;
+    if (parsed.transport === "http") {
+      return {
+        kind: "bitbucket-data-center",
+        transport: "http",
+        authority: parsed.authority,
+        hostname: parsed.hostname,
+        mount: parsed.mount,
+        repository: parsed.canonicalRepository,
+      };
+    }
+    return {
+      kind: "bitbucket-data-center",
+      transport: "ssh",
+      authority: parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname,
+      hostname: parsed.hostname,
+      mount: "",
+      repository: parsed.canonicalRepository,
+    };
   }
 
   const mutationTarget = normalizeGitRemoteMutationTarget(input.remoteUrl);
@@ -192,6 +243,10 @@ function azureServiceKey(target: AzureDevOpsRepositoryTarget): string | null {
   }
 }
 
+function bitbucketSshHostMatchesWebHost(sshHostname: string, webHostname: string): boolean {
+  return sshHostname === webHostname || sshHostname.endsWith(`.${webHostname}`);
+}
+
 function publicationTargetMatchesRemote(
   publication: PublicationRepositoryTarget,
   remote: PublicationRepositoryTarget | null,
@@ -208,6 +263,18 @@ function publicationTargetMatchesRemote(
       publication.target.project.toLowerCase() === remote.target.project.toLowerCase() &&
       publication.target.repository.toLowerCase() === remote.target.repository.toLowerCase()
     );
+  }
+  if (publication.kind === "bitbucket-data-center" && remote.kind === "bitbucket-data-center") {
+    if (publication.repository !== remote.repository) return false;
+    if (publication.transport === "http" && remote.transport === "http") {
+      return publication.authority === remote.authority && publication.mount === remote.mount;
+    }
+    if (publication.transport === "ssh" && remote.transport === "ssh") {
+      return publication.authority === remote.authority;
+    }
+    const httpTarget = publication.transport === "http" ? publication : remote;
+    const sshTarget = publication.transport === "ssh" ? publication : remote;
+    return bitbucketSshHostMatchesWebHost(sshTarget.hostname, httpTarget.hostname);
   }
   return false;
 }

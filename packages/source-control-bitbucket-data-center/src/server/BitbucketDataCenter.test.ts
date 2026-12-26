@@ -646,6 +646,140 @@ describe("Bitbucket Data Center driver", () => {
       );
     },
   );
+
+  it.effect(
+    "preserves configured web baseUrl when refining bitbucket-labeled SSH hosts and blocks cross-repo redirects on mixed-case mounts",
+    () => {
+      const mixedBase = "https://acme.test:8443/Bitbucket";
+      const mixedShop = {
+        ...shop,
+        links: {
+          clone: [{ name: "ssh", href: "ssh://git@ssh.bitbucket.acme.test:7999/web/shop.git" }],
+        },
+      };
+      const sent: Array<Sent> = [];
+      const http = HttpClient.make((request) =>
+        Effect.sync(() => {
+          const url = new URL(request.url);
+          const entry: Sent = {
+            method: request.method,
+            origin: url.origin,
+            path: `${url.pathname}${url.search}`,
+            authorization: request.headers.authorization,
+            body:
+              request.body._tag === "Uint8Array"
+                ? JSON.parse(new TextDecoder().decode(request.body.body))
+                : null,
+          };
+          sent.push(entry);
+          if (url.pathname === "/Bitbucket/rest/api/latest/repos") {
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify({ values: [mixedShop], isLastPage: true }), {
+                status: 200,
+                headers: { "x-ausername": "mo" },
+              }),
+            );
+          }
+          if (
+            url.pathname === "/Bitbucket/rest/api/latest/projects/WEB/repos/shop/pull-requests/7"
+          ) {
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(null, {
+                status: 302,
+                headers: {
+                  location: `${mixedBase}/rest/api/latest/projects/OTHER/repos/other/pull-requests/7`,
+                },
+              }),
+            );
+          }
+          return HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }));
+        }),
+      );
+      return driver.make.pipe(
+        Effect.flatMap(
+          Effect.fnUntraced(function* ({ sourceControl, pullRequests }) {
+            // Even if resolveContext guessed `https://ssh.bitbucket.acme.test` from the hostname,
+            // refineRepositoryIdentity must use the configured server baseUrl (mount + port + web host).
+            const refined = yield* sourceControl.refineRepositoryIdentity!({
+              identity: {
+                canonicalKey: "ssh.bitbucket.acme.test/web/shop",
+                locator: {
+                  source: "git-remote",
+                  remoteName: "origin",
+                  remoteUrl: "ssh://git@ssh.bitbucket.acme.test:7999/web/shop.git",
+                },
+                rootPath: "/repo",
+                provider: SourceControlProviderKind.make("bitbucket-data-center"),
+              },
+              resolveContext: ({ context }) =>
+                Effect.succeed({
+                  ...context,
+                  provider: {
+                    kind: SourceControlProviderKind.make("bitbucket-data-center"),
+                    name: "Bitbucket Data Center",
+                    baseUrl: "https://ssh.bitbucket.acme.test",
+                  },
+                }),
+            });
+            expect(refined).toMatchObject({
+              provider: "bitbucket-data-center",
+              canonicalKey: "acme.test/web/shop",
+              webUrl: `${mixedBase}/projects/WEB/repos/shop`,
+            });
+
+            // Cross-repository redirect on mixed-case mount `/Bitbucket` must NOT be followed.
+            const redirectError = yield* Effect.flip(
+              pullRequests!.getChangeRequest({
+                cwd: "/repo",
+                host: "acme.test:8443",
+                repository: "WEB/shop",
+                origin: {
+                  remoteName: "origin",
+                  remoteUrl: `${mixedBase}/scm/web/shop.git`,
+                },
+                number: 7,
+              }),
+            );
+            expect(redirectError.detail).toContain("redirected");
+            expect(sent.some((req) => req.path.includes("/projects/OTHER/"))).toBe(false);
+
+            // createRepository refuses mismatched mount case BEFORE sending any POST.
+            const postCountBefore = sent.filter((req) => req.method === "POST").length;
+            const createError = yield* Effect.flip(
+              sourceControl.createRepository({
+                cwd: "/repo",
+                providerBaseUrl: "https://acme.test:8443/bitbucket",
+                repository: "WEB/shop",
+                visibility: "private",
+              }),
+            );
+            expect(createError.detail).toContain("configured Bitbucket Data Center server");
+            expect(sent.filter((req) => req.method === "POST").length).toBe(postCountBefore);
+          }),
+        ),
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            TestSourceControlHost.layer({
+              settings: {
+                ...DEFAULT_SERVER_SETTINGS,
+                sourceControlHosts: {
+                  "bitbucket-data-center": { serverUrl: `${mixedBase}/`, accessToken: "secret" },
+                },
+              },
+            }),
+            SourceControlRateLimit.layer,
+            FeatureFlags.layerTest(),
+            Digest.layerWebCrypto,
+            NodeServices.layer,
+            Layer.succeed(HttpClient.HttpClient, http),
+          ).pipe(Layer.orDie),
+        ),
+      );
+    },
+  );
 });
 
 it("rewrites Bitbucket's patch prefixes in headers only", () => {

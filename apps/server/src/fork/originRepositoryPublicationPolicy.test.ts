@@ -150,3 +150,46 @@ it("admits an HTTPS clone retry only on the original and validated repository ta
     null,
   );
 });
+
+it.effect(
+  "validates Bitbucket Data Center HTTP /scm/ mounts and SSH endpoints for publication",
+  () =>
+    Effect.gen(function* () {
+      const bitbucketDc = SourceControlProviderKind.make("bitbucket-data-center");
+      const requestedTarget = publicationRepositoryTarget({
+        provider: bitbucketDc,
+        providerBaseUrl: "https://acme.test:8443/Bitbucket",
+        repository: "WEB/shop",
+      });
+      assert.isNotNull(requestedTarget);
+      const validUrls = {
+        nameWithOwner: "WEB/shop",
+        url: "https://acme.test:8443/Bitbucket/scm/web/shop.git",
+        sshUrl: "ssh://git@ssh.acme.test:7999/web/shop.git",
+      };
+      assert.deepStrictEqual(
+        yield* validateRepositoryCloneUrls({
+          operation: "publishRepository",
+          provider: bitbucketDc,
+          requestedTarget: requestedTarget!,
+          urls: validUrls,
+        }),
+        validUrls,
+      );
+
+      for (const badUrls of [
+        { ...validUrls, url: "https://acme.test:8443/bitbucket/scm/web/shop.git" },
+        { ...validUrls, url: "https://acme.test:9443/Bitbucket/scm/web/shop.git" },
+        { ...validUrls, url: "https://acme.test:8443/Bitbucket/scm/web/other.git" },
+        { ...validUrls, sshUrl: "ssh://git@evil.test:7999/web/shop.git" },
+      ]) {
+        const error = yield* validateRepositoryCloneUrls({
+          operation: "publishRepository",
+          provider: bitbucketDc,
+          requestedTarget: requestedTarget!,
+          urls: badUrls,
+        }).pipe(Effect.flip);
+        assert.include(error.detail, "do not match");
+      }
+    }),
+);

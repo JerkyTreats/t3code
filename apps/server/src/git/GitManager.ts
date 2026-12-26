@@ -4561,10 +4561,16 @@ export const make = Effect.gen(function* () {
                 .find((line) => line.split("\u0000", 1)[0] === expectedBranchRef);
               const [, upstream = "", upstreamRemoteName = "", upstreamRemoteRef = ""] =
                 upstreamLine?.split("\u0000") ?? [];
+              const bitbucketMode = yield* resolveBitbucketDataCenterOriginMode(
+                worktreePath,
+                pullRequestWithRemoteInfo,
+              );
               if (
                 upstream.length === 0 ||
                 publishedRemoteName(upstreamRemoteName.length > 0 ? upstreamRemoteName : null) ===
                   null ||
+                bitbucketMode === "cross-repository" ||
+                (bitbucketMode === "same-repository" && upstreamRemoteName !== "origin") ||
                 upstreamRemoteRef !== `refs/heads/${pullRequest.headBranch}`
               ) {
                 return yield* new GitManagerError({

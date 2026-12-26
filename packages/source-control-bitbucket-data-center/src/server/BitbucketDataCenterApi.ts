@@ -163,7 +163,9 @@ function redirectKeepsRepositoryScope(baseUrl: string, fromUrl: string, toUrl: U
   if (/%2f|%5c/iu.test(toUrl.pathname)) return false;
   const mount = mountOf(baseUrl);
   const stripMount = (pathname: string) =>
-    mount !== "" && pathname.toLowerCase().startsWith(mount)
+    mount !== "" &&
+    pathname.startsWith(mount) &&
+    (pathname.length === mount.length || pathname[mount.length] === "/")
       ? pathname.slice(mount.length)
       : pathname;
   const scopeOf = (pathname: string) => {

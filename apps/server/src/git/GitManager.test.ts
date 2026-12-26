@@ -7226,6 +7226,37 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         ).toBe("origin/feature/bb-same");
         expect(sameCalls.filter((call) => call.operation === "getRepositoryCloneUrls")).toEqual([]);
         expect((yield* runGit(repoDir, ["remote"])).stdout.trim().split("\n")).toEqual(["origin"]);
+
+        // Reusing an existing Bitbucket Data Center PR worktree with a foreign upstream must NOT
+        // fall back to the foreign tracking ref when origin's PR ref is unavailable.
+        const foreignDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "foreign", foreignDir]);
+        const crossWorktreePath = crossResult.worktreePath ?? "";
+        yield* runGit(crossWorktreePath, ["checkout", "-b", "seed-foreign-advance"]);
+        NodeFS.writeFileSync(NodePath.join(crossWorktreePath, "foreign.txt"), "foreign advance\n");
+        yield* runGit(crossWorktreePath, ["add", "foreign.txt"]);
+        yield* runGit(crossWorktreePath, ["commit", "-m", "Foreign commit"]);
+        yield* runGit(crossWorktreePath, ["push", "foreign", "HEAD:refs/heads/fork-branch"]);
+        yield* runGit(crossWorktreePath, ["fetch", "foreign", "fork-branch"]);
+        yield* runGit(crossWorktreePath, ["checkout", crossResult.branch]);
+        yield* runGit(crossWorktreePath, ["branch", "-D", "seed-foreign-advance"]);
+        yield* runGit(crossWorktreePath, [
+          "branch",
+          "--set-upstream-to=foreign/fork-branch",
+          crossResult.branch,
+        ]);
+        // Delete origin's PR ref so the fallback path executes.
+        yield* runGit(repoDir, ["push", "origin", ":refs/pull-requests/15/from"]);
+
+        const reusedResult = yield* preparePullRequestThread(crossManager, {
+          cwd: repoDir,
+          reference: "15",
+          mode: "worktree",
+        });
+        expect(reusedResult.worktreePath).toBe(crossResult.worktreePath);
+        expect((yield* runGit(crossWorktreePath, ["rev-parse", "HEAD"])).stdout.trim()).toBe(
+          crossHead,
+        );
       }),
   );
 });

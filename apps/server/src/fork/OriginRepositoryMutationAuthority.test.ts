@@ -130,6 +130,45 @@ it.effect(
         }),
       );
       assert.strictEqual(mismatchedMount.reason, "expected-identity-invalid");
+
+      // Live fetch/push URLs whose mount case changed from `/Bitbucket` to `/bitbucket` must fail.
+      const changedFetchMountAuthority = yield* makeAuthority(() =>
+        Effect.succeed(output("https://acme.test:8443/bitbucket/scm/web/shop.git\n")),
+      );
+      const liveFetchChanged = yield* Effect.flip(
+        changedFetchMountAuthority.authorize({
+          cwd: "/workspace",
+          expectedIdentity: {
+            canonicalKey: "acme.test/web/shop",
+            locator: { source: "git-remote", remoteName: "origin", remoteUrl: httpRemoteUrl },
+            provider: SourceControlProviderKind.make("bitbucket-data-center"),
+            webUrl: "https://acme.test:8443/Bitbucket/projects/WEB/repos/shop",
+          },
+        }),
+      );
+      assert.strictEqual(liveFetchChanged.reason, "origin-changed");
+
+      const changedPushMountAuthority = yield* makeAuthority((input) =>
+        Effect.succeed(
+          output(
+            input.args.includes("--push")
+              ? "https://acme.test:8443/bitbucket/scm/web/shop.git\n"
+              : `${httpRemoteUrl}\n`,
+          ),
+        ),
+      );
+      const livePushChanged = yield* Effect.flip(
+        changedPushMountAuthority.authorize({
+          cwd: "/workspace",
+          expectedIdentity: {
+            canonicalKey: "acme.test/web/shop",
+            locator: { source: "git-remote", remoteName: "origin", remoteUrl: httpRemoteUrl },
+            provider: SourceControlProviderKind.make("bitbucket-data-center"),
+            webUrl: "https://acme.test:8443/Bitbucket/projects/WEB/repos/shop",
+          },
+        }),
+      );
+      assert.strictEqual(livePushChanged.reason, "push-url-disagrees");
     }),
 );
 

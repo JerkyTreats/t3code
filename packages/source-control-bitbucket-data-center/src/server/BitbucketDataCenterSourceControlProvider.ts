@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import { definition } from "../shared/definition.ts";
 import {
   canonicalRepositoryName,
+  normalizeMountPath,
   parseRepositoryPath,
   type RepositoryAddress,
   repositoryName,
@@ -333,8 +334,13 @@ export const make = Effect.gen(function* () {
       context: { provider: unknownRemoteProvider(remote), remoteName, remoteUrl },
     });
     if (context?.provider.kind !== definition.kind) return identity;
-    const baseUrl = new URL(context.provider.baseUrl);
-    const mount = baseUrl.pathname.replace(/\/+$/u, "");
+    // Always derive the canonical web baseUrl from the configured Bitbucket Data Center API
+    // endpoint rather than a guessed host from direct remote-name recognition, preserving mount,
+    // port, and separate web hostnames across verified SSH checkouts.
+    const configuredBaseUrl = yield* api.baseUrl.pipe(Effect.orElseSucceed(() => null));
+    if (configuredBaseUrl === null) return identity;
+    const baseUrl = new URL(configuredBaseUrl);
+    const mount = normalizeMountPath(baseUrl.pathname);
     const addressOf = (url: string) =>
       api.repositoryOfRemote(url).pipe(Effect.orElseSucceed(() => null));
     const repository = yield* addressOf(remoteUrl);
@@ -499,6 +505,27 @@ export const make = Effect.gen(function* () {
     ),
     createRepository: Effect.fn("BitbucketDataCenterSourceControlProvider.createRepository")(
       function* (input) {
+        // Fork F06: validate requested providerBaseUrl against the configured Bitbucket Data Center
+        // endpoint BEFORE creating any remote repository so mismatched mounts/ports never leave a
+        // partially created remote repo.
+        const configuredBaseUrl = yield* api.baseUrl.pipe(Effect.orElseSucceed(() => null));
+        if (configuredBaseUrl === null) {
+          return yield* fail("createRepository", INSTALL_HINT);
+        }
+        if (input.providerBaseUrl) {
+          const requestedUrl = URL.parse(input.providerBaseUrl.trim());
+          const configuredUrl = new URL(configuredBaseUrl);
+          if (
+            requestedUrl === null ||
+            requestedUrl.host.toLowerCase() !== configuredUrl.host.toLowerCase() ||
+            normalizeMountPath(requestedUrl.pathname) !== normalizeMountPath(configuredUrl.pathname)
+          ) {
+            return yield* fail(
+              "createRepository",
+              "Origin-only policy requires the publication endpoint to match the configured Bitbucket Data Center server.",
+            );
+          }
+        }
         const { project, slug } = yield* resolveRepository(input);
         const created = yield* api.json(
           {

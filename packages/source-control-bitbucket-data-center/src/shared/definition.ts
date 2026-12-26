@@ -186,6 +186,31 @@ export function bitbucketDataCenterOriginRepository(remoteUrl: string): string |
   return parseBitbucketDataCenterOriginRemote(remoteUrl)?.repositoryName ?? null;
 }
 
+/** Normalized Bitbucket Data Center publication target from a web endpoint URL and repository path. */
+export function parseBitbucketDataCenterPublicationTarget(input: {
+  readonly providerBaseUrl: string;
+  readonly repository: string;
+}): {
+  readonly authority: string;
+  readonly hostname: string;
+  readonly mount: string;
+  readonly canonicalRepository: string;
+} | null {
+  const parsedRepo = parseRepositoryPath(input.repository);
+  if (parsedRepo === null) return null;
+  const endpoint = httpUrl(input.providerBaseUrl);
+  if (endpoint === null || endpoint.username !== "" || endpoint.password !== "") return null;
+  const authority = endpoint.host.toLowerCase();
+  const hostname = endpoint.hostname.toLowerCase();
+  if (authority.length === 0 || hostname.length === 0) return null;
+  return {
+    authority,
+    hostname,
+    mount: normalizeMountPath(endpoint.pathname),
+    canonicalRepository: canonicalRepositoryName(parsedRepo),
+  };
+}
+
 function expectedLinkMount(link: ChangeRequestLink | CommitLink): string {
   if (link.mount !== undefined) return normalizeMountPath(link.mount);
   if ("repositoryUrl" in link && typeof link.repositoryUrl === "string") {
