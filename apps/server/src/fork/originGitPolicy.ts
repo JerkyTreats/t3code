@@ -1,6 +1,9 @@
 import { GitCommandError } from "@t3tools/contracts/git";
 import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
-import { parseBitbucketDataCenterOriginRemote } from "@t3tools/source-control-bitbucket-data-center/shared/definition";
+import {
+  type BitbucketDataCenterOriginRemote,
+  parseBitbucketDataCenterOriginRemote,
+} from "@t3tools/source-control-bitbucket-data-center/shared/definition";
 import { builtInSourceControlDefinitions } from "@t3tools/source-control-definitions/registry";
 import * as Effect from "effect/Effect";
 import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
@@ -44,6 +47,27 @@ export function isHostedGitRemoteUrl(remoteUrl: string): boolean {
   return /^[a-zA-Z0-9._-]+@[^:/\s]+:[^/\s]+(?:\/[^/\s]+)+$/u.test(trimmed);
 }
 
+function bitbucketDataCenterOriginRemotesMatch(
+  expectedBitbucket: BitbucketDataCenterOriginRemote | null,
+  liveBitbucket: BitbucketDataCenterOriginRemote | null,
+): boolean {
+  if (expectedBitbucket === null || liveBitbucket === null) return false;
+  if (expectedBitbucket.canonicalRepository !== liveBitbucket.canonicalRepository) return false;
+  if (expectedBitbucket.transport === "http" && liveBitbucket.transport === "http") {
+    return (
+      expectedBitbucket.authority === liveBitbucket.authority &&
+      expectedBitbucket.mount === liveBitbucket.mount
+    );
+  }
+  if (expectedBitbucket.transport === "ssh" && liveBitbucket.transport === "ssh") {
+    return (
+      expectedBitbucket.hostname === liveBitbucket.hostname &&
+      expectedBitbucket.port === liveBitbucket.port
+    );
+  }
+  return false;
+}
+
 /**
  * Fork F06: compares two Git remote URLs for mutation equivalence, preserving non-default ports,
  * hosted-vs-local separation, exact case sensitivity of Bitbucket Data Center HTTP installation
@@ -65,21 +89,7 @@ export function originRemoteTargetsMatch(
   const expectedBitbucket = parseBitbucketDataCenterOriginRemote(expectedUrl);
   const liveBitbucket = parseBitbucketDataCenterOriginRemote(liveUrl);
   if (options?.provider === "bitbucket-data-center") {
-    if (expectedBitbucket === null || liveBitbucket === null) return false;
-    if (expectedBitbucket.canonicalRepository !== liveBitbucket.canonicalRepository) return false;
-    if (expectedBitbucket.transport === "http" && liveBitbucket.transport === "http") {
-      return (
-        expectedBitbucket.authority === liveBitbucket.authority &&
-        expectedBitbucket.mount === liveBitbucket.mount
-      );
-    }
-    if (expectedBitbucket.transport === "ssh" && liveBitbucket.transport === "ssh") {
-      return (
-        expectedBitbucket.hostname === liveBitbucket.hostname &&
-        expectedBitbucket.port === liveBitbucket.port
-      );
-    }
-    return false;
+    return bitbucketDataCenterOriginRemotesMatch(expectedBitbucket, liveBitbucket);
   }
   if (
     options?.provider !== undefined &&
@@ -93,30 +103,26 @@ export function originRemoteTargetsMatch(
   const isRecognizedBitbucketDataCenter =
     recognizedExpected?.kind === "bitbucket-data-center" ||
     recognizedLive?.kind === "bitbucket-data-center";
-  if (options?.provider === "bitbucket" && !isRecognizedBitbucketDataCenter) {
-    return true;
+  if (isRecognizedBitbucketDataCenter) {
+    return bitbucketDataCenterOriginRemotesMatch(expectedBitbucket, liveBitbucket);
   }
   const isKnownNonBitbucket = (kind: SourceControlProviderKind | undefined) =>
     kind !== undefined && kind !== "unknown" && kind !== "bitbucket-data-center";
   if (
-    !isRecognizedBitbucketDataCenter &&
-    (isKnownNonBitbucket(recognizedExpected?.kind) || isKnownNonBitbucket(recognizedLive?.kind))
+    options?.provider === "bitbucket" ||
+    isKnownNonBitbucket(recognizedExpected?.kind) ||
+    isKnownNonBitbucket(recognizedLive?.kind)
   ) {
     return true;
   }
   if (expectedBitbucket?.transport === "http" || liveBitbucket?.transport === "http") {
     const bothHttp =
       /^https?:\/\//iu.test(expectedUrl.trim()) && /^https?:\/\//iu.test(liveUrl.trim());
-    const hasBitbucketSignal =
-      isRecognizedBitbucketDataCenter ||
+    const hasBitbucketMount =
       (expectedBitbucket?.transport === "http" && expectedBitbucket.mount.length > 0) ||
       (liveBitbucket?.transport === "http" && liveBitbucket.mount.length > 0);
-    if (bothHttp || hasBitbucketSignal) {
-      return (
-        expectedBitbucket?.transport === "http" &&
-        liveBitbucket?.transport === "http" &&
-        liveBitbucket.mount === expectedBitbucket.mount
-      );
+    if (bothHttp || hasBitbucketMount) {
+      return bitbucketDataCenterOriginRemotesMatch(expectedBitbucket, liveBitbucket);
     }
   }
   return true;

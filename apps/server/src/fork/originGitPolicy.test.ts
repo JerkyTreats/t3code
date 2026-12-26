@@ -45,6 +45,13 @@ describe("origin Git policy independently of the driver host", () => {
     );
     assert.include(
       originUrlConfigurationError(
+        "ssh://git@bitbucket.example.test:7999/web/shop.git",
+        "ssh://git@bitbucket.example.test:7999/web//shop.git",
+      )!,
+      "push URL differs",
+    );
+    assert.include(
+      originUrlConfigurationError(
         "https://acme.test:8443/Bitbucket/scm/web/shop.git",
         "ssh://git@acme.test:8443/bitbucket/scm/web/shop.git",
       )!,

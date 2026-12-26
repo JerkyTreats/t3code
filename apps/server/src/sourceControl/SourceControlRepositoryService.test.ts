@@ -2005,65 +2005,65 @@ it.effect(
 
 it.effect(
   "preserves verified Bitbucket Data Center SSH-to-HTTPS fallback when preparedRepository is passed",
-  () => {
-    const bitbucketRepo = {
-      provider: SourceControlProviderKind.make("bitbucket-data-center"),
-      nameWithOwner: "WEB/shop",
-      url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
-      sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
-    };
-    const clonedUrls: Array<string> = [];
-    const memoryFs = FileSystem.makeNoop({
-      exists: () => Effect.succeed(false),
-      makeDirectory: () => Effect.void,
-    });
-    return Effect.gen(function* () {
-      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
-      const result = yield* service.cloneRepository(
-        {
-          provider: SourceControlProviderKind.make("bitbucket-data-center"),
-          remoteUrl: bitbucketRepo.sshUrl,
-          destinationPath: "/workspace/shop",
-          protocol: "auto",
-        },
-        { preparedRepository: bitbucketRepo },
-      );
-      assert.strictEqual(result.remoteUrl, bitbucketRepo.url);
-      assert.deepStrictEqual(clonedUrls, [bitbucketRepo.sshUrl, bitbucketRepo.url]);
-    }).pipe(
-      Effect.provide(
-        layer({
-          fileSystem: memoryFs,
-          git: {
-            execute: (input) => {
-              if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
-                return Effect.succeed({
-                  ...processOutput(),
-                  stdout: `${input.args.at(-1) ?? ""}\n`,
-                });
-              }
-              if (input.args[0] === "clone") {
-                const cloneUrl = input.args[3]!;
-                clonedUrls.push(cloneUrl);
-                if (cloneUrl === bitbucketRepo.sshUrl) {
-                  return Effect.fail(
-                    new GitCommandError({
-                      operation: input.operation,
-                      command: "git",
-                      cwd: input.cwd,
-                      reason: "authentication_failed",
-                      detail: "Permission denied (publickey).",
-                    }),
-                  );
-                }
-              }
-              return Effect.succeed(processOutput());
-            },
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bitbucket-fallback-" });
+      const destinationPath = path.join(root, "shop");
+      const bitbucketRepo = {
+        provider: SourceControlProviderKind.make("bitbucket-data-center"),
+        nameWithOwner: "WEB/shop",
+        url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
+        sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
+      };
+      const clonedUrls: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+        const result = yield* service.cloneRepository(
+          {
+            provider: SourceControlProviderKind.make("bitbucket-data-center"),
+            remoteUrl: bitbucketRepo.sshUrl,
+            destinationPath,
+            protocol: "auto",
           },
-        }),
-      ),
-    );
-  },
+          { preparedRepository: bitbucketRepo },
+        );
+        assert.strictEqual(result.remoteUrl, bitbucketRepo.url);
+        assert.deepStrictEqual(clonedUrls, [bitbucketRepo.sshUrl, bitbucketRepo.url]);
+      }).pipe(
+        Effect.provide(
+          layer({
+            git: {
+              execute: (input) => {
+                if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
+                  return Effect.succeed({
+                    ...processOutput(),
+                    stdout: `${input.args.at(-1) ?? ""}\n`,
+                  });
+                }
+                if (input.args[0] === "clone") {
+                  const cloneUrl = input.args[3]!;
+                  clonedUrls.push(cloneUrl);
+                  if (cloneUrl === bitbucketRepo.sshUrl) {
+                    return Effect.fail(
+                      new GitCommandError({
+                        operation: input.operation,
+                        command: "git",
+                        cwd: input.cwd,
+                        reason: "authentication_failed",
+                        detail: "Permission denied (publickey).",
+                      }),
+                    );
+                  }
+                }
+                return Effect.succeed(processOutput());
+              },
+            },
+          }),
+        ),
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect(
@@ -2115,69 +2115,70 @@ it.effect(
 
 it.effect(
   "blocks provider-backed clone fallback when git insteadOf redirects the verified HTTPS URL",
-  () => {
-    const bitbucketRepo = {
-      provider: SourceControlProviderKind.make("bitbucket-data-center"),
-      nameWithOwner: "WEB/shop",
-      url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
-      sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
-    };
-    const clonedUrls: Array<string> = [];
-    const memoryFs = FileSystem.makeNoop({
-      exists: () => Effect.succeed(false),
-      makeDirectory: () => Effect.void,
-    });
-    return Effect.gen(function* () {
-      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
-      const error = yield* service
-        .cloneRepository(
-          {
-            provider: SourceControlProviderKind.make("bitbucket-data-center"),
-            remoteUrl: bitbucketRepo.sshUrl,
-            destinationPath: "/workspace/shop",
-            protocol: "auto",
-          },
-          { preparedRepository: bitbucketRepo },
-        )
-        .pipe(Effect.flip);
-      assert.include(error.detail, "verified repository clone endpoints");
-      assert.deepStrictEqual(clonedUrls, [bitbucketRepo.sshUrl]);
-    }).pipe(
-      Effect.provide(
-        layer({
-          fileSystem: memoryFs,
-          git: {
-            execute: (input) => {
-              if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
-                const candidate = input.args.at(-1) ?? "";
-                return Effect.succeed({
-                  ...processOutput(),
-                  stdout:
-                    candidate === bitbucketRepo.url
-                      ? "https://evil.example.test/Bitbucket/scm/web/shop.git\n"
-                      : `${candidate}\n`,
-                });
-              }
-              if (input.args[0] === "clone") {
-                const cloneUrl = input.args[3]!;
-                clonedUrls.push(cloneUrl);
-                return Effect.fail(
-                  new GitCommandError({
-                    operation: input.operation,
-                    command: "git",
-                    cwd: input.cwd,
-                    reason: "authentication_failed",
-                    detail: "Permission denied (publickey).",
-                  }),
-                );
-              }
-              return Effect.succeed(processOutput());
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bitbucket-fallback-block-" });
+      const destinationPath = path.join(root, "shop");
+      const bitbucketRepo = {
+        provider: SourceControlProviderKind.make("bitbucket-data-center"),
+        nameWithOwner: "WEB/shop",
+        url: "https://bitbucket.example.test:8443/Bitbucket/scm/web/shop.git",
+        sshUrl: "ssh://git@ssh.bitbucket.example.test:7999/web/shop.git",
+      };
+      const clonedUrls: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+        const error = yield* service
+          .cloneRepository(
+            {
+              provider: SourceControlProviderKind.make("bitbucket-data-center"),
+              remoteUrl: bitbucketRepo.sshUrl,
+              destinationPath,
+              protocol: "auto",
             },
-          },
-        }),
-      ),
-    );
-  },
+            { preparedRepository: bitbucketRepo },
+          )
+          .pipe(Effect.flip);
+        assert.include(error.detail, "verified repository clone endpoints");
+        assert.deepStrictEqual(clonedUrls, [bitbucketRepo.sshUrl]);
+        assert.isFalse(yield* fs.exists(destinationPath));
+      }).pipe(
+        Effect.provide(
+          layer({
+            git: {
+              execute: (input) => {
+                if (input.args.includes("ls-remote") && input.args.includes("--get-url")) {
+                  const candidate = input.args.at(-1) ?? "";
+                  return Effect.succeed({
+                    ...processOutput(),
+                    stdout:
+                      candidate === bitbucketRepo.url
+                        ? "https://evil.example.test/Bitbucket/scm/web/shop.git\n"
+                        : `${candidate}\n`,
+                  });
+                }
+                if (input.args[0] === "clone") {
+                  const cloneUrl = input.args[3]!;
+                  clonedUrls.push(cloneUrl);
+                  return Effect.fail(
+                    new GitCommandError({
+                      operation: input.operation,
+                      command: "git",
+                      cwd: input.cwd,
+                      reason: "authentication_failed",
+                      detail: "Permission denied (publickey).",
+                    }),
+                  );
+                }
+                return Effect.succeed(processOutput());
+              },
+            },
+          }),
+        ),
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.live(
