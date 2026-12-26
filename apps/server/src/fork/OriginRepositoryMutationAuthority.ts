@@ -7,11 +7,8 @@ import * as Schema from "effect/Schema";
 
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
-import { originPushRedirectError } from "./originGitPolicy.ts";
-import {
-  bitbucketDataCenterExpectedCanonicalKeyMatches,
-  parseBitbucketDataCenterOriginRemote,
-} from "@t3tools/source-control-bitbucket-data-center/shared/definition";
+import { originPushRedirectError, originRemoteTargetsMatch } from "./originGitPolicy.ts";
+import { bitbucketDataCenterExpectedCanonicalKeyMatches } from "@t3tools/source-control-bitbucket-data-center/shared/definition";
 import { isOriginRemoteName } from "@t3tools/source-control-core/server/fork/originOnlySourceControlPolicy";
 
 export type OriginRepositoryMutationAuthorityFailureReason =
@@ -187,30 +184,8 @@ export const make = Effect.gen(function* () {
       );
     }
 
-    const expectedParsedBitbucket =
-      input.expectedIdentity.provider === "bitbucket-data-center"
-        ? parseBitbucketDataCenterOriginRemote(expectedRemoteUrl)
-        : null;
-    const liveRemoteMatchesExpected = (remoteUrl: string): boolean => {
-      if (normalizeGitRemoteMutationTarget(remoteUrl) !== expectedMutationTarget) {
-        return false;
-      }
-      if (input.expectedIdentity.provider !== "bitbucket-data-center") {
-        return true;
-      }
-      const liveParsed = parseBitbucketDataCenterOriginRemote(remoteUrl);
-      if (expectedParsedBitbucket === null || liveParsed === null) {
-        return false;
-      }
-      if (expectedParsedBitbucket.transport === "http" && liveParsed.transport === "http") {
-        // Preserve exact case of Bitbucket Data Center installation mount paths.
-        return liveParsed.mount === expectedParsedBitbucket.mount;
-      }
-      return true;
-    };
-
     const fetchUrls = yield* inspectOriginUrls({ cwd: input.cwd, direction: "fetch" });
-    if (fetchUrls.some((remoteUrl) => !liveRemoteMatchesExpected(remoteUrl))) {
+    if (fetchUrls.some((remoteUrl) => !originRemoteTargetsMatch(expectedRemoteUrl, remoteUrl))) {
       return yield* failure(
         "origin-changed",
         "The origin repository changed. Refresh the workspace and retry.",
@@ -218,7 +193,7 @@ export const make = Effect.gen(function* () {
     }
 
     const pushUrls = yield* inspectOriginUrls({ cwd: input.cwd, direction: "push" });
-    if (pushUrls.some((remoteUrl) => !liveRemoteMatchesExpected(remoteUrl))) {
+    if (pushUrls.some((remoteUrl) => !originRemoteTargetsMatch(expectedRemoteUrl, remoteUrl))) {
       return yield* failure(
         "push-url-disagrees",
         "Origin fetch and push repository identities disagree.",

@@ -22,6 +22,19 @@ describe("origin Git policy independently of the driver host", () => {
       "unambiguous",
     );
     assert.isNotNull(originUrlConfigurationError(origin, ""));
+    assert.include(
+      originUrlConfigurationError(
+        "https://acme.test:8443/Bitbucket/scm/web/shop.git",
+        "https://acme.test:8443/bitbucket/scm/web/shop.git",
+      )!,
+      "push URL differs",
+    );
+    assert.isNull(
+      originUrlConfigurationError(
+        "https://acme.test:8443/Bitbucket/scm/web/shop.git",
+        "https://acme.test:8443/Bitbucket/scm/web/shop.git",
+      ),
+    );
     assert.isNotNull(originPushRedirectError("upstream", "origin"));
     assert.isNotNull(originPushRedirectError("", "upstream"));
   });

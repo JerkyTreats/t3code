@@ -7,6 +7,7 @@ import {
   publicationRepositoryTarget,
   preflightPublication,
   validateRepositoryCloneUrls,
+  verifyExistingOriginMatchesValidatedCloneUrls,
 } from "./originRepositoryPublicationPolicy.ts";
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
@@ -152,7 +153,7 @@ it("admits an HTTPS clone retry only on the original and validated repository ta
 });
 
 it.effect(
-  "validates Bitbucket Data Center HTTP /scm/ mounts and SSH endpoints for publication",
+  "validates Bitbucket Data Center HTTP /scm/ mounts and verified SSH endpoints for publication",
   () =>
     Effect.gen(function* () {
       const bitbucketDc = SourceControlProviderKind.make("bitbucket-data-center");
@@ -173,14 +174,26 @@ it.effect(
           provider: bitbucketDc,
           requestedTarget: requestedTarget!,
           urls: validUrls,
+          verifiedSshAuthority: "ssh.acme.test:7999",
         }),
         validUrls,
       );
+
+      // Without a verified SSH authority, separate SSH hosts and explicit SSH ports fail closed.
+      const unverifiedSsh = yield* validateRepositoryCloneUrls({
+        operation: "publishRepository",
+        provider: bitbucketDc,
+        requestedTarget: requestedTarget!,
+        urls: validUrls,
+      }).pipe(Effect.flip);
+      assert.include(unverifiedSsh.detail, "do not match");
 
       for (const badUrls of [
         { ...validUrls, url: "https://acme.test:8443/bitbucket/scm/web/shop.git" },
         { ...validUrls, url: "https://acme.test:9443/Bitbucket/scm/web/shop.git" },
         { ...validUrls, url: "https://acme.test:8443/Bitbucket/scm/web/other.git" },
+        { ...validUrls, sshUrl: "ssh://git@other.acme.test:2222/web/shop.git" },
+        { ...validUrls, sshUrl: "ssh://git@ssh.acme.test:2222/web/shop.git" },
         { ...validUrls, sshUrl: "ssh://git@evil.test:7999/web/shop.git" },
       ]) {
         const error = yield* validateRepositoryCloneUrls({
@@ -188,8 +201,33 @@ it.effect(
           provider: bitbucketDc,
           requestedTarget: requestedTarget!,
           urls: badUrls,
+          verifiedSshAuthority: "ssh.acme.test:7999",
         }).pipe(Effect.flip);
         assert.include(error.detail, "do not match");
+      }
+
+      // Existing origin must match one of the validated clone endpoints before pushing.
+      yield* verifyExistingOriginMatchesValidatedCloneUrls({
+        provider: bitbucketDc,
+        existingOriginUrl: "ssh://git@ssh.acme.test:7999/web/shop.git",
+        urls: validUrls,
+      });
+      yield* verifyExistingOriginMatchesValidatedCloneUrls({
+        provider: bitbucketDc,
+        existingOriginUrl: "https://acme.test:8443/Bitbucket/scm/web/shop.git",
+        urls: validUrls,
+      });
+      for (const rogueOrigin of [
+        "ssh://git@other.acme.test:2222/web/shop.git",
+        "ssh://git@ssh.acme.test:2222/web/shop.git",
+        "https://acme.test:8443/bitbucket/scm/web/shop.git",
+      ]) {
+        const rogueError = yield* verifyExistingOriginMatchesValidatedCloneUrls({
+          provider: bitbucketDc,
+          existingOriginUrl: rogueOrigin,
+          urls: validUrls,
+        }).pipe(Effect.flip);
+        assert.include(rogueError.detail, "verified repository clone endpoints");
       }
     }),
 );

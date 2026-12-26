@@ -32,6 +32,7 @@ import {
   requireCloneProviderEndpoint,
   validateProviderEndpoint,
   validateRepositoryCloneUrls,
+  verifyExistingOriginMatchesValidatedCloneUrls,
 } from "../fork/originRepositoryPublicationPolicy.ts";
 import { ORIGIN_REMOTE_NAME } from "@t3tools/source-control-core/server/fork/originOnlySourceControlPolicy";
 import * as ServerConfig from "../config.ts";
@@ -321,6 +322,9 @@ export const make = Effect.gen(function* () {
         });
       }
       const provider = yield* providers.get(providerKind);
+      const verifiedSshAuthority = provider.verifiedSshAuthority
+        ? yield* provider.verifiedSshAuthority()
+        : null;
       const urls = yield* provider
         .getRepositoryCloneUrls({
           cwd: input.cwd ?? config.cwd,
@@ -334,6 +338,7 @@ export const make = Effect.gen(function* () {
               provider: providerKind,
               requestedTarget,
               urls,
+              verifiedSshAuthority,
             }),
           ),
         );
@@ -678,8 +683,11 @@ export const make = Effect.gen(function* () {
         });
       }
       const provider = yield* providers.get(providerKind);
+      const verifiedSshAuthority = provider.verifiedSshAuthority
+        ? yield* provider.verifiedSshAuthority()
+        : null;
       const { existingOriginUrl, existingOriginTarget, existingOriginContext } =
-        yield* preflightPublication(git, input, requestedTarget);
+        yield* preflightPublication(git, input, requestedTarget, { verifiedSshAuthority });
       const urls =
         existingOriginUrl === null
           ? yield* provider.createRepository({
@@ -692,6 +700,7 @@ export const make = Effect.gen(function* () {
           : yield* provider.getRepositoryCloneUrls({
               cwd: input.cwd,
               context: existingOriginContext!,
+              providerBaseUrl: publicationProvider.baseUrl,
               repository: exactRepositorySelector(existingOriginTarget!),
             });
       yield* validateRepositoryCloneUrls({
@@ -699,7 +708,15 @@ export const make = Effect.gen(function* () {
         provider: providerKind,
         requestedTarget,
         urls,
+        verifiedSshAuthority,
       });
+      if (existingOriginUrl !== null) {
+        yield* verifyExistingOriginMatchesValidatedCloneUrls({
+          provider: providerKind,
+          existingOriginUrl,
+          urls,
+        });
+      }
       const remoteUrl = selectRemoteUrl(urls, input.protocol);
       if (existingOriginUrl === null) {
         yield* git.execute({

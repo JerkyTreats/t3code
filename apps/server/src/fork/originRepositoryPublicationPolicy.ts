@@ -1,5 +1,5 @@
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
-import { originPushRedirectError } from "./originGitPolicy.ts";
+import { originPushRedirectError, originRemoteTargetsMatch } from "./originGitPolicy.ts";
 import {
   SourceControlRepositoryError,
   type SourceControlRepositoryCloneUrls,
@@ -123,6 +123,7 @@ interface BitbucketDataCenterPublicationRepositoryTarget {
   readonly transport: "http" | "ssh";
   readonly authority: string;
   readonly hostname: string;
+  readonly port: string | null;
   readonly mount: string;
   readonly repository: string;
 }
@@ -160,6 +161,7 @@ export function publicationRepositoryTarget(input: {
           transport: "http",
           authority: parsed.authority,
           hostname: parsed.hostname,
+          port: null,
           mount: parsed.mount,
           repository: parsed.canonicalRepository,
         };
@@ -197,6 +199,7 @@ function remoteRepositoryTarget(input: {
         transport: "http",
         authority: parsed.authority,
         hostname: parsed.hostname,
+        port: null,
         mount: parsed.mount,
         repository: parsed.canonicalRepository,
       };
@@ -204,8 +207,9 @@ function remoteRepositoryTarget(input: {
     return {
       kind: "bitbucket-data-center",
       transport: "ssh",
-      authority: parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname,
+      authority: `${parsed.hostname}:${parsed.port ?? "22"}`,
       hostname: parsed.hostname,
+      port: parsed.port,
       mount: "",
       repository: parsed.canonicalRepository,
     };
@@ -243,13 +247,16 @@ function azureServiceKey(target: AzureDevOpsRepositoryTarget): string | null {
   }
 }
 
-function bitbucketSshHostMatchesWebHost(sshHostname: string, webHostname: string): boolean {
-  return sshHostname === webHostname || sshHostname.endsWith(`.${webHostname}`);
+function normalizeVerifiedSshAuthority(value: string | null | undefined): string | null {
+  const trimmed = value?.trim().toLowerCase() ?? "";
+  if (trimmed.length === 0) return null;
+  return trimmed.includes(":") ? trimmed : `${trimmed}:22`;
 }
 
 function publicationTargetMatchesRemote(
   publication: PublicationRepositoryTarget,
   remote: PublicationRepositoryTarget | null,
+  verifiedSshAuthority?: string | null,
 ): boolean {
   if (remote === null || publication.kind !== remote.kind) return false;
   if (publication.kind === "standard" && remote.kind === "standard") {
@@ -274,7 +281,13 @@ function publicationTargetMatchesRemote(
     }
     const httpTarget = publication.transport === "http" ? publication : remote;
     const sshTarget = publication.transport === "ssh" ? publication : remote;
-    return bitbucketSshHostMatchesWebHost(sshTarget.hostname, httpTarget.hostname);
+    const verified = normalizeVerifiedSshAuthority(verifiedSshAuthority);
+    if (verified !== null) {
+      return sshTarget.authority === verified;
+    }
+    // Fail closed on unverified explicit SSH ports or distinct SSH hosts when endpoint discovery
+    // did not verify an SSH authority.
+    return sshTarget.hostname === httpTarget.hostname && sshTarget.port === null;
   }
   return false;
 }
@@ -284,12 +297,15 @@ export function validateRepositoryCloneUrls(input: {
   readonly provider: SourceControlProviderKind;
   readonly requestedTarget: PublicationRepositoryTarget;
   readonly urls: SourceControlRepositoryCloneUrls;
+  readonly verifiedSshAuthority?: string | null;
 }): Effect.Effect<SourceControlRepositoryCloneUrls, SourceControlRepositoryError> {
   const returnedTargets = [input.urls.url, input.urls.sshUrl].map((remoteUrl) =>
     remoteRepositoryTarget({ remoteUrl, provider: input.provider }),
   );
   if (
-    returnedTargets.every((target) => publicationTargetMatchesRemote(input.requestedTarget, target))
+    returnedTargets.every((target) =>
+      publicationTargetMatchesRemote(input.requestedTarget, target, input.verifiedSshAuthority),
+    )
   ) {
     return Effect.succeed(input.urls);
   }
@@ -300,6 +316,44 @@ export function validateRepositoryCloneUrls(input: {
       provider: input.provider,
       detail:
         "The provider returned clone URLs that do not match the selected provider endpoint and repository.",
+    }),
+  );
+}
+
+/**
+ * Fork F06: verifies that a pre-existing `origin` remote matches one of the validated clone URLs
+ * returned by the selected provider (preserving exact host, port, and case-sensitive mount) before
+ * pushing to it.
+ */
+export function verifyExistingOriginMatchesValidatedCloneUrls(input: {
+  readonly provider: SourceControlProviderKind;
+  readonly existingOriginUrl: string;
+  readonly urls: SourceControlRepositoryCloneUrls;
+}): Effect.Effect<void, SourceControlRepositoryError> {
+  const existing = remoteRepositoryTarget({
+    remoteUrl: input.existingOriginUrl,
+    provider: input.provider,
+  });
+  const validatedTargets = [input.urls.url, input.urls.sshUrl].map((remoteUrl) =>
+    remoteRepositoryTarget({ remoteUrl, provider: input.provider }),
+  );
+  const matches =
+    existing !== null &&
+    validatedTargets.some((candidate) => {
+      if (candidate === null || candidate.kind !== existing.kind) return false;
+      if (candidate.kind === "bitbucket-data-center" && existing.kind === "bitbucket-data-center") {
+        if (candidate.transport !== existing.transport) return false;
+        return publicationTargetMatchesRemote(candidate, existing);
+      }
+      return publicationTargetMatchesRemote(candidate, existing);
+    });
+  if (matches) return Effect.void;
+  return Effect.fail(
+    new SourceControlRepositoryError({
+      operation: "publishRepository",
+      provider: input.provider,
+      detail:
+        "Origin-only policy rejected publication because the existing origin does not match the verified repository clone endpoints.",
     }),
   );
 }
@@ -363,6 +417,7 @@ export const preflightPublication = Effect.fn("OriginPublicationPolicy.preflight
       readonly provider: SourceControlProviderKind;
     },
     requestedTarget: PublicationRepositoryTarget,
+    options?: { readonly verifiedSshAuthority?: string | null },
   ) {
     const providerKind = input.provider;
     const requestedRemoteName = input.remoteName?.trim() || ORIGIN_REMOTE_NAME;
@@ -407,11 +462,7 @@ export const preflightPublication = Effect.fn("OriginPublicationPolicy.preflight
       if (
         live.stdoutTruncated ||
         !fetchUrls[0] ||
-        fetchUrls.some(
-          (url) =>
-            normalizeGitRemoteMutationTarget(url) !==
-            normalizeGitRemoteMutationTarget(fetchUrls[0]!),
-        )
+        fetchUrls.some((url) => !originRemoteTargetsMatch(fetchUrls[0]!, url))
       )
         return yield* new SourceControlRepositoryError({
           operation: "publishRepository",
@@ -453,6 +504,7 @@ export const preflightPublication = Effect.fn("OriginPublicationPolicy.preflight
           publicationTargetMatchesRemote(
             requestedTarget,
             remoteRepositoryTarget({ remoteUrl: remote.url, provider: providerKind }),
+            options?.verifiedSshAuthority,
           ),
       );
       if (conflictingRemote) {
@@ -496,7 +548,11 @@ export const preflightPublication = Effect.fn("OriginPublicationPolicy.preflight
         : providerContextFromOrigin({ provider: providerKind, originUrl: existingOriginUrl });
     if (
       existingOriginUrl !== null &&
-      (!publicationTargetMatchesRemote(requestedTarget, existingOriginTarget) ||
+      (!publicationTargetMatchesRemote(
+        requestedTarget,
+        existingOriginTarget,
+        options?.verifiedSshAuthority,
+      ) ||
         existingOriginContext === null)
     ) {
       return yield* new SourceControlRepositoryError({
@@ -509,11 +565,7 @@ export const preflightPublication = Effect.fn("OriginPublicationPolicy.preflight
     if (
       existingOriginUrl !== null &&
       (existingOriginPushUrls.length === 0 ||
-        existingOriginPushUrls.some(
-          (url) =>
-            normalizeGitRemoteMutationTarget(url) !==
-            normalizeGitRemoteMutationTarget(existingOriginUrl),
-        ))
+        existingOriginPushUrls.some((url) => !originRemoteTargetsMatch(existingOriginUrl, url)))
     ) {
       return yield* new SourceControlRepositoryError({
         operation: "publishRepository",

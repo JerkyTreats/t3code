@@ -1,14 +1,39 @@
-export function authenticatedProviderEndpoint(host: string | null | undefined): string | null {
-  if (!host) return null;
+export function authenticatedProviderEndpoint(
+  host: string | null | undefined,
+  kind?: string,
+): string | null {
+  const trimmed = host?.trim();
+  if (!trimmed) return null;
   try {
-    const endpoint = new URL(`https://${host}`);
-    return endpoint.username ||
+    const hasScheme = /^https?:\/\//iu.test(trimmed);
+    if (hasScheme && kind !== "bitbucket-data-center") return null;
+    const endpoint = new URL(hasScheme ? trimmed : `https://${trimmed}`);
+    if (
+      (endpoint.protocol !== "https:" && endpoint.protocol !== "http:") ||
+      endpoint.username ||
       endpoint.password ||
-      endpoint.pathname !== "/" ||
       endpoint.search ||
       endpoint.hash
-      ? null
-      : endpoint.origin;
+    ) {
+      return null;
+    }
+    if (kind === "bitbucket-data-center") {
+      const rawWithoutScheme = hasScheme ? trimmed.replace(/^https?:\/\//iu, "") : trimmed;
+      const slashIndex = rawWithoutScheme.indexOf("/");
+      if (slashIndex >= 0) {
+        const rawPath = rawWithoutScheme.slice(slashIndex).replace(/\/+$/u, "");
+        const rawSegments = rawPath.slice(1).split("/");
+        if (
+          rawSegments.some((segment) => segment.length === 0 || segment === "." || segment === "..")
+        ) {
+          return null;
+        }
+      }
+      const mount = endpoint.pathname.replace(/\/+$/u, "");
+      if (mount === "" || mount === "/") return endpoint.origin;
+      return `${endpoint.origin}${mount}`;
+    }
+    return endpoint.pathname !== "/" ? null : endpoint.origin;
   } catch {
     return null;
   }
@@ -19,7 +44,7 @@ export function publicationProviderEndpoint(input: {
   host: string | null | undefined;
   organizationEndpoint?: string;
 }): string | null {
-  const authenticated = authenticatedProviderEndpoint(input.host);
+  const authenticated = authenticatedProviderEndpoint(input.host, input.kind);
   if (!authenticated) return null;
   if (input.kind !== "azure-devops") return authenticated;
   try {
@@ -45,7 +70,7 @@ export function repositoryLookupTarget(input: {
   host: string | null | undefined;
   repository: string;
 }): { readonly providerBaseUrl: string; readonly repository: string } | null {
-  const endpoint = authenticatedProviderEndpoint(input.host);
+  const endpoint = authenticatedProviderEndpoint(input.host, input.kind);
   if (!endpoint) return null;
   const repository = input.repository.trim().replace(/^\/+|\/+$/gu, "");
   if (input.kind !== "azure-devops") {

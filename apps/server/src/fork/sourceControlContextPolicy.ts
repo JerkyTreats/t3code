@@ -213,6 +213,7 @@ export function bindOriginProviderContext(
         cwd: input.cwd,
         expectedIdentity: {
           canonicalKey: sourceControlDefinitions.repositoryKeyFromRemote(context.remoteUrl),
+          provider: provider.kind,
           locator: {
             source: "git-remote",
             remoteName: context.remoteName,

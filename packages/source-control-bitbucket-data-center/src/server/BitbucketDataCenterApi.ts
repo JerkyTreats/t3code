@@ -109,6 +109,11 @@ export class BitbucketDataCenterApi extends Context.Service<
   {
     /** The configured server's URL, or null while Settings name none. */
     readonly baseUrl: Effect.Effect<string | null, BitbucketDataCenterError>;
+    /** The verified SSH clone authority discovered from the configured server, or null. */
+    readonly sshEndpoint: Effect.Effect<{
+      readonly hostname: string;
+      readonly port: string | null;
+    } | null>;
     readonly viewer: Effect.Effect<string, BitbucketDataCenterError>;
     readonly request: (
       input: BitbucketRequest,
@@ -538,8 +543,16 @@ export const make = Effect.gen(function* () {
       : null;
   });
 
+  const sshEndpoint: BitbucketDataCenterApi["Service"]["sshEndpoint"] = requireServer(
+    "readSshEndpoint",
+  ).pipe(
+    Effect.flatMap((server) => Cache.get(sshEndpoints, server)),
+    Effect.orElseSucceed(() => null),
+  );
+
   return BitbucketDataCenterApi.of({
     baseUrl,
+    sshEndpoint,
     viewer: request({
       operation: "getViewer",
       path: "/rest/api/latest/application-properties",

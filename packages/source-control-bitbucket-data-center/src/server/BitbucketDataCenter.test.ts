@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import { driver } from "./driver.ts";
 import { withGitPrefixes } from "./gitPatchPrefixes.ts";
@@ -672,6 +673,15 @@ describe("Bitbucket Data Center driver", () => {
                 : null,
           };
           sent.push(entry);
+          if (url.pathname === "/Bitbucket/rest/api/latest/application-properties") {
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify({ version: "9.0.0" }), {
+                status: 200,
+                headers: { "x-ausername": "mo" },
+              }),
+            );
+          }
           if (url.pathname === "/Bitbucket/rest/api/latest/repos") {
             return HttpClientResponse.fromWeb(
               request,
@@ -699,7 +709,19 @@ describe("Bitbucket Data Center driver", () => {
       );
       return driver.make.pipe(
         Effect.flatMap(
-          Effect.fnUntraced(function* ({ sourceControl, pullRequests }) {
+          Effect.fnUntraced(function* ({ sourceControl, pullRequests, discovery }) {
+            assert(discovery.type === "api");
+            // Discovery auth host and publishHost preserve the configured port and case-sensitive mount.
+            const auth = yield* discovery.probeAuth;
+            expect(auth.status).toBe("authenticated");
+            expect(auth.host).toEqual(Option.some("acme.test:8443/Bitbucket"));
+            expect(yield* sourceControl.publishHost!({ cwd: "/repo" })).toBe(
+              "acme.test:8443/Bitbucket",
+            );
+            expect(yield* sourceControl.verifiedSshAuthority!()).toBe(
+              "ssh.bitbucket.acme.test:7999",
+            );
+
             // Even if resolveContext guessed `https://ssh.bitbucket.acme.test` from the hostname,
             // refineRepositoryIdentity must use the configured server baseUrl (mount + port + web host).
             const refined = yield* sourceControl.refineRepositoryIdentity!({

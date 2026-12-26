@@ -50,6 +50,12 @@ const INSTALL_HINT =
 /** Draft pull requests arrived in 8.18; an older server ignores the field and opens a normal one. */
 const DRAFTS_SINCE = [8, 18] as const;
 
+function formatDiscoveryHost(baseUrl: string): string {
+  const parsed = new URL(baseUrl);
+  const mount = normalizeMountPath(parsed.pathname);
+  return parsed.protocol === "http:" ? `${parsed.origin}${mount}` : `${parsed.host}${mount}`;
+}
+
 export const repositoryPath = (repository: RepositoryAddress) =>
   `/rest/api/latest/projects/${encodeURIComponent(repository.project)}/repos/${encodeURIComponent(repository.slug)}`;
 
@@ -496,6 +502,24 @@ export const make = Effect.gen(function* () {
       "BitbucketDataCenterSourceControlProvider.getRepositoryCloneUrls",
     )(
       function* (input) {
+        if (input.providerBaseUrl) {
+          const configuredBaseUrl = yield* api.baseUrl.pipe(Effect.orElseSucceed(() => null));
+          if (configuredBaseUrl === null) {
+            return yield* fail("getRepositoryCloneUrls", INSTALL_HINT);
+          }
+          const requestedUrl = URL.parse(input.providerBaseUrl.trim());
+          const configuredUrl = new URL(configuredBaseUrl);
+          if (
+            requestedUrl === null ||
+            requestedUrl.host.toLowerCase() !== configuredUrl.host.toLowerCase() ||
+            normalizeMountPath(requestedUrl.pathname) !== normalizeMountPath(configuredUrl.pathname)
+          ) {
+            return yield* fail(
+              "getRepositoryCloneUrls",
+              "Origin-only policy requires the repository lookup endpoint to match the configured Bitbucket Data Center server.",
+            );
+          }
+        }
         return cloneUrls(yield* getRepository(yield* resolveRepository(input)));
       },
       (effect, input) =>
@@ -543,8 +567,17 @@ export const make = Effect.gen(function* () {
     ),
     publishHost: Effect.fn("BitbucketDataCenterSourceControlProvider.publishHost")(() =>
       api.baseUrl.pipe(
-        Effect.map((baseUrl) => (baseUrl === null ? null : new URL(baseUrl).host)),
+        Effect.map((baseUrl) => (baseUrl === null ? null : formatDiscoveryHost(baseUrl))),
         Effect.orElseSucceed(() => null),
+      ),
+    ),
+    verifiedSshAuthority: Effect.fn(
+      "BitbucketDataCenterSourceControlProvider.verifiedSshAuthority",
+    )(() =>
+      api.sshEndpoint.pipe(
+        Effect.map((endpoint) =>
+          endpoint === null ? null : `${endpoint.hostname.toLowerCase()}:${endpoint.port ?? "22"}`,
+        ),
       ),
     ),
     getDefaultBranch: Effect.fn("BitbucketDataCenterSourceControlProvider.getDefaultBranch")(
@@ -676,7 +709,7 @@ export const makeDiscovery = Effect.gen(function* () {
         providerAuth({
           status: "authenticated",
           account: viewer,
-          host: baseUrl === null ? undefined : new URL(baseUrl).host,
+          host: baseUrl === null ? undefined : formatDiscoveryHost(baseUrl),
         }),
       ),
       Effect.catch((error) =>
@@ -685,7 +718,7 @@ export const makeDiscovery = Effect.gen(function* () {
           Effect.map((baseUrl) =>
             providerAuth({
               status: error.reason === "unauthenticated" ? "unauthenticated" : "unknown",
-              host: baseUrl === null ? undefined : new URL(baseUrl).host,
+              host: baseUrl === null ? undefined : formatDiscoveryHost(baseUrl),
               detail: error.detail,
             }),
           ),

@@ -1,4 +1,5 @@
 import { GitCommandError } from "@t3tools/contracts/git";
+import { parseBitbucketDataCenterOriginRemote } from "@t3tools/source-control-bitbucket-data-center/shared/definition";
 import * as Effect from "effect/Effect";
 import { normalizeGitRemoteMutationTarget } from "@t3tools/shared/git";
 import {
@@ -23,6 +24,23 @@ const gitCommandContext = (input: {
   argumentCount: input.args.length,
 });
 
+/**
+ * Fork F06: compares two Git remote URLs for mutation equivalence, preserving non-default ports
+ * and exact case sensitivity of Bitbucket Data Center HTTP installation mount paths.
+ */
+export function originRemoteTargetsMatch(expectedUrl: string, liveUrl: string): boolean {
+  const expectedTarget = normalizeGitRemoteMutationTarget(expectedUrl);
+  if (!expectedTarget || normalizeGitRemoteMutationTarget(liveUrl) !== expectedTarget) {
+    return false;
+  }
+  const expectedBitbucket = parseBitbucketDataCenterOriginRemote(expectedUrl);
+  const liveBitbucket = parseBitbucketDataCenterOriginRemote(liveUrl);
+  if (expectedBitbucket?.transport === "http" && liveBitbucket?.transport === "http") {
+    return liveBitbucket.mount === expectedBitbucket.mount;
+  }
+  return true;
+}
+
 export function originUrlConfigurationError(
   fetchStdout: string,
   pushStdout: string,
@@ -34,13 +52,13 @@ export function originUrlConfigurationError(
       .filter(Boolean);
   const fetchUrls = urls(fetchStdout);
   const pushUrls = urls(pushStdout);
-  const target = normalizeGitRemoteMutationTarget(fetchUrls[0] ?? "");
-  if (!target || fetchUrls.some((url) => normalizeGitRemoteMutationTarget(url) !== target))
-    return "Origin-only policy requires an unambiguous origin fetch URL.";
+  const firstFetch = fetchUrls[0] ?? "";
   if (
-    pushUrls.length === 0 ||
-    pushUrls.some((url) => normalizeGitRemoteMutationTarget(url) !== target)
+    !normalizeGitRemoteMutationTarget(firstFetch) ||
+    fetchUrls.some((url) => !originRemoteTargetsMatch(firstFetch, url))
   )
+    return "Origin-only policy requires an unambiguous origin fetch URL.";
+  if (pushUrls.length === 0 || pushUrls.some((url) => !originRemoteTargetsMatch(firstFetch, url)))
     return "Origin-only policy rejected origin because its push URL differs from its fetch URL.";
   return null;
 }

@@ -314,7 +314,7 @@ export function buildAddProjectRemoteSourceReadiness(
           ),
       };
     }
-    return authenticatedProviderEndpoint(Option.getOrNull(provider.auth.host))
+    return authenticatedProviderEndpoint(Option.getOrNull(provider.auth.host), source)
       ? READY
       : {
           ready: false,

@@ -64,4 +64,37 @@ describe("client endpoint preparation owner", () => {
       ).toBeNull();
     }
   });
+
+  it("preserves case-sensitive Bitbucket Data Center mounts and ports while refusing unsafe hosts", () => {
+    expect(authenticatedProviderEndpoint("acme.test:8443/Bitbucket", "bitbucket-data-center")).toBe(
+      "https://acme.test:8443/Bitbucket",
+    );
+    expect(
+      authenticatedProviderEndpoint("http://acme.test:7990/Bitbucket", "bitbucket-data-center"),
+    ).toBe("http://acme.test:7990/Bitbucket");
+    expect(
+      publicationProviderEndpoint({
+        kind: "bitbucket-data-center",
+        host: "acme.test:8443/Bitbucket",
+      }),
+    ).toBe("https://acme.test:8443/Bitbucket");
+    expect(
+      repositoryLookupTarget({
+        kind: "bitbucket-data-center",
+        host: "acme.test:8443/Bitbucket",
+        repository: "WEB/shop",
+      }),
+    ).toEqual({
+      providerBaseUrl: "https://acme.test:8443/Bitbucket",
+      repository: "WEB/shop",
+    });
+    for (const badHost of [
+      "user:pass@acme.test:8443/Bitbucket",
+      "acme.test:8443/Bitbucket?token=x",
+      "acme.test:8443/Bitbucket#frag",
+      "acme.test:8443/Bitbucket/../other",
+    ]) {
+      expect(authenticatedProviderEndpoint(badHost, "bitbucket-data-center")).toBeNull();
+    }
+  });
 });
