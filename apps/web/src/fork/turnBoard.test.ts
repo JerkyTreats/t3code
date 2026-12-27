@@ -491,4 +491,18 @@ describe("layoutTurns prevents overlapping and leapfrogging turns", () => {
     expect(h1.y + h1.height + TURN_GAP_PX).toBeLessThanOrEqual(h2.y);
     expect(boxFor(healed, "old-dragged")).toMatchObject({ x: 1000, y: 800 });
   });
+
+  it("closes ghost gaps between adjacent in-column turns after thread-start clears or a turn collapses", () => {
+    const initial = layoutTurns([], [measured("t1", 1000), measured("t2", 300)]);
+    // Paginated reopen mounts thread-start above t2, pushing unloaded t1 upward.
+    const paginated = layoutTurns(initial, [measured("thread-start", 500), measured("t2", 300)]);
+    // Loading earlier turns drops thread-start and mounts t1 in its collapsed state.
+    const reloaded = layoutTurns(
+      paginated.filter((box) => box.turnId !== "thread-start"),
+      [measured("t1", 200), measured("t2", 300)],
+    );
+    const t1 = boxFor(reloaded, "t1");
+    const t2 = boxFor(reloaded, "t2");
+    expect(t2.y).toBe(t1.y + t1.height + TURN_GAP_PX);
+  });
 });

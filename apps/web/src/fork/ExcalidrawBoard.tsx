@@ -445,14 +445,50 @@ function withAnchor(customData: BoardElement["customData"], anchor: TurnAnchor |
  * take the height of their text first, so the layout makes room for what they really show.
  */
 function reconcileTurns(api: ExcalidrawImperativeAPI, turnBoard: TurnBoard) {
-  const measured = measureCards(turnBoard);
-  // A hidden or unlaid-out turn measures 0 px; reconciling it would collapse saved boxes to 24 px.
-  if (measured.some((turn) => turn.height === 0)) return;
-  const activeTurnIds = new Set(measured.map((turn) => turn.id));
+  const rawMeasured = measureCards(turnBoard);
+  // A hidden or unlaid-out board measures 0 px across all turns; reconciling would collapse saved boxes to 24 px.
+  if (rawMeasured.length > 0 && rawMeasured.every((turn) => turn.height === 0)) return;
   const all = api.getSceneElementsIncludingDeleted();
+  // Deduplicate any stale/copied boxes claiming the same turnId so layoutTurns and placeCards
+  // never split-brain onto different elements or leave double overlapping borders.
+  const canonicalElementIdByTurnId = new Map<string, string>();
+  for (const element of all) {
+    const { turnId } = asBoardBox(element);
+    if (turnId === null) continue;
+    const existingId = canonicalElementIdByTurnId.get(turnId);
+    if (existingId === undefined) {
+      canonicalElementIdByTurnId.set(turnId, element.id);
+      continue;
+    }
+    const preferredId = turnElementId(turnId);
+    if (element.id === preferredId && existingId !== preferredId) {
+      canonicalElementIdByTurnId.set(turnId, element.id);
+    } else if (existingId !== preferredId) {
+      const existingElement = all.find((candidate) => candidate.id === existingId);
+      if (existingElement?.isDeleted && !element.isDeleted) {
+        canonicalElementIdByTurnId.set(turnId, element.id);
+      }
+    }
+  }
+  const existingHeightByTurnId = new Map<string, number>();
+  for (const element of all) {
+    const { turnId } = asBoardBox(element);
+    if (turnId !== null && canonicalElementIdByTurnId.get(turnId) === element.id) {
+      existingHeightByTurnId.set(turnId, element.height);
+    }
+  }
+  const measured = rawMeasured.flatMap((turn) => {
+    if (turn.height > 0) return [turn];
+    const existingHeight = existingHeightByTurnId.get(turn.id);
+    if (existingHeight === undefined) return [];
+    return [{ ...turn, height: Math.max(1, existingHeight - 2 * TURN_INSET_PX) }];
+  });
+  if (rawMeasured.length > 0 && measured.length === 0) return;
+  const activeTurnIds = new Set(measured.map((turn) => turn.id));
   const hasPrefixTurn = activeTurnIds.has(THREAD_START_TURN_ID);
   const live = all.filter((element) => {
     const { turnId } = asBoardBox(element);
+    if (turnId !== null && canonicalElementIdByTurnId.get(turnId) !== element.id) return false;
     if (turnId === THREAD_START_TURN_ID && !hasPrefixTurn) return false;
     return !element.isDeleted || (turnId !== null && activeTurnIds.has(turnId));
   });
@@ -472,7 +508,9 @@ function reconcileTurns(api: ExcalidrawImperativeAPI, turnBoard: TurnBoard) {
   let changed = false;
   const elements = all.map((element) => {
     const { turnId: existingTurnId } = asBoardBox(element);
-    if (existingTurnId === THREAD_START_TURN_ID && !hasPrefixTurn) {
+    const isDuplicateTurnBox =
+      existingTurnId !== null && canonicalElementIdByTurnId.get(existingTurnId) !== element.id;
+    if (isDuplicateTurnBox || (existingTurnId === THREAD_START_TURN_ID && !hasPrefixTurn)) {
       if (element.isDeleted) return element;
       changed = true;
       return newElementWith(element, { isDeleted: true });
@@ -1388,9 +1426,14 @@ export default function ExcalidrawBoard({
     let stopObserving: ReadonlyArray<() => void> = [];
     const observeCards = () => {
       for (const stop of stopObserving) stop();
-      stopObserving = turnBoard
-        .cards()
-        .map((card) => observeResize(card.element, () => syncTurns()));
+      // Observe every turn card plus the board and the card layer's positioning parent (`origin`),
+      // so banner height changes, sidebar/panel resizes, and un-maximizing from w-0 re-place cards.
+      const observed: HTMLElement[] = turnBoard.cards().map((card) => card.element);
+      const board = boardRef.current;
+      const origin = turnBoard.layer()?.parentElement ?? null;
+      if (board) observed.push(board);
+      if (origin && origin !== board) observed.push(origin);
+      stopObserving = observed.length > 0 ? [observeResize(observed, () => syncTurns())] : [];
       syncTurns();
     };
     turnBoard.setPanToLatest(() => panToLatest(true));

@@ -232,6 +232,10 @@ export function layoutTurns(
     });
   }
 
+  // Keep anchored response regions in step with Phase A height changes before landing new turns
+  // or checking column obstacles in Phase C.
+  followAnchors(placed);
+
   // Phase B2: append remaining new real turns below the column.
   for (const turn of turns) {
     if (turn.id === THREAD_START_TURN_ID || boxFor(turn.id) !== undefined) continue;
@@ -248,16 +252,39 @@ export function layoutTurns(
     });
   }
 
-  // Phase C: guarantee in-column mounted real turns never overlap or leapfrog out of order.
-  let floor: number | null = null;
+  // Phase C: guarantee in-column mounted real turns never overlap, leapfrog out of order, or
+  // retain stale ghost gaps between immediately adjacent turns when no in-lane mark/region sits
+  // between them. Dragged off-column turns and the holes they left stay untouched.
+  const laneEdge = TURN_COLUMN_WIDTH_PX / 2;
+  const hasInLaneObstacleBetween = (topY: number, bottomY: number) =>
+    placed.some(
+      (other) =>
+        other.turnId === null &&
+        other.x < laneEdge &&
+        other.x + other.width > -laneEdge &&
+        other.y + other.height > topY - 1 &&
+        other.y < bottomY + 1,
+    );
+  let previousInColumn: { readonly realIndex: number; readonly bottom: number } | null = null;
+  let realIndex = -1;
   for (const turn of turns) {
     if (turn.id === THREAD_START_TURN_ID) continue;
+    realIndex += 1;
     const box = boxFor(turn.id);
     if (box === undefined || !inColumn(box)) continue;
-    if (floor !== null && box.y < floor) {
-      box.y = floor;
+    if (previousInColumn !== null) {
+      const floor = previousInColumn.bottom + TURN_GAP_PX;
+      if (box.y < floor) {
+        box.y = floor;
+      } else if (
+        box.y > floor &&
+        previousInColumn.realIndex === realIndex - 1 &&
+        !hasInLaneObstacleBetween(previousInColumn.bottom, box.y)
+      ) {
+        box.y = floor;
+      }
     }
-    floor = box.y + box.height + TURN_GAP_PX;
+    previousInColumn = { realIndex, bottom: box.y + box.height };
   }
 
   // Phase D: seat a paginated `thread-start` prefix directly above the first real in-column turn.

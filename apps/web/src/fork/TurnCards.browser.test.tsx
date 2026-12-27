@@ -238,4 +238,62 @@ describe("TurnCards on the board", () => {
     card.dispatchEvent(new WheelEvent("wheel", { deltaY: -800, bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(onLoadEarlier).toHaveBeenCalled(), { timeout: 2000 });
   });
+
+  it("keeps turn cards aligned with their boxes when a banner shifts the timeline container", async () => {
+    await page.viewport(1400, 900);
+    const board = createTurnBoard();
+
+    function BannerFixture({ bannerHeight }: { bannerHeight: number }) {
+      return (
+        <div
+          className="board-chrome relative flex flex-col"
+          data-board-root
+          style={{ width: 1200, height: 700, overflow: "hidden" }}
+        >
+          <ExcalidrawBoard
+            draft={false}
+            storageId="banner-alignment"
+            turnBoard={board}
+            canvasThread={null}
+          />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "clip",
+              pointerEvents: "none",
+              zIndex: 3,
+            }}
+          >
+            {bannerHeight > 0 ? <div style={{ height: bannerHeight, flexShrink: 0 }} /> : null}
+            <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
+              <TurnCards
+                board={board}
+                rows={[userRow("one"), userRow("two")]}
+                renderRow={({ item }) => <div style={{ height: 200 }}>{item.id}</div>}
+                header={null}
+                footer={null}
+                onFollowChange={() => {}}
+                onReady={() => {}}
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    await using screen = await render(<BannerFixture bannerHeight={0} />);
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-turn-card="two"]')).toHaveProperty(
+        "dataset.placed",
+        "true",
+      );
+    });
+    const topBefore = cardRect("two")!.top;
+
+    await screen.rerender(<BannerFixture bannerHeight={64} />);
+    await vi.waitFor(() => expect(cardRect("two")!.top).toBeCloseTo(topBefore, 0));
+  });
 });
