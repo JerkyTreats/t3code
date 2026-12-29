@@ -94,54 +94,60 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
     }
     const alreadyDelivered = input.alreadyDeliveredItemIds;
-    // Track the latest pending handoff that reported any prior omission, and every itemId omitted
-    // in a later pending handoff, so an older pending handoff cannot resurrect a user instruction
-    // that was evicted or superseded ahead of a newer handoff's omitted revocation.
+    // Linear O(N + M) pass over pending handoffs: record the newest handoff index that omitted
+    // each itemId and the newest handoff index that reported any omission.
     let latestHandoffWithOmissions = -1;
-    const omittedInLaterHandoffs: Array<Set<string>> = pending.map(() => new Set<string>());
-    const runningLaterOmitted = new Set<string>();
-    for (let handoffIndex = pending.length - 1; handoffIndex >= 0; handoffIndex--) {
-      omittedInLaterHandoffs[handoffIndex] = new Set(runningLaterOmitted);
-      const history = pending[handoffIndex]!.history;
-      if (latestHandoffWithOmissions === -1 && (history?.omittedItems ?? 0) > 0) {
-        latestHandoffWithOmissions = handoffIndex;
-      }
-      for (const id of history?.omittedItemIds ?? []) runningLaterOmitted.add(id);
-    }
-    const stored: Array<NonNullable<OrchestrationV2ContextHandoff["history"]>["messages"][number]> =
-      [];
-    const slotByItemId = new Map<string, number>();
-    const evictedEarlierIds: Array<string> = [];
+    const lastOmittedHandoffById = new Map<string, number>();
     for (let handoffIndex = 0; handoffIndex < pending.length; handoffIndex++) {
-      const laterOmitted = omittedInLaterHandoffs[handoffIndex]!;
+      const history = pending[handoffIndex]!.history;
+      if ((history?.omittedItems ?? 0) > 0) latestHandoffWithOmissions = handoffIndex;
+      for (const id of history?.omittedItemIds ?? []) {
+        lastOmittedHandoffById.set(id, handoffIndex);
+      }
+    }
+    // Preserve first-seen chronological slot while updating content to the newest revision.
+    type StoredMessage = NonNullable<OrchestrationV2ContextHandoff["history"]>["messages"][number];
+    const merged: Array<StoredMessage> = [];
+    const slotByItemId = new Map<string, number>();
+    const firstHandoffById = new Map<string, number>();
+    const lastPresentHandoffById = new Map<string, number>();
+    for (let handoffIndex = 0; handoffIndex < pending.length; handoffIndex++) {
       for (const message of pending[handoffIndex]!.history?.messages ?? []) {
         if (alreadyDelivered.has(message.itemId)) continue;
-        if (
-          laterOmitted.has(message.itemId) ||
-          (handoffIndex < latestHandoffWithOmissions &&
-            message.kind === "user_message" &&
-            !message.automatedPrompt &&
-            !message.usageLimitResume &&
-            !isCompactionCommandMessage(message))
-        ) {
-          const existingSlot = slotByItemId.get(message.itemId);
-          if (existingSlot !== undefined) {
-            stored.splice(existingSlot, 1);
-            slotByItemId.clear();
-            for (let i = 0; i < stored.length; i++) slotByItemId.set(stored[i]!.itemId, i);
-          }
-          if (!laterOmitted.has(message.itemId)) evictedEarlierIds.push(message.itemId);
-          continue;
-        }
-        // Preserve the original chronological slot while updating content to the newest revision.
+        lastPresentHandoffById.set(message.itemId, handoffIndex);
         const existingSlot = slotByItemId.get(message.itemId);
         if (existingSlot === undefined) {
-          slotByItemId.set(message.itemId, stored.length);
-          stored.push(message);
+          slotByItemId.set(message.itemId, merged.length);
+          firstHandoffById.set(message.itemId, handoffIndex);
+          merged.push(message);
         } else {
-          stored[existingSlot] = message;
+          merged[existingSlot] = message;
         }
       }
+    }
+    // Drop items explicitly omitted in a strictly later handoff, and evict user instructions whose
+    // original chronological position precedes a later handoff with omissions so a repeated grant
+    // cannot survive without an evicted sibling revocation.
+    const stored: Array<StoredMessage> = [];
+    const evictedEarlierIds: Array<string> = [];
+    let evictedNewOmissionCount = 0;
+    for (const message of merged) {
+      const id = message.itemId;
+      const omittedAt = lastOmittedHandoffById.get(id);
+      const presentAt = lastPresentHandoffById.get(id)!;
+      const omittedLater = omittedAt !== undefined && omittedAt > presentAt;
+      const precedesLaterOmission =
+        firstHandoffById.get(id)! < latestHandoffWithOmissions &&
+        message.kind === "user_message" &&
+        !message.automatedPrompt &&
+        !message.usageLimitResume &&
+        !isCompactionCommandMessage(message);
+      if (omittedLater || precedesLaterOmission) {
+        evictedEarlierIds.push(id);
+        if (omittedAt === undefined) evictedNewOmissionCount++;
+        continue;
+      }
+      stored.push(message);
     }
     // Quoting breaks the command match, so classify first. A record stored without the flag may
     // have lost its attachments, so it keeps its place as an instruction.
@@ -183,7 +189,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       coverage: fullCoverage,
       omittedItems:
         pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0) +
-        evictedEarlierIds.length,
+        evictedNewOmissionCount,
       omittedItemIds: [
         ...evictedEarlierIds,
         ...pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
@@ -194,12 +200,15 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       if (input.deferInline) return NOTHING_INLINE;
       return yield* new ContextHandoffBudgetError();
     }
-    const omittedItemIds = new Set([...evictedEarlierIds, ...selected.omittedItemIds]);
+    const deliveredOmittedItemIds = new Set([...evictedEarlierIds, ...selected.omittedItemIds]);
+    const selectedItemIds = new Set(selected.messages.map((message) => message.itemId));
     const persist = (status: "pending" | "injected" | "inline") =>
       Effect.forEach(
         pending,
         (handoff) => {
           const historyOmitted = new Set(handoff.history?.omittedItemIds ?? []);
+          const seenPersistedOmitted = new Set<string>();
+          const seenPersistedItems = new Set<string>();
           return input.persist({
             ...handoff,
             ...(nativeThreadId === undefined
@@ -210,17 +219,29 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
                     status,
                     ...(input.runId === undefined ? {} : { runId: input.runId }),
                     omittedItemIds: (handoff.history?.messages ?? [])
-                      .filter(
-                        (message) =>
-                          omittedItemIds.has(message.itemId) && !historyOmitted.has(message.itemId),
-                      )
+                      .filter((message) => {
+                        if (
+                          !deliveredOmittedItemIds.has(message.itemId) ||
+                          historyOmitted.has(message.itemId) ||
+                          seenPersistedOmitted.has(message.itemId)
+                        ) {
+                          return false;
+                        }
+                        seenPersistedOmitted.add(message.itemId);
+                        return true;
+                      })
                       .map((message) => message.itemId),
-                    itemIds: selected.messages
-                      .filter((message) =>
-                        handoff.history?.messages.some(
-                          (candidate) => candidate.itemId === message.itemId,
-                        ),
-                      )
+                    itemIds: (handoff.history?.messages ?? [])
+                      .filter((message) => {
+                        if (
+                          !selectedItemIds.has(message.itemId) ||
+                          seenPersistedItems.has(message.itemId)
+                        ) {
+                          return false;
+                        }
+                        seenPersistedItems.add(message.itemId);
+                        return true;
+                      })
                       .map((message) => message.itemId),
                   },
                 }),

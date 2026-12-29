@@ -1360,6 +1360,35 @@ describe("handoff delivery", () => {
           grant.itemId,
         );
 
+        // 3b. Even when the second handoff omits an unrelated tool item, repeating [grant] must not resurrect grant alone.
+        const hOrder1WithOmit: OrchestrationV2ContextHandoff = {
+          ...hOrder1,
+          id: ContextHandoffId.make("handoff:ord1-omit"),
+          history: {
+            ...hOrder1.history!,
+            omittedItems: 1,
+            omittedItemIds: [TurnItemId.make("item:unrelated-tool")],
+          },
+        };
+        const captured3b: Array<{
+          readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
+        }> = [];
+        yield* deliverContextHandoffs({
+          handoffs: [hOrder0, hOrder1WithOmit],
+          providerThread,
+          budget: 16_000,
+          alreadyDeliveredItemIds: new Set(),
+          inject: (value) => {
+            captured3b.push(value);
+            return Effect.succeed(true);
+          },
+          persist: () => Effect.void,
+        });
+        assert.notInclude(
+          captured3b[0]!.messages.map((m) => m.itemId),
+          grant.itemId,
+        );
+
         // 4. Multi-byte UTF-8 omitted IDs stay strictly within budget.
         const utf8Candidates = [
           ...Array.from({ length: 20 }, (_, i) =>
