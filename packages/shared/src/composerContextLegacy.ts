@@ -21,14 +21,14 @@ export interface UpgradedLegacyContext {
 }
 
 const PLACEHOLDER = "￼";
-// A generated block opens on its own line and its body never crosses another line-start opener,
-// so authored marker-like text before the final block stays text.
+// Start at the tag so long runs of whitespace aren't retried at every offset, and disallow
+// crossing another line-start opener so authored marker-like text before the final block stays text.
 const TRAILING_TERMINAL =
-  /(?:^|\n)\n*<terminal_context>\n((?:(?!\n<\/terminal_context>|\n<terminal_context>\n)[\s\S])*)\n<\/terminal_context>\s*$/;
+  /<terminal_context>\n((?:(?!\n<\/terminal_context>|\n<terminal_context>\n)[\s\S])*)\n<\/terminal_context>\s*$/;
 const TRAILING_ELEMENT =
-  /(?:^|\n)\n*<element_context>\n((?:(?!\n<\/element_context>|\n<element_context>\n)[\s\S])*)\n<\/element_context>\s*$/;
+  /<element_context>\n((?:(?!\n<\/element_context>|\n<element_context>\n)[\s\S])*)\n<\/element_context>\s*$/;
 const TRAILING_PREVIEW =
-  /\n*<preview_annotation>\n((?:(?!\n<\/preview_annotation>)[\s\S])*)\n<\/preview_annotation>\s*$/;
+  /<preview_annotation>\n((?:(?!\n<\/preview_annotation>)[\s\S])*)\n<\/preview_annotation>\s*$/;
 const REVIEW_OR_CONTEXT_BLOCK =
   /<review_comment\b([^<>]*)>|^<(terminal_context|element_context|preview_annotation)>\n[\s\S]*?\n<\/\2>/gm;
 // The value is optional so a name without one is consumed whole, not retried at each letter.
@@ -311,11 +311,13 @@ function stripTrailing(
 ): { text: string; match: RegExpExecArray } | null {
   const match = pattern.exec(text);
   if (!match) return null;
-  // New sends insert exactly two newlines before a helper block. Older messages may use one;
-  // remove at most the generated separator so earlier authored newlines survive.
-  const leadingNewlines = /^\n*/.exec(match[0])?.[0].length ?? 0;
-  const authoredNewlines = Math.max(0, leadingNewlines - 2);
-  return { text: `${text.slice(0, match.index)}${"\n".repeat(authoredNewlines)}`, match };
+  // A generated block opens on its own line. New sends insert at most two newlines before a
+  // helper block; strip at most the generated separator so earlier authored newlines survive.
+  let start = match.index;
+  if (start > 0 && text[start - 1] !== "\n") return null;
+  if (start > 0 && text[start - 1] === "\n") start--;
+  if (start > 0 && text[start - 1] === "\n") start--;
+  return { text: text.slice(0, start), match };
 }
 
 /** Review source can contain literal closing tags inside its dynamically sized code fence. */
@@ -450,7 +452,7 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
   let reviewToken = REVIEW_TOKEN;
   while (text.includes(reviewToken)) reviewToken += reviewToken;
   const reviewTokenPattern = new RegExp(`${reviewToken}(\\d+)${reviewToken}`, "g");
-  const trailingReviewTokenPattern = new RegExp(`(?:\\s*${reviewToken}\\d+${reviewToken})+\\s*$`);
+  const trailingReviewTokenPattern = new RegExp(`(?:${reviewToken}\\d+${reviewToken}\\s*)+$`);
 
   let rest = replaceReviewBlocks(text, (whole, attributes, rawBody) => {
     const record = reviewRecord(attributes, rawBody, reviews.length + 1);

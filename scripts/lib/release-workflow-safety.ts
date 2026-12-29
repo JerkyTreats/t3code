@@ -176,6 +176,10 @@ const READ_ONLY_MULTILINE_RUN_DIGESTS = new Set([
   "f850b97ab23db02c82190771b2e15b1ab3d709ed324129e16c9a2774331d7100",
   "52b47b10742d48ed16acea0c567cddfd5c47787f5c22a3dcb0dcaee628e58ef2",
   "7193305756a77a35e9a98f1c974810d4aedfa3cb9b82ac2c4e6c465f7141950c",
+  // Reviewed read-only CI test step (vp run test piped through ASCII surrogate-pair escaping).
+  "c2b441b4681923df28b43a62c5c456886a3621e9bfa2b3ab5de1b6d29a50c013",
+  // Reviewed read-only mobile screenshot workflow pnpm PATH setup.
+  "52098c0eb08da8de6d071084b6797d70133d3f483b5558fca3c4993faf11de19",
 ]);
 const FORBIDDEN_COMMAND_PATTERNS = [
   /\bgit\s+push\b/iu,

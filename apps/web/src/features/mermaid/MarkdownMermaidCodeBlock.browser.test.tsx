@@ -62,6 +62,7 @@ function block(
   return (
     <MarkdownMermaidCodeBlock
       code={code}
+      language="mermaid"
       fenceTitle={null}
       theme={props.theme ?? "light"}
       isStreaming={props.isStreaming ?? false}

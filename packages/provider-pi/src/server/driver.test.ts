@@ -60,16 +60,18 @@ const makePiSpawner = Effect.fnUntraced(function* (
       if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die("Unexpected pipeline");
       launches.push(command);
       const version = command.args.includes("--version");
+      const rpc = command.args.includes("--mode");
       const stdout = yield* Queue.unbounded<Uint8Array>();
       const cwd = command.options.cwd;
+      const exitCodeValue = version ? 0 : 1;
       return ChildProcessSpawner.makeHandle({
         // Outside the valid PID range, so transport cleanup cannot signal a real process.
         pid: ChildProcessSpawner.ProcessId(999_999_999),
-        exitCode: version ? Effect.succeed(ChildProcessSpawner.ExitCode(0)) : Effect.never,
-        exitStatus: version
-          ? Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) })
-          : Effect.never,
-        isRunning: Effect.succeed(!version),
+        exitCode: rpc ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(exitCodeValue)),
+        exitStatus: rpc
+          ? Effect.never
+          : Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(exitCodeValue) }),
+        isRunning: Effect.succeed(rpc),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
         stdin: Sink.forEach((chunk: Uint8Array) => {
@@ -110,7 +112,11 @@ const makePiSpawner = Effect.fnUntraced(function* (
             ),
           ).pipe(Effect.asVoid);
         }),
-        stdout: version ? Stream.succeed(encoder.encode("pi 1.0.2\n")) : Stream.fromQueue(stdout),
+        stdout: version
+          ? Stream.succeed(encoder.encode("pi 1.0.2\n"))
+          : rpc
+            ? Stream.fromQueue(stdout)
+            : Stream.empty,
         stderr: Stream.empty,
         all: Stream.empty,
         getInputFd: () => Sink.drain,
@@ -170,8 +176,7 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
       assert.equal(first.accentColor, "#abcdef");
       assert.deepEqual(first.models, machine.models);
       const workspaceLaunch = launches.find((launch) => launch.options.cwd === "/first");
-      assert.isDefined(workspaceLaunch);
-      assert.equal(workspaceLaunch!.command, "custom-pi");
+      assert.equal(workspaceLaunch?.command, "custom-pi");
       assert.includeMembers(
         [...workspaceLaunch!.args],
         ["--approve", "--skill", "extra skill", "--no-session"],
@@ -195,43 +200,41 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
     }),
   );
 
-  it.effect.each([true])(
-    "limits discovered thinking defaults to the known active model, known=%s",
-    (known) =>
-      Effect.gen(function* () {
-        const { spawner } = yield* makePiSpawner({
-          state: {
-            thinkingLevel: "high",
-            ...(known ? { model: { provider: "test", id: "model" } } : {}),
-          },
-          models: [
-            { provider: "test", id: "model", reasoning: true },
-            { provider: "other", id: "model", reasoning: true },
-            { provider: "test", id: "other", reasoning: true },
-          ],
-        });
-        const instance = yield* create().pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        );
-        yield* instance.snapshot.refresh;
-        const snapshot = yield* instance.snapshot.getSnapshot;
-        assert.deepEqual(
-          snapshot.models.map((model) => [
-            model.slug,
-            (model.capabilities?.optionDescriptors ?? []).flatMap((descriptor) =>
-              descriptor.type === "select"
-                ? descriptor.options.filter((option) => option.isDefault).map((option) => option.id)
-                : [],
-            ),
-          ]),
-          [
-            ["default", known ? ["high"] : []],
-            ["test/model", known ? ["high"] : []],
-            ["other/model", []],
-            ["test/other", []],
-          ],
-        );
-      }),
+  it.effect("limits discovered thinking defaults to the known active model", () =>
+    Effect.gen(function* () {
+      const { spawner } = yield* makePiSpawner({
+        state: {
+          thinkingLevel: "high",
+          model: { provider: "test", id: "model" },
+        },
+        models: [
+          { provider: "test", id: "model", reasoning: true },
+          { provider: "other", id: "model", reasoning: true },
+          { provider: "test", id: "other", reasoning: true },
+        ],
+      });
+      const instance = yield* create().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      yield* instance.snapshot.refresh;
+      const snapshot = yield* instance.snapshot.getSnapshot;
+      assert.deepEqual(
+        snapshot.models.map((model) => [
+          model.slug,
+          (model.capabilities?.optionDescriptors ?? []).flatMap((descriptor) =>
+            descriptor.type === "select"
+              ? descriptor.options.filter((option) => option.isDefault).map((option) => option.id)
+              : [],
+          ),
+        ]),
+        [
+          ["default", ["high"]],
+          ["test/model", ["high"]],
+          ["other/model", []],
+          ["test/other", []],
+        ],
+      );
+    }),
   );
 });
 

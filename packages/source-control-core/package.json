@@ -25,9 +25,6 @@
     "./shared/fork/originRepositoryPolicy": "./src/shared/fork/originRepositoryPolicy.ts",
     "./server/fork/originGitCafePolicy": "./src/server/fork/originGitCafePolicy.ts"
   },
-  "scripts": {
-    "test": "vp test run --config ../../vite.config.ts --dir ."
-  },
   "dependencies": {
     "@t3tools/contracts": "workspace:*",
     "@t3tools/shared": "workspace:*",

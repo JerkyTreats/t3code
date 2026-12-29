@@ -1210,10 +1210,16 @@ export const make = Effect.gen(function* () {
                 host: Option.some(apiHost),
                 detail: Option.none<string>(),
               })),
-              Effect.catch(() =>
-                currentCredential.pipe(
-                  Effect.map((credential) => authFromCredential(credential, apiHost)),
-                ),
+              Effect.catch((error) =>
+                // Only 401 means rejected: a working repository access token gets 403 here.
+                error._tag === "BitbucketAuthenticationError" && error.status === 401
+                  ? Effect.succeed({
+                      ...authFromCredential(credential, apiHost),
+                      detail: Option.some(error.detail),
+                    })
+                  : currentCredential.pipe(
+                      Effect.map((credential) => authFromCredential(credential, apiHost)),
+                    ),
               ),
             ),
       ),

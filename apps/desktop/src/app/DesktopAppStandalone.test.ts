@@ -24,6 +24,7 @@ import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironment
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
+import * as DesktopTray from "../window/DesktopTray.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 
 const host = vi.hoisted(() => ({ events: [] as string[] }));
@@ -64,6 +65,7 @@ const hostContext = Effect.fn("test.hostContext")(function* (
     quitClosedWindows: yield* Ref.make(false),
     canInstallUpdates: yield* Ref.make(false),
     closeToTray: yield* Ref.make(false),
+    restoreTrayIcon: yield* Ref.make(Effect.void),
     primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({
       _tag: "Starting",
     }),
@@ -130,6 +132,10 @@ describe("current DesktopApp bootstrap", () => {
           Context.add(DesktopSnapShot.DesktopSnapShot, {
             initialize: Effect.void,
           } as DesktopSnapShot.DesktopSnapShot["Service"]),
+          Context.add(DesktopTray.DesktopTray, {
+            initialize: Effect.void,
+            configure: () => Effect.void,
+          }),
           Context.add(DesktopCustomFrontend.DesktopCustomFrontend, {
             current: () => undefined,
             start: Effect.void,

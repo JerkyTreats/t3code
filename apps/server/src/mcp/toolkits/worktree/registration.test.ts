@@ -39,6 +39,8 @@ import * as VcsStatusBroadcaster from "../../../vcs/VcsStatusBroadcaster.ts";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
+import * as LaunchNotices from "../../LaunchNotices.ts";
+import * as Sqlite from "../../../persistence/Sqlite.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
@@ -123,6 +125,8 @@ const layerStubServices = Layer.mergeAll(
   ThreadViewers.layer,
   Layer.mock(Workflows.Workflows)({}),
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
+  Layer.mock(LaunchNotices.LaunchNotices)({}),
+  Sqlite.layerMemory,
 ).pipe(Layer.provideMerge(NodeCrypto.layer));
 
 const ToolsListPayload = Schema.fromJsonString(

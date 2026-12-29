@@ -126,7 +126,7 @@ export interface RunMigrationsOptions {
 // Full scans and index builds use the journal IDs assigned by the fork.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   82, 86, 88, 90, 92, 93, 96, 97, 105, 106, 109, 110, 112, 116, 118, 119, 123, 154, 157, 158, 163,
-  173, 177, 185, 187, 189, 192, 205, 208, 209, 210,
+  173, 177, 185, 187, 189, 192, 205, 208, 209, 210, 212,
 ]);
 
 export const runMigrations = Effect.fn("runMigrations")(function* ({

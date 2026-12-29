@@ -730,7 +730,10 @@ export const ReadPullRequestResult = Schema.Struct({
   diff: Schema.optional(
     Schema.Struct({
       patch: Schema.optional(Schema.String),
-      files: Schema.optional(Schema.String).annotate({ description: "git diff --numstat" }),
+      files: Schema.optional(Schema.String).annotate({
+        description:
+          "Additions, deletions, path and change details. - for binary, ? for unknown counts.",
+      }),
       patchFile: Schema.optional(Schema.String).annotate({
         description: "Holds the patch when it is too large to return.",
       }),
@@ -858,7 +861,7 @@ const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
 
 const CreatePullRequestTool = Tool.make("pull_request_create", {
   description:
-    "Push this thread's branch, or `head` when you work in another worktree, then open its PR and link it, or return its open PR.",
+    "Push this thread's branch, or `head`, then open and link its PR or return its open PR. First check `head` out in a worktree.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     head: Schema.optional(TrimmedNonEmptyString),

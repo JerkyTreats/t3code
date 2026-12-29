@@ -4,12 +4,14 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
+  type ServerUpdateRefusal,
 } from "@t3tools/contracts/server";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import {
@@ -38,6 +40,17 @@ export class ServerSelfUpdate extends Context.Service<
   }
 >()("t3/cloud/selfUpdate/ServerSelfUpdate") {}
 
+/** Releases background staging refused until a restart. Fork runtimes do not stage updates,
+ * so this remains empty while keeping the client config contract intact. */
+export class RefusedUpdates extends Context.Service<
+  RefusedUpdates,
+  SubscriptionRef.SubscriptionRef<ReadonlyArray<ServerUpdateRefusal>>
+>()("t3/cloud/selfUpdate/RefusedUpdates") {}
+
+export const layerRefusedUpdates = Layer.effect(
+  RefusedUpdates,
+  SubscriptionRef.make<ReadonlyArray<ServerUpdateRefusal>>([]),
+);
 export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const desktopAppUpdate = yield* DesktopAppUpdate.DesktopAppUpdate;

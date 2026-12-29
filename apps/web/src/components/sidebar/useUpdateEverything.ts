@@ -2,9 +2,9 @@ import { getMessages, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
 
-import { APP_VERSION } from "~/branding";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
+import { useRunningAppVersion } from "~/state/desktopUpdate";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
@@ -14,7 +14,7 @@ import {
   getProviderUpdateRunOutcome,
   type ProviderUpdateRunOutcome,
 } from "@t3tools/client-runtime/provider-update-all";
-import { useProviderUpdates } from "../ProviderUpdatesAction";
+import { useProviderUpdates, useUncheckedProvidersNote } from "../ProviderUpdatesAction";
 import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
 import {
   closeFinishedUpdateRun,
@@ -53,9 +53,10 @@ function isHostedByThisApp(
 export type ReportLocalUpdateError = (title: string, description: string) => void;
 
 export function useUpdateEverything(localUpdateVersion: string | null) {
-  const targetVersion = localUpdateVersion ?? APP_VERSION;
   const { environments } = useEnvironments();
   const resolve = useMessages();
+  const appVersion = useRunningAppVersion();
+  const targetVersion = localUpdateVersion ?? appVersion;
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
   const sessionStates = useAtomValue(environmentSessionStatesAtom(environmentIds));
   const updateStates = useAtomValue(environmentUpdateStatesAtom(environmentIds));
@@ -70,13 +71,14 @@ export function useUpdateEverything(localUpdateVersion: string | null) {
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
   }));
-  const { targets: servers, skipped } = collectServerUpdateTargets(
-    machines,
-    targetVersion,
-    resolve,
-  );
+  const {
+    targets: servers,
+    skipped,
+    hasRefusal,
+  } = collectServerUpdateTargets(machines, targetVersion, resolve);
   const restarts = collectRestartingMachines(machines, servers, localUpdateVersion !== null);
   const providers = useProviderUpdates();
+  const uncheckedProvidersNote = useUncheckedProvidersNote();
   const updateServer = useServerUpdate();
   const stageServerUpdate = useAtomCommand(serverEnvironment.stageServerUpdate, {
     reportFailure: false,
@@ -95,9 +97,11 @@ export function useUpdateEverything(localUpdateVersion: string | null) {
 
   return {
     hasUpdates: servers.length > 0 || providers.machines.length > 0,
+    hasRefusedServer: hasRefusal,
     machines,
     ...view,
     restarts,
+    uncheckedProvidersNote,
     run: async ({
       downloadLocal,
       resolveInstallVersion,

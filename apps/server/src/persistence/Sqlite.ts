@@ -207,10 +207,7 @@ const makeLayerFromPath = <E, R>(
 
 export const layerFromPath = makeLayerFromPath((dbPath) => makeLayerSetup(migrateFile(dbPath)));
 
-export const layerMemory = Layer.provideMerge(
-  makeLayerSetup(runMigrations()),
-  NodeSqliteClient.layer({ filename: ":memory:" }),
-);
+export const layerMemory = NodeSqliteClient.layerMemory(makeLayerSetup(runMigrations()));
 
 const makeLayerConfig = <E, R>(
   fromPath: (dbPath: string) => Layer.Layer<SqlClient.SqlClient, E, R>,

@@ -2,7 +2,7 @@ import {
   managedNightlyDeniedMessage,
   managedUpdatesDenial,
 } from "@t3tools/client-runtime/contract-labels";
-import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
+import { refusedUpdateReason, type ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
@@ -31,6 +31,7 @@ export interface UpdateEverythingMachine {
     readonly environment: ServerConfig["environment"];
     readonly settings: Pick<ServerConfig["settings"], "continueThreadsAfterServerUpdate">;
     readonly managedPolicy?: ServerConfig["managedPolicy"];
+    readonly refusedUpdates?: NonNullable<ServerConfig["refusedUpdates"]>;
   } | null;
   readonly connected: boolean;
   /** Why the connection is down, when it says, in the active language. */
@@ -91,9 +92,12 @@ export function collectServerUpdateTargets(
 ): {
   readonly targets: ServerUpdateTarget[];
   readonly skipped: SkippedMachine[];
+  /** A server refused this release itself, so nothing else tells the user it is behind. */
+  readonly hasRefusal: boolean;
 } {
   const targets: ServerUpdateTarget[] = [];
   const skipped: SkippedMachine[] = [];
+  let hasRefusal = false;
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
@@ -139,6 +143,12 @@ export function collectServerUpdateTargets(
       skip(resolve(msg`on the ${{ channel: serverChannel }} channel`));
       continue;
     }
+    const refusal = refusedUpdateReason(config, targetVersion);
+    if (refusal !== null) {
+      skip(refusal);
+      hasRefusal = true;
+      continue;
+    }
     const target: ServerUpdateTarget = {
       environmentId: machine.environmentId,
       serverLabel: machine.label,
@@ -149,7 +159,7 @@ export function collectServerUpdateTargets(
     };
     targets.push(target);
   }
-  return { targets, skipped };
+  return { targets, skipped, hasRefusal };
 }
 
 function unavailableReason(

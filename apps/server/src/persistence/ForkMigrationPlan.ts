@@ -194,6 +194,10 @@ import UpstreamMigration0183 from "./Migrations/183_DeletedThreadCleanupClaims.t
 import UpstreamMigration0184 from "./Migrations/184_LatestAuthoredMessageIndex.ts";
 import UpstreamMigration0185 from "./Migrations/185_FewerEventIndexWrites.ts";
 import UpstreamMigration0186 from "./Migrations/186_ResumingMessageIndex.ts";
+import UpstreamMigration0187 from "./Migrations/187_RunningNativeSubagentIndex.ts";
+import UpstreamMigration0188 from "./Migrations/188_RefreshMultilineInlineCodeSearchText.ts";
+import UpstreamMigration0189 from "./Migrations/189_SharedSessionSubagentIndexes.ts";
+import UpstreamMigration0190 from "./Migrations/190_LaunchNotices.ts";
 import UpstreamMigration0145 from "./Migrations/145_SubagentResultTransferIndex.ts";
 
 import Migration0083 from "./Migrations/083_RetireBoardAndCollective.ts";
@@ -323,7 +327,7 @@ export const migrationEntries = [
   [130, "WorktreePathKeyIndex", UpstreamMigration0106],
   [131, "DeferredSlashCommandIndex", UpstreamMigration0107],
   [132, "AgentFeedback", UpstreamMigration0108],
-  // Upstream 109 through 186 keep their source order after fork 132 (constant +24 offset).
+  // Upstream 109 through 190 keep their source order after fork 132 (constant +24 offset).
   [133, "IssueTrackerAccounts", UpstreamMigration0109],
   [134, "Workflows", UpstreamMigration0110],
   [135, "SupersededRunAttemptIndex", UpstreamMigration0111],
@@ -402,6 +406,10 @@ export const migrationEntries = [
   [208, "LatestAuthoredMessageIndex", UpstreamMigration0184],
   [209, "FewerEventIndexWrites", UpstreamMigration0185],
   [210, "ResumingMessageIndex", UpstreamMigration0186],
+  [211, "RunningNativeSubagentIndex", UpstreamMigration0187],
+  [212, "RefreshMultilineInlineCodeSearchText", UpstreamMigration0188],
+  [213, "SharedSessionSubagentIndexes", UpstreamMigration0189],
+  [214, "LaunchNotices", UpstreamMigration0190],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

@@ -69,7 +69,7 @@ it.effect(
         },
         { slug: "not-entitled", name: "Cached other", isCustom: false, capabilities: null },
       ];
-      const a = yield* chatGptModels("account-a", native).pipe(
+      const a = yield* chatGptModels("account-a", native, "high").pipe(
         Effect.provideService(HttpClient.HttpClient, http),
       );
       assert.deepEqual(
@@ -87,13 +87,13 @@ it.effect(
           label: "Reasoning",
           type: "select",
           options: [
-            { id: "low", label: "Low", isDefault: true },
-            { id: "high", label: "High" },
+            { id: "low", label: "Low" },
+            { id: "high", label: "High", isDefault: true },
           ],
-          currentValue: "low",
+          currentValue: "high",
         },
       ]);
-      const b = yield* chatGptModels("account-b", native).pipe(
+      const b = yield* chatGptModels("account-b", native, "high").pipe(
         Effect.provideService(HttpClient.HttpClient, http),
       );
       assert.deepEqual(
@@ -119,10 +119,14 @@ it.effect("retains account-owned qualified model ids and their native capabiliti
         ),
       ),
     );
-    const models = yield* chatGptModels("synthetic-account", [
-      { slug, name: "Native name", isCustom: false, capabilities },
-      { slug: "gpt-6.1-sol", name: "Other wire id", isCustom: false, capabilities: null },
-    ]).pipe(Effect.provideService(HttpClient.HttpClient, http));
+    const models = yield* chatGptModels(
+      "synthetic-account",
+      [
+        { slug, name: "Native name", isCustom: false, capabilities },
+        { slug: "gpt-6.1-sol", name: "Other wire id", isCustom: false, capabilities: null },
+      ],
+      undefined,
+    ).pipe(Effect.provideService(HttpClient.HttpClient, http));
     assert.deepEqual(models, [
       { slug, name: "GPT-6.1 Sol", isCustom: false, supportsAudioInput: false, capabilities },
     ]);

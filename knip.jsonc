@@ -152,10 +152,13 @@
       "ignoreDependencies": ["@astrojs/check", "@t3tools/docs"],
     },
     "apps/mobile": {
+      // Read the resolver and transformer without bundling WebViews or generating licenses.
+      "metro": { "config": ["metro.base.js", "package.json"] },
       // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView.
       "entry": [
         "index.ts!",
         "fingerprint.config.js",
+        "metro.config.js!",
         "plugins/*.cjs",
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
@@ -192,6 +195,10 @@
     "infra/state-key": {
       "entry": ["alchemy.run.ts!"],
     },
+    "infra/status": {
+      // Alchemy bundles each Worker from the module that defines it.
+      "entry": ["alchemy.run.ts!", "src/adminWorker.ts!", "src/publicWorker.ts!"],
+    },
     "infra/relay": {
       // Alchemy loads src/worker.ts as the Worker entry and reads its default export.
       "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!", "src/worker.ts!"],
@@ -201,12 +208,25 @@
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
     },
+    "packages/client-runtime": {
+      "includeEntryExports": true,
+      // Fork: consumed only by the excluded apps/mobile-nitro client (tested in package unit tests).
+      "ignoreIssues": {
+        "src/pullRequestList.ts": ["exports"],
+        "src/pullRequestMarkdown.ts": ["exports"],
+      },
+    },
     "packages/shared": {
       "includeEntryExports": true,
       // The HTML render generator bundles these entries by path.
       "entry": [
         "src/htmlRender/{bootstrap,escape,filePreviewScroll,nativeOpenImage,selection}.js!",
       ],
+      // Fork: consumed only by the excluded apps/mobile-nitro client (tested in package unit tests).
+      "ignoreIssues": {
+        "src/markdownLinks.ts": ["exports"],
+        "src/markdownProseFileLinks.ts": ["exports"],
+      },
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

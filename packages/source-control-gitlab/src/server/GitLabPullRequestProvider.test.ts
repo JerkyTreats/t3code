@@ -412,9 +412,21 @@ describe("getChangeRequest base freshness", () => {
           readonly repository: string;
           readonly maintainerEdits?: boolean;
         }> = [];
+        const previewInputs: Array<{
+          readonly host: string;
+          readonly repository: string;
+        }> = [];
         const provider = yield* make.pipe(
           Effect.provide(
             Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+              getMergeRequestPreview: (input) => {
+                previewInputs.push(input);
+                return Effect.succeed({
+                  ...detail,
+                  host: input.host,
+                  repository: input.repository,
+                });
+              },
               getMergeRequestDetail: (input) => {
                 detailInputs.push(input);
                 return Effect.succeed({
@@ -441,7 +453,12 @@ describe("getChangeRequest base freshness", () => {
           _tag: "Failure",
           failure: { detail: expect.stringContaining("exact GitLab origin repository") },
         });
-        expect(detailInputs.map((input) => input.maintainerEdits)).toEqual([false]);
+        if (operation === "getChangeRequestPreview") {
+          expect(previewInputs).toHaveLength(1);
+          expect(detailInputs).toHaveLength(0);
+        } else {
+          expect(detailInputs.map((input) => input.maintainerEdits)).toEqual([false]);
+        }
       }),
   );
 

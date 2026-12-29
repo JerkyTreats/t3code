@@ -258,6 +258,10 @@ it.effect("rolls back the V2 schema and baseline events together before retry", 
       [208, "LatestAuthoredMessageIndex"],
       [209, "FewerEventIndexWrites"],
       [210, "ResumingMessageIndex"],
+      [211, "RunningNativeSubagentIndex"],
+      [212, "RefreshMultilineInlineCodeSearchText"],
+      [213, "SharedSessionSubagentIndexes"],
+      [214, "LaunchNotices"],
     ]);
     assert.deepStrictEqual(yield* runMigrations(), []);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
@@ -419,6 +423,10 @@ it.effect("continues the current journal with stable upstream identities", () =>
       [208, "LatestAuthoredMessageIndex"],
       [209, "FewerEventIndexWrites"],
       [210, "ResumingMessageIndex"],
+      [211, "RunningNativeSubagentIndex"],
+      [212, "RefreshMultilineInlineCodeSearchText"],
+      [213, "SharedSessionSubagentIndexes"],
+      [214, "LaunchNotices"],
     ]);
     assert.deepStrictEqual(
       yield* sql`SELECT * FROM effect_sql_migrations WHERE migration_id <= 70 ORDER BY migration_id`,

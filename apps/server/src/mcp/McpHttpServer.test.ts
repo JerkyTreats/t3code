@@ -4,6 +4,7 @@ import * as WorkspaceCanvasStore from "../canvas/WorkspaceCanvasStore.ts";
 import * as PageStateStore from "../pageState/PageStateStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as LaunchNotices from "./LaunchNotices.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -263,6 +264,8 @@ const mcpRouteTestDependencies = Layer.mergeAll(
   Layer.mock(ThreadCanvasStore.ThreadCanvasStore)({}),
   Layer.mock(WorkspaceCanvasStore.WorkspaceCanvasStore)({}),
   Layer.mock(PageStateStore.PageStateStore)({}),
+  Layer.mock(LaunchNotices.LaunchNotices)({}),
+  Sqlite.layerMemory,
   Layer.mock(PreviewBrowser.PreviewBrowser)({}),
   Layer.mock(ProjectService.ProjectService)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),

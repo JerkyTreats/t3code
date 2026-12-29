@@ -1242,6 +1242,16 @@ it.effect("binds saved credentials and auth reports to the configured API host a
     );
 
     status = 401;
+    const rejectedAuth = yield* bitbucket.probeAuth;
+    assert.strictEqual(rejectedAuth.status, "unknown");
+    assert.deepStrictEqual(rejectedAuth.account, Option.none());
+    assert.deepStrictEqual(rejectedAuth.host, Option.some(host));
+    assert.include(
+      Option.getOrElse(rejectedAuth.detail, () => ""),
+      "rejected",
+    );
+
+    status = 403;
     assert.deepStrictEqual(yield* bitbucket.probeAuth, {
       status: "unknown",
       account: Option.none(),

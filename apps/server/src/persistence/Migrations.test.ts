@@ -2,6 +2,8 @@ import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { runMigrations } from "./Migrations.ts";
 
 it.effect("seeks one webhook task's claimed deliveries in delivery order", () =>
@@ -79,6 +81,49 @@ it.effect("builds the authored and resuming message indexes past a malformed use
         "orchestration_v2_projection_messages_resuming_idx",
       ],
     );
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("refreshes the search text of settled messages with multiline or quoted code", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 211 });
+    const code = "Find `before\nold\\_東京\nafter`.";
+    const stale = "Find `before\nold_東京\nafter`.";
+    const quote = serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("thread"),
+      messageId: MessageId.make("message"),
+      text: "東京",
+      start: 0,
+      end: 2,
+      prefix: "",
+      suffix: "",
+    });
+    const insert = (id: string, streaming: number, text: string, searchText: string | null) => sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text
+        ) VALUES (
+          ${id}, 'thread', 'user', ${streaming}, '2026-12-01T00:00:00.000Z',
+          '2026-12-01T00:00:00.000Z', ${JSON.stringify({ text })}, ${searchText}
+        )
+      `;
+    yield* insert("code", 0, code, stale);
+    yield* insert("quote", 0, `See \`${quote}\`.`, null);
+    yield* insert("streaming", 1, code, stale);
+
+    yield* runMigrations({ toMigrationInclusive: 212 });
+
+    const rows = yield* sql`
+        SELECT message_id, search_text, cjk_bigrams
+        FROM orchestration_v2_projection_messages ORDER BY message_id
+      `;
+    assert.deepStrictEqual(rows, [
+      { message_id: "code", search_text: null, cjk_bigrams: "東京" },
+      { message_id: "quote", search_text: "See `東京`.", cjk_bigrams: "東京" },
+      { message_id: "streaming", search_text: stale, cjk_bigrams: null },
+    ]);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
