@@ -3112,8 +3112,23 @@ code {
   visibility: hidden;
 }
 
+.turn-card .chat-content-lane {
+  max-width: max(var(--chat-content-max-width), calc(100% - 100px));
+}
+
 .turn-card .chat-content-lane:has([data-html-render-row]) {
   max-width: none;
+}
+
+/* Single-line intrinsic probe used by turnTableWidth to ask what width a table wants
+   without blowing out prose columns past their 24rem cell cap. */
+.turn-card .chat-markdown-table-container[data-table-measure="true"] table {
+  width: max-content;
+}
+
+.turn-card .chat-markdown-table-container[data-table-measure="true"] :is(th, td) {
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 [data-board-marking] .turn-card,

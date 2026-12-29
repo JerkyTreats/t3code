@@ -138,6 +138,11 @@ function widthFor(requestedWidth: number | null) {
   return Math.max(TURN_COLUMN_WIDTH_PX, (requestedWidth ?? 0) + 2 * TURN_INSET_PX);
 }
 
+/** Whether a turn box still has its automatic width rather than one the reader resized. */
+function hasAutoWidth(box: BoardBox) {
+  return Math.abs(box.width - widthFor(box.requestedWidth)) < 1;
+}
+
 /**
  * Lands a new turn below the column. Ignores unloaded turns once a mounted turn already sits in
  * the column; otherwise keeps them as the floor so a fresh paginated window does not land at y = 0.
@@ -191,7 +196,12 @@ export function layoutTurns(
     if (box === undefined) continue;
     const height = turn.height + 2 * TURN_INSET_PX;
     // A turn's render arrives after the turn lands, and only then asks for its width.
-    if (turn.requestedWidth !== null && turn.requestedWidth !== box.requestedWidth) {
+    // Leave boxes the reader manually resized at their chosen width.
+    if (
+      turn.requestedWidth !== null &&
+      turn.requestedWidth !== box.requestedWidth &&
+      hasAutoWidth(box)
+    ) {
       const centered = inColumn(box);
       box.requestedWidth = turn.requestedWidth;
       box.width = widthFor(turn.requestedWidth);
@@ -312,7 +322,8 @@ export function layoutTurns(
     } else {
       if (
         prefixTurn.requestedWidth !== null &&
-        prefixTurn.requestedWidth !== existing.requestedWidth
+        prefixTurn.requestedWidth !== existing.requestedWidth &&
+        hasAutoWidth(existing)
       ) {
         const centered = inColumn(existing);
         existing.requestedWidth = prefixTurn.requestedWidth;

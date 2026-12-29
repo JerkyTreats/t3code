@@ -78,6 +78,14 @@ describe("layoutTurns", () => {
     });
   });
 
+  it("keeps a turn's width when the reader manually resized it", () => {
+    const start = layoutTurns([], [measured("a", 100, 1200)]);
+    const wider = start.map((box) => (box.key === "a" ? { ...box, width: 1700 } : box));
+    expect(boxFor(layoutTurns(wider, [measured("a", 100, 1300)]), "a").width).toBe(1700);
+    const narrower = start.map((box) => (box.key === "a" ? { ...box, width: 700 } : box));
+    expect(boxFor(layoutTurns(narrower, [measured("a", 100, 1100)]), "a").width).toBe(700);
+  });
+
   it("places turns loaded from history above the turns they precede", () => {
     const start = layoutTurns([], [measured("b", 100)]);
     const next = layoutTurns(start, [measured("a", 100), measured("b", 100)]);

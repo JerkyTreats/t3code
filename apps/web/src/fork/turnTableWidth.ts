@@ -5,17 +5,17 @@ const naturalWidths = new WeakMap<
   { readonly text: number; readonly width: number }
 >();
 
-/** A table's width with single-line cells, measured once per version of its text. */
+/** A table's preferred width with capped single-line cells, measured once per version of its text. */
 function naturalWidth(container: HTMLElement, table: HTMLTableElement) {
   const text = table.textContent?.length ?? 0;
   const known = naturalWidths.get(table);
   if (known?.text === text) return known.width;
-  // Expanded cells wrap to fit any width, so the collapsed layout says what the table wants.
-  const expanded = container.dataset.expanded;
-  container.dataset.expanded = "false";
-  const width = table.offsetWidth;
-  if (expanded === undefined) delete container.dataset.expanded;
-  else container.dataset.expanded = expanded;
+  const current = Math.max(table.offsetWidth, table.scrollWidth);
+  const overflowed = current > container.clientWidth ? current : 0;
+  container.dataset.tableMeasure = "true";
+  const singleLine = table.offsetWidth;
+  delete container.dataset.tableMeasure;
+  const width = Math.max(overflowed, singleLine);
   naturalWidths.set(table, { text, width });
   return width;
 }

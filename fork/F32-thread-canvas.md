@@ -58,7 +58,9 @@ diagrams and cards beside the turn that asked, and the user draws or writes note
   each picture shows.
 - `F32.D5` Card presentation. Markdown cards keep single line breaks; a capitalised state word that
   starts a line, list item or table cell renders as a coloured chip, with the chip span admitted by
-  the shared Markdown sanitizer; a card holding a table widens to fit it. html cards are agent
+  the shared Markdown sanitizer; a turn holding a wide table widens to fit it (probed with capped
+  single-line cells via `turnTableWidth`), and widened or reader-resized turn cards expand their
+  `.chat-content-lane` to match while preserving manual widths across layout passes. html cards are agent
   attachments shown behind a cover that lets wheel and drag pan the board until clicked. Citation
   chips pan the board to the cited card, shape or note. `html_render` with `displayWidth` widens
   that turn's card on the board.

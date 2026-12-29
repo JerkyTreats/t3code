@@ -296,4 +296,110 @@ describe("TurnCards on the board", () => {
     await screen.rerender(<BannerFixture bannerHeight={64} />);
     await vi.waitFor(() => expect(cardRect("two")!.top).toBeCloseTo(topBefore, 0));
   });
+
+  it("widens a turn for a wide markdown table and lets the reader resize it further", async () => {
+    await page.viewport(1600, 900);
+    const board = createTurnBoard();
+
+    await using _screen = await render(
+      <div
+        className="board-chrome"
+        data-board-root
+        style={{ position: "relative", width: 1600, height: 700, overflow: "hidden" }}
+      >
+        <ExcalidrawBoard
+          draft={false}
+          storageId="table-resize"
+          turnBoard={board}
+          canvasThread={null}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "hidden",
+            pointerEvents: "none",
+            zIndex: 3,
+          }}
+        >
+          <TurnCards
+            board={board}
+            rows={[userRow("wide-table")]}
+            renderRow={() => (
+              <div className="messages-timeline-row-frame">
+                <div className="chat-content-lane">
+                  <div className="chat-markdown">
+                    <div className="chat-markdown-table-container">
+                      <div style={{ overflow: "auto" }}>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Col 1</th>
+                              <th>Col 2</th>
+                              <th>Col 3</th>
+                              <th>Col 4</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <td>
+                                <span style={{ display: "inline-block", width: 240 }} />
+                              </td>
+                              <td>
+                                <span style={{ display: "inline-block", width: 240 }} />
+                              </td>
+                              <td>
+                                <span style={{ display: "inline-block", width: 240 }} />
+                              </td>
+                              <td>
+                                <span style={{ display: "inline-block", width: 240 }} />
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+            header={null}
+            footer={null}
+            onFollowChange={() => {}}
+            onReady={() => {}}
+          />
+        </div>
+      </div>,
+    );
+
+    const card = () => document.querySelector<HTMLElement>('[data-turn-card="wide-table"]');
+    const lane = () => card()?.querySelector<HTMLElement>(".chat-content-lane");
+    const table = () => card()?.querySelector<HTMLTableElement>("table");
+
+    await vi.waitFor(() => {
+      expect(card()?.dataset.placed).toBe("true");
+      expect(lane()!.clientWidth).toBeGreaterThan(950);
+      expect(lane()!.clientWidth).toBeGreaterThanOrEqual(table()!.offsetWidth - 1);
+    });
+
+    const canvas = interactiveCanvas()!;
+    const bounds = canvas.getBoundingClientRect();
+    const initialLaneWidth = lane()!.clientWidth;
+    const before = card()!.getBoundingClientRect();
+    // Click the turn box border to select it, then drag its east resize handle (4px outside stroke) outward.
+    const edge = {
+      x: before.right + TURN_INSET_PX - bounds.left,
+      y: before.top + before.height / 2 - bounds.top,
+    };
+    const handle = { x: edge.x + 6, y: edge.y };
+    const surface = page.elementLocator(canvas);
+    await userEvent.click(surface, { position: edge, force: true });
+    await userEvent.dragAndDrop(surface, surface, {
+      sourcePosition: handle,
+      targetPosition: { x: handle.x + 160, y: handle.y },
+      force: true,
+    });
+
+    await vi.waitFor(() => expect(lane()!.clientWidth).toBeGreaterThan(initialLaneWidth + 100));
+  });
 });

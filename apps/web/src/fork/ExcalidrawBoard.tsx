@@ -875,6 +875,7 @@ export default function ExcalidrawBoard({
   // Where each card that pieces follow was at the last scene edit.
   const followedCards = useRef<ReadonlyMap<string, { x: number; y: number }>>(new Map());
   const followAfterDrag = useRef(false);
+  const syncAfterResize = useRef(false);
   // The thread whose first scene this board took in; until then, drawings arrive without a cursor.
   const presence = useRef({ thread: null as string | null, stops: new Set<() => void>() });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes any agent cursor still playing in the card layer when the board unmounts
@@ -1064,6 +1065,13 @@ export default function ExcalidrawBoard({
       settleRasterZoom(view.zoom.value);
       return;
     }
+    const currentView = api.getAppState();
+    if (currentView.resizingElement !== null) {
+      syncAfterResize.current = true;
+      placeCards(api, turnBoard, board, currentView, surfaceActivation);
+      settleRasterZoom(currentView.zoom.value);
+      return;
+    }
     reconcileTurns(api, turnBoard);
     const view = api.getAppState();
     placeCards(api, turnBoard, board, view, surfaceActivation);
@@ -1250,6 +1258,7 @@ export default function ExcalidrawBoard({
         reportDraftScene(elements);
       } else {
         const dragging = appState.selectedElementsAreBeingDragged;
+        const resizing = appState.resizingElement !== null;
         if (versions !== lastVersions.current || (followAfterDrag.current && !dragging)) {
           followAfterDrag.current = followCardMoves(api, elements, followedCards, dragging);
         }
@@ -1259,14 +1268,17 @@ export default function ExcalidrawBoard({
           waitingScene.current = null;
           applyScene(scene);
         } else if (!workspaceMode && camera.current.latestTurn === null) syncTurns();
-        else {
+        else if (!workspaceMode && syncAfterResize.current && !resizing) {
+          syncAfterResize.current = false;
+          syncTurns();
+        } else {
           // A workspace canvas has no turns to chase, so a pan or zoom only places the cards; an
           // edit also fits its markdown cards, below.
           placeCards(api, turnBoard, board, appState, surfaceActivation);
           settleRasterZoom(appState.zoom.value);
         }
-        // Moving a turn is the reader taking over, so the camera stops chasing it.
-        if (appState.selectedElementsAreBeingDragged) setFollowing(false);
+        // Moving or resizing a turn is the reader taking over, so the camera stops chasing it.
+        if (dragging || resizing) setFollowing(false);
         // Every tool but select draws or pans, so it reaches through the cards to the canvas.
         root.toggleAttribute("data-board-marking", appState.activeTool.type !== "selection");
         if (versions !== lastVersions.current) {
