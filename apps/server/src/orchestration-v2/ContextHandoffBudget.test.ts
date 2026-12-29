@@ -665,6 +665,98 @@ describe("handoff budget", () => {
       );
     });
 
+    it("evicts an initial m0 permission and earlier acks whenever any intervening human revocation is omitted", () => {
+      const m0 = user(1, "Push it.");
+      const m1 = user(2, `Do not push. ${"x".repeat(8_000)}`);
+      const m2 = user(3, "Status?");
+      const threeMsg = selectHistory({
+        messages: [m0, m1, m2],
+        coverage: "runs 1-3",
+        budget: 4_096,
+      });
+      assert.isAtMost(historyCost(threeMsg.messages, threeMsg.context), 4_096);
+      assert.notInclude(threeMsg.messages, m0);
+      assert.include(threeMsg.messages, m2);
+      assert.includeMembers(threeMsg.omittedItemIds, [m0.itemId, m1.itemId]);
+
+      // 25 intervening oversized revocations exceed MAX_LISTED_OMITTED_ITEMS (20), yet m0 is still evicted.
+      const manyRevokes = Array.from({ length: 25 }, (_, i) =>
+        user(i + 2, `Do not push (${i + 1}). ${"x".repeat(8_000)}`),
+      );
+      const mLast = user(27, "Status?");
+      const twentyFive = selectHistory({
+        messages: [m0, ...manyRevokes, mLast],
+        coverage: "runs 1-27",
+        budget: 4_096,
+      });
+      assert.isAtMost(historyCost(twentyFive.messages, twentyFive.context), 4_096);
+      assert.notInclude(twentyFive.messages, m0);
+      assert.include(twentyFive.messages, mLast);
+      assert.equal(twentyFive.omittedItems, 26);
+
+      // Earlier trivial ack before an omitted revocation is also evicted alongside m0.
+      const ack = user(2, "ok");
+      const revokeAfterAck = user(3, `Do not push. ${"x".repeat(8_000)}`);
+      const status = user(4, "Status?");
+      const withAck = selectHistory({
+        messages: [m0, ack, revokeAfterAck, status],
+        coverage: "runs 1-4",
+        budget: 4_096,
+      });
+      assert.isAtMost(historyCost(withAck.messages, withAck.context), 4_096);
+      assert.notInclude(withAck.messages, m0);
+      assert.notInclude(withAck.messages, ack);
+      assert.include(withAck.messages, status);
+    });
+
+    it("evicts older permissions and surfaces an omission when a newer user message loses attached comments", () => {
+      const m0 = user(1, "Push it.");
+      const m1 = user(2, "See attached review comment.");
+      const m2 = user(3, "Status?");
+      const hugeComment = `Do not push. ${"x".repeat(8_000)}`;
+      const selected = selectHistory({
+        messages: [m0, m1, m2],
+        coverage: "runs 1-3",
+        budget: 4_096,
+        attached: (index) => (index === 1 ? { attachedComments: hugeComment } : undefined),
+      });
+      assert.isAtMost(historyCost(selected.messages, selected.context), 4_096);
+      assert.notInclude(selected.messages, m0);
+      assert.include(selected.messages, m2);
+      assert.isAbove(selected.omittedItems, 0);
+      assert.includeMembers(selected.omittedItemIds, [m0.itemId, m1.itemId]);
+      assert.include(selected.context, m1.itemId);
+      assert.notInclude(selected.context, "intact");
+
+      // Two-pass: preparation fits at 16 KB, delivery drops the attached comment at 4 KB.
+      const prepared = selectHistory({
+        messages: [m0, m1, m2],
+        coverage: "runs 1-3",
+        budget: 16_000,
+        attached: (index) => (index === 1 ? { attachedComments: hugeComment } : undefined),
+      });
+      assert.equal(prepared.omittedItems, 0);
+      assert.equal(prepared.messages[1]?.attachedComments, hugeComment);
+
+      const stripped = prepared.messages.map(
+        ({ attachedComments: _, attachedExcerpts: __, ...item }) => item,
+      );
+      const delivered = selectHistory({
+        messages: stripped,
+        coverage: "runs 1-3",
+        budget: 4_096,
+        attached: (index) => {
+          const comment = prepared.messages[index]?.attachedComments;
+          return comment === undefined ? undefined : { attachedComments: comment };
+        },
+      });
+      assert.isAtMost(historyCost(delivered.messages, delivered.context), 4_096);
+      assert.notInclude(delivered.messages, stripped[0]!);
+      assert.isAbove(delivered.omittedItems, 0);
+      assert.include(delivered.omittedItemIds, m1.itemId);
+      assert.notInclude(delivered.context, "intact");
+    });
+
     it("never exceeds the byte budget across tight randomized omission boundaries", () => {
       for (let trial = 0; trial < 200; trial++) {
         const count = 8 + (trial % 30);
@@ -760,7 +852,11 @@ describe("handoff budget", () => {
 
     const full = select({ 0: { attachedComments: "c".repeat(4_000), attachedExcerpts: "e" } });
     assert.deepEqual(full.messages, [history[0]!, history[2]!]);
-    assert.equal(full.context, baseline.context);
+    assert.equal(full.omittedItems, baseline.omittedItems + 1);
+    assert.include(full.omittedItemIds, history[0]!.itemId);
+    assert.include(full.context, history[0]!.itemId);
+    assert.notInclude(full.context, "intact");
+    assert.isAtMost(historyCost(full.messages, full.context), 4_096);
   });
 
   it("keeps the user's comments and excerpts ahead of tool activity when history is over budget", () => {
@@ -1004,7 +1100,7 @@ describe("handoff delivery", () => {
     ({ native }) =>
       Effect.gen(function* () {
         const omittedBeforeDelivery = TurnItemId.make("item:omitted-during-preparation");
-        const oversized = message("item:oversized", "user", "x".repeat(20_000));
+        const oversized = message("item:oversized", "assistant", "x".repeat(20_000));
         let durable: OrchestrationV2ContextHandoff = {
           ...handoff,
           history: {
@@ -1043,6 +1139,97 @@ describe("handoff delivery", () => {
         assert.deepEqual(durable.delivery?.omittedItemIds, [oversized.itemId]);
         assert.deepEqual(decodeHandoff(durable).delivery, durable.delivery);
       }),
+  );
+
+  it.effect("prefers the newest revision when overlapping pending handoffs share an itemId", () =>
+    Effect.gen(function* () {
+      const sharedId = TurnItemId.make("item:edited-in-place");
+      const olderHandoff: OrchestrationV2ContextHandoff = {
+        ...handoff,
+        id: ContextHandoffId.make("handoff:older"),
+        history: {
+          ...handoff.history!,
+          messages: [message(sharedId, "user", "Push it.")],
+          omittedItems: 0,
+          omittedItemIds: [],
+        },
+      };
+      const newerHandoff: OrchestrationV2ContextHandoff = {
+        ...handoff,
+        id: ContextHandoffId.make("handoff:newer"),
+        history: {
+          ...handoff.history!,
+          messages: [message(sharedId, "user", "Do not push.")],
+          omittedItems: 0,
+          omittedItemIds: [],
+        },
+      };
+      let deliveredMessages: ReadonlyArray<OrchestrationV2HistoricalMessage> = [];
+      const result = yield* deliverContextHandoffs({
+        handoffs: [olderHandoff, newerHandoff],
+        providerThread,
+        budget: 16_000,
+        alreadyDeliveredItemIds: new Set(),
+        inject: (value) => {
+          deliveredMessages = value.messages;
+          return Effect.succeed(true);
+        },
+        persist: () => Effect.void,
+      });
+      yield* result.delivered;
+      assert.deepEqual(
+        deliveredMessages.map((item) => item.text),
+        ["Do not push."],
+      );
+    }),
+  );
+
+  it.effect("evicts m0 and reports omissions when delivery drops a newer attached comment", () =>
+    Effect.gen(function* () {
+      const m0 = message("item:m0", "user", "Push it.");
+      const m1 = {
+        ...message("item:m1", "user", "See comment."),
+        attachedComments: `Do not push. ${"x".repeat(8_000)}`,
+      };
+      const m2 = message("item:m2", "user", "Status?");
+      let durable: OrchestrationV2ContextHandoff = {
+        ...handoff,
+        history: {
+          ...handoff.history!,
+          messages: [m0, m1, m2],
+          omittedItems: 0,
+          omittedItemIds: [],
+        },
+      };
+      const injected: Array<{
+        readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
+        readonly context: string;
+      }> = [];
+      const result = yield* deliverContextHandoffs({
+        handoffs: [durable],
+        providerThread,
+        budget: 4_096,
+        alreadyDeliveredItemIds: new Set(),
+        inject: (value) => {
+          injected.push(value);
+          return Effect.succeed(true);
+        },
+        persist: (value) =>
+          Effect.sync(() => {
+            durable = value;
+          }),
+      });
+      yield* result.delivered;
+      const delivered = injected[0];
+      assert.isDefined(delivered);
+      assert.notInclude(
+        delivered.messages.map((item) => item.itemId),
+        m0.itemId,
+      );
+      assert.include(delivered.context, m1.itemId);
+      assert.notInclude(delivered.context, "intact");
+      assert.includeMembers([...(durable.delivery?.omittedItemIds ?? [])], [m0.itemId, m1.itemId]);
+    }),
   );
 
   it.effect("stores each omitted item ID once per handoff record", () =>

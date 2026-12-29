@@ -93,14 +93,18 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
       coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
     }
-    const seen = new Set(input.alreadyDeliveredItemIds);
-    const stored = pending
-      .flatMap((handoff) => handoff.history?.messages ?? [])
-      .filter((message) => {
-        if (seen.has(message.itemId)) return false;
-        seen.add(message.itemId);
-        return true;
-      });
+    const alreadyDelivered = input.alreadyDeliveredItemIds;
+    const allPending = pending.flatMap((handoff) => handoff.history?.messages ?? []);
+    // When overlapping pending handoffs contain the same itemId (for example after an in-place
+    // edit to a queued user turn), keep the newest revision rather than the first-seen older copy.
+    const lastIndexByItemId = new Map<string, number>();
+    for (let index = 0; index < allPending.length; index++) {
+      lastIndexByItemId.set(allPending[index]!.itemId, index);
+    }
+    const stored = allPending.filter(
+      (message, index) =>
+        !alreadyDelivered.has(message.itemId) && lastIndexByItemId.get(message.itemId) === index,
+    );
     // Quoting breaks the command match, so classify first. A record stored without the flag may
     // have lost its attachments, so it keeps its place as an instruction.
     const messages = stored.map(({ attachedComments: _, attachedExcerpts: __, ...message }) => ({
