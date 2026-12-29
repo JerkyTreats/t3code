@@ -324,18 +324,24 @@ export function selectHistory(input: {
   const messages = input.messages;
   const selected = new Set<number>();
   const priorOmittedIds = input.omittedItemIds ?? [];
+  const priorOmittedIdSet = new Set(priorOmittedIds);
   // Budget reservations pass `wide` so plural wording, the longer form, bounds the final text.
   const noun = (count: number, wide: boolean, one: string, many: string) =>
     count === 1 && !wide ? one : many;
   const omittedList = (ids: ReadonlyArray<string>, total: number, wide = false) =>
     ids.length === 0
       ? ""
-      : ` Omitted item IDs, newest last: ${ids.join(", ")}.${total > ids.length ? ` ${total - ids.length} older omitted ${noun(total - ids.length, wide, "item is", "items are")} not listed.` : ""}`;
+      : ` Omitted item IDs, newest last: ${ids.join(", ")}.${wide || total > ids.length ? ` ${wide ? total : total - ids.length} older omitted ${noun(wide ? total : total - ids.length, wide, "item is", "items are")} not listed.` : ""}`;
   const maxOmitted = (input.omittedItems ?? 0) + messages.length;
-  // Reserve room for the widest IDs so the final list cannot exceed it; cap it at an eighth of the budget.
-  const widestIds = [...priorOmittedIds, ...messages.map((message) => message.itemId)]
-    .toSorted((a, b) => b.length - a.length)
-    .slice(0, MAX_LISTED_OMITTED_ITEMS);
+  // Reserve room for the widest IDs by serialized JSON byte length so multi-byte UTF-8 IDs cannot
+  // exceed the reservation; cap the list at an eighth of the budget.
+  const uniqueIds = new Set<string>();
+  for (const id of priorOmittedIds) uniqueIds.add(id);
+  for (const message of messages) uniqueIds.add(message.itemId);
+  const widestIds = Array.from(uniqueIds, (id) => [id, jsonByteLength(id)] as const)
+    .toSorted((a, b) => b[1] - a[1])
+    .slice(0, MAX_LISTED_OMITTED_ITEMS)
+    .map(([id]) => id);
   while (
     widestIds.length > 0 &&
     jsonByteLength(omittedList(widestIds, maxOmitted, true)) > input.budget / 8
@@ -493,14 +499,47 @@ export function selectHistory(input: {
   for (let index = messages.length - 1; index >= 0; index--) {
     if (!isTurn(messages[index]!)) tryAdd(index);
   }
-  const omittedItemIds = messages
-    .filter((_, index) => !selected.has(index) || droppedAttachedComments.has(index))
-    .map((message) => message.itemId);
-  const combinedOmittedIds = [...priorOmittedIds, ...omittedItemIds];
-  const dedupedOmittedIds = combinedOmittedIds.filter(
-    (id, index) => combinedOmittedIds.lastIndexOf(id) === index,
-  );
-  const omittedItems = maxOmitted - selected.size + droppedAttachedComments.size;
+  const omittedItemIds: Array<string> = [];
+  let newlyOmittedCount = 0;
+  let hasPriorPartialOmission = false;
+  for (let index = 0; index < messages.length; index++) {
+    const itemId = messages[index]!.itemId;
+    const isSelected = selected.has(index);
+    const isDroppedComment = droppedAttachedComments.has(index);
+    if (!isSelected || isDroppedComment) {
+      omittedItemIds.push(itemId);
+      if (!priorOmittedIdSet.has(itemId)) newlyOmittedCount++;
+    } else if (priorOmittedIdSet.has(itemId)) {
+      hasPriorPartialOmission = true;
+    }
+  }
+  // Collect up to widestIds.length newest unique omitted IDs in O(k) reverse traversal.
+  const tailOmittedIds: Array<string> = [];
+  if (widestIds.length > 0) {
+    const seenTail = new Set<string>();
+    for (
+      let index = omittedItemIds.length - 1;
+      index >= 0 && tailOmittedIds.length < widestIds.length;
+      index--
+    ) {
+      const id = omittedItemIds[index]!;
+      if (seenTail.has(id)) continue;
+      seenTail.add(id);
+      tailOmittedIds.push(id);
+    }
+    for (
+      let index = priorOmittedIds.length - 1;
+      index >= 0 && tailOmittedIds.length < widestIds.length;
+      index--
+    ) {
+      const id = priorOmittedIds[index]!;
+      if (seenTail.has(id)) continue;
+      seenTail.add(id);
+      tailOmittedIds.push(id);
+    }
+    tailOmittedIds.reverse();
+  }
+  const omittedItems = (input.omittedItems ?? 0) + newlyOmittedCount;
   return {
     messages:
       expanded.size === 0
@@ -512,9 +551,9 @@ export function selectHistory(input: {
     context: contextFor(
       selected.size,
       omittedItems,
-      dedupedOmittedIds,
+      tailOmittedIds,
       false,
-      droppedAttachedComments.size > 0,
+      droppedAttachedComments.size > 0 || hasPriorPartialOmission,
     ),
     omittedItems,
   };

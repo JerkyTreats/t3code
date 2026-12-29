@@ -94,17 +94,55 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
     }
     const alreadyDelivered = input.alreadyDeliveredItemIds;
-    const allPending = pending.flatMap((handoff) => handoff.history?.messages ?? []);
-    // When overlapping pending handoffs contain the same itemId (for example after an in-place
-    // edit to a queued user turn), keep the newest revision rather than the first-seen older copy.
-    const lastIndexByItemId = new Map<string, number>();
-    for (let index = 0; index < allPending.length; index++) {
-      lastIndexByItemId.set(allPending[index]!.itemId, index);
+    // Track the latest pending handoff that reported any prior omission, and every itemId omitted
+    // in a later pending handoff, so an older pending handoff cannot resurrect a user instruction
+    // that was evicted or superseded ahead of a newer handoff's omitted revocation.
+    let latestHandoffWithOmissions = -1;
+    const omittedInLaterHandoffs: Array<Set<string>> = pending.map(() => new Set<string>());
+    const runningLaterOmitted = new Set<string>();
+    for (let handoffIndex = pending.length - 1; handoffIndex >= 0; handoffIndex--) {
+      omittedInLaterHandoffs[handoffIndex] = new Set(runningLaterOmitted);
+      const history = pending[handoffIndex]!.history;
+      if (latestHandoffWithOmissions === -1 && (history?.omittedItems ?? 0) > 0) {
+        latestHandoffWithOmissions = handoffIndex;
+      }
+      for (const id of history?.omittedItemIds ?? []) runningLaterOmitted.add(id);
     }
-    const stored = allPending.filter(
-      (message, index) =>
-        !alreadyDelivered.has(message.itemId) && lastIndexByItemId.get(message.itemId) === index,
-    );
+    const stored: Array<NonNullable<OrchestrationV2ContextHandoff["history"]>["messages"][number]> =
+      [];
+    const slotByItemId = new Map<string, number>();
+    const evictedEarlierIds: Array<string> = [];
+    for (let handoffIndex = 0; handoffIndex < pending.length; handoffIndex++) {
+      const laterOmitted = omittedInLaterHandoffs[handoffIndex]!;
+      for (const message of pending[handoffIndex]!.history?.messages ?? []) {
+        if (alreadyDelivered.has(message.itemId)) continue;
+        if (
+          laterOmitted.has(message.itemId) ||
+          (handoffIndex < latestHandoffWithOmissions &&
+            message.kind === "user_message" &&
+            !message.automatedPrompt &&
+            !message.usageLimitResume &&
+            !isCompactionCommandMessage(message))
+        ) {
+          const existingSlot = slotByItemId.get(message.itemId);
+          if (existingSlot !== undefined) {
+            stored.splice(existingSlot, 1);
+            slotByItemId.clear();
+            for (let i = 0; i < stored.length; i++) slotByItemId.set(stored[i]!.itemId, i);
+          }
+          if (!laterOmitted.has(message.itemId)) evictedEarlierIds.push(message.itemId);
+          continue;
+        }
+        // Preserve the original chronological slot while updating content to the newest revision.
+        const existingSlot = slotByItemId.get(message.itemId);
+        if (existingSlot === undefined) {
+          slotByItemId.set(message.itemId, stored.length);
+          stored.push(message);
+        } else {
+          stored[existingSlot] = message;
+        }
+      }
+    }
     // Quoting breaks the command match, so classify first. A record stored without the flag may
     // have lost its attachments, so it keeps its place as an instruction.
     const messages = stored.map(({ attachedComments: _, attachedExcerpts: __, ...message }) => ({
@@ -143,20 +181,26 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         ? { attached }
         : {}),
       coverage: fullCoverage,
-      omittedItems: pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0),
-      omittedItemIds: pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
+      omittedItems:
+        pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0) +
+        evictedEarlierIds.length,
+      omittedItemIds: [
+        ...evictedEarlierIds,
+        ...pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
+      ],
       budget,
     });
     if (historyCost(selected.messages, selected.context) > budget) {
       if (input.deferInline) return NOTHING_INLINE;
       return yield* new ContextHandoffBudgetError();
     }
-    const omittedItemIds = new Set(selected.omittedItemIds);
+    const omittedItemIds = new Set([...evictedEarlierIds, ...selected.omittedItemIds]);
     const persist = (status: "pending" | "injected" | "inline") =>
       Effect.forEach(
         pending,
-        (handoff) =>
-          input.persist({
+        (handoff) => {
+          const historyOmitted = new Set(handoff.history?.omittedItemIds ?? []);
+          return input.persist({
             ...handoff,
             ...(nativeThreadId === undefined
               ? {}
@@ -166,7 +210,10 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
                     status,
                     ...(input.runId === undefined ? {} : { runId: input.runId }),
                     omittedItemIds: (handoff.history?.messages ?? [])
-                      .filter((message) => omittedItemIds.has(message.itemId))
+                      .filter(
+                        (message) =>
+                          omittedItemIds.has(message.itemId) && !historyOmitted.has(message.itemId),
+                      )
                       .map((message) => message.itemId),
                     itemIds: selected.messages
                       .filter((message) =>
@@ -177,7 +224,8 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
                       .map((message) => message.itemId),
                   },
                 }),
-          }),
+          });
+        },
         { discard: true },
       );
     const unsent = Effect.forEach(pending, input.persist, { discard: true });

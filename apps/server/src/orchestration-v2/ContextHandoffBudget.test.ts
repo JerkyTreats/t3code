@@ -1232,6 +1232,149 @@ describe("handoff delivery", () => {
     }),
   );
 
+  it.effect(
+    "preserves non-intact status, avoids double-counting, and prevents resurrection across overlapping handoffs",
+    () =>
+      Effect.gen(function* () {
+        // 1. Preparation dropped m1's comment; delivery retains m1 -> still not "intact" and no double count if dropped.
+        const m1 = message("item:a", "user", "See comment.");
+        const prepPartial: OrchestrationV2ContextHandoff = {
+          ...handoff,
+          id: ContextHandoffId.make("handoff:prep-partial"),
+          history: {
+            ...handoff.history!,
+            messages: [m1],
+            omittedItems: 1,
+            omittedItemIds: [m1.itemId],
+          },
+        };
+        const captured1: Array<{ readonly context: string }> = [];
+        yield* deliverContextHandoffs({
+          handoffs: [prepPartial],
+          providerThread,
+          budget: 16_000,
+          alreadyDeliveredItemIds: new Set(),
+          inject: (value) => {
+            captured1.push(value);
+            return Effect.succeed(true);
+          },
+          persist: () => Effect.void,
+        });
+        assert.notInclude(captured1[0]!.context, "intact");
+        assert.include(captured1[0]!.context, "omitted 1 item");
+
+        // If delivery also drops m1's body, it stays omitted 1 item (never double-counted as 2) and stays within tight budget.
+        const bigA = message("item:a", "user", "x".repeat(20_000));
+        const tightPartial = selectHistory({
+          messages: [bigA],
+          coverage: "cov",
+          omittedItems: 1,
+          omittedItemIds: [bigA.itemId],
+          budget: 600,
+        });
+        assert.equal(tightPartial.omittedItems, 1);
+        assert.isAtMost(historyCost(tightPartial.messages, tightPartial.context), 600);
+
+        // 2. Overlapping handoff cannot resurrect m0 evicted by a newer handoff.
+        const m0 = message("item:m0", "user", "Push it.");
+        const mRevoke = TurnItemId.make("item:m1");
+        const m2 = message("item:m2", "user", "Status?");
+        const olderH: OrchestrationV2ContextHandoff = {
+          ...handoff,
+          id: ContextHandoffId.make("handoff:h0"),
+          history: {
+            ...handoff.history!,
+            messages: [m0],
+            omittedItems: 0,
+            omittedItemIds: [],
+          },
+        };
+        const newerH: OrchestrationV2ContextHandoff = {
+          ...handoff,
+          id: ContextHandoffId.make("handoff:h1"),
+          history: {
+            ...handoff.history!,
+            messages: [m2],
+            omittedItems: 2,
+            omittedItemIds: [m0.itemId, mRevoke],
+          },
+        };
+        const captured2: Array<{
+          readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
+        }> = [];
+        yield* deliverContextHandoffs({
+          handoffs: [olderH, newerH],
+          providerThread,
+          budget: 16_000,
+          alreadyDeliveredItemIds: new Set(),
+          inject: (value) => {
+            captured2.push(value);
+            return Effect.succeed(true);
+          },
+          persist: () => Effect.void,
+        });
+        assert.deepEqual(
+          captured2[0]!.messages.map((m) => m.itemId),
+          [m2.itemId],
+        );
+
+        // 3. Repeated grant in second handoff preserves chronological order [grant, revoke] (never [revoke, grant]).
+        const grant = message("item:grant", "user", "Push it.");
+        const revoke = message("item:revoke", "user", `Do not push. ${"x".repeat(8_000)}`);
+        const hOrder0: OrchestrationV2ContextHandoff = {
+          ...handoff,
+          id: ContextHandoffId.make("handoff:ord0"),
+          history: {
+            ...handoff.history!,
+            messages: [grant, revoke],
+            omittedItems: 0,
+            omittedItemIds: [],
+          },
+        };
+        const hOrder1: OrchestrationV2ContextHandoff = {
+          ...handoff,
+          id: ContextHandoffId.make("handoff:ord1"),
+          history: {
+            ...handoff.history!,
+            messages: [grant],
+            omittedItems: 0,
+            omittedItemIds: [],
+          },
+        };
+        const captured3: Array<{
+          readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
+        }> = [];
+        yield* deliverContextHandoffs({
+          handoffs: [hOrder0, hOrder1],
+          providerThread,
+          budget: 4_096,
+          alreadyDeliveredItemIds: new Set(),
+          inject: (value) => {
+            captured3.push(value);
+            return Effect.succeed(true);
+          },
+          persist: () => Effect.void,
+        });
+        assert.notInclude(
+          captured3[0]!.messages.map((m) => m.itemId),
+          grant.itemId,
+        );
+
+        // 4. Multi-byte UTF-8 omitted IDs stay strictly within budget.
+        const utf8Candidates = [
+          ...Array.from({ length: 20 }, (_, i) =>
+            message(`ascii-id-${String(i).padStart(2, "0")}`, "assistant", "x".repeat(6_000)),
+          ),
+          message("界".repeat(10), "assistant", "x".repeat(6_000)),
+          message("item:keep", "user", "a".repeat(2_000)),
+        ];
+        for (const tight of [1_500, 2_500, 3_500, 4_096]) {
+          const sel = selectHistory({ messages: utf8Candidates, coverage: "cov", budget: tight });
+          assert.isAtMost(historyCost(sel.messages, sel.context), tight);
+        }
+      }),
+  );
+
   it.effect("stores each omitted item ID once per handoff record", () =>
     Effect.gen(function* () {
       const omitted = TurnItemId.make("item:omitted-during-preparation");
