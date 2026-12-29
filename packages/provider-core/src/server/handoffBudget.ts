@@ -301,11 +301,12 @@ const MAX_LISTED_OMITTED_ITEMS = 20;
 const CONVERSATION_KINDS = new Set(["user_message", "assistant_message", "proposed_plan", "error"]);
 // These carry only a name and an item ID, so they never stand in for the newest outcome.
 const REFERENCE_KINDS = new Set(["dynamic_tool", "web_search"]);
-// Reserve up to a third of the handoff budget for compact, substantive human instructions so long
+// Reserve up to a third of the handoff budget for compact human instructions so long
 // assistant/tool tails cannot crowd out mid-thread steering constraints.
 const INSTRUCTION_RESERVE_FRACTION = 1 / 3;
 const INSTRUCTION_RESERVE_MAX_ITEM_BYTES = 1_800;
-const INSTRUCTION_RESERVE_MIN_CHARS = 12;
+const TRIVIAL_ACK =
+  /^(?:ok(?:ay)?|k|kk|thx|thanks|thank you|got it|cool|nice|great|ack|ty)[\s.!?,]*$/iu;
 const NON_HUMAN_SENDER_NOTE = /^\[T3 Code: [^\]]+ not (?:from )?the user(?:\b|\])/u;
 
 export function selectHistory(input: {
@@ -404,11 +405,17 @@ export function selectHistory(input: {
     message.kind === "user_message" && !message.usageLimitResume && !isCompactionCommand(message);
   const isUserInstruction = (message: OrchestrationV2HistoricalMessage) =>
     !message.automatedPrompt && isInstruction(message);
-  const isSubstantiveReserveInstruction = (message: OrchestrationV2HistoricalMessage) =>
-    isUserInstruction(message) &&
-    message.status !== "cancelled" &&
-    message.text.trim().length >= INSTRUCTION_RESERVE_MIN_CHARS &&
-    !NON_HUMAN_SENDER_NOTE.test(message.text);
+  const isNonTrivialHumanInstruction = (message: OrchestrationV2HistoricalMessage) => {
+    if (
+      !isUserInstruction(message) ||
+      message.status === "cancelled" ||
+      NON_HUMAN_SENDER_NOTE.test(message.text)
+    ) {
+      return false;
+    }
+    const trimmed = message.text.trim();
+    return trimmed.length > 0 && !TRIVIAL_ACK.test(trimmed);
+  };
   const latestUser = messages.findLastIndex(isUserInstruction);
   const latest = messages.findLastIndex(isInstruction);
   tryAdd(latestUser);
@@ -425,23 +432,36 @@ export function selectHistory(input: {
   );
   tryAdd(messages.findLastIndex((message) => message.kind === "file_change"));
   addAttached();
-  // Reserve pass: protect recent substantive human instructions before recency fills the remainder.
+  // Reserve pass: protect recent non-trivial human instructions before recency fills the remainder.
+  // Stop at the first un-admitted human instruction so an older permission can never jump ahead of
+  // a newer oversized or un-budgeted revocation.
   let instructionReserve = Math.floor(input.budget * INSTRUCTION_RESERVE_FRACTION);
   for (let index = messages.length - 1; index >= 0 && instructionReserve > 0; index--) {
     if (selected.has(index)) continue;
     const message = messages[index]!;
-    if (!isSubstantiveReserveInstruction(message)) continue;
+    if (!isNonTrivialHumanInstruction(message)) continue;
     const cost = costOf(message);
-    if (cost > INSTRUCTION_RESERVE_MAX_ITEM_BYTES || cost > instructionReserve) continue;
+    if (cost > INSTRUCTION_RESERVE_MAX_ITEM_BYTES || cost > instructionReserve) break;
     const spent = tryAdd(index);
-    if (spent > 0) instructionReserve -= spent;
+    if (spent === 0) break;
+    instructionReserve -= spent;
+  }
+  addAttached();
+  let omittedNewerHumanInstruction = false;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    if (!isTurn(message) || selected.has(index)) continue;
+    if (isNonTrivialHumanInstruction(message)) {
+      if (omittedNewerHumanInstruction) continue;
+      if (tryAdd(index) === 0) omittedNewerHumanInstruction = true;
+      continue;
+    }
+    tryAdd(index);
   }
   addAttached();
   for (let index = messages.length - 1; index >= 0; index--) {
-    if (isTurn(messages[index]!)) tryAdd(index);
+    if (!isTurn(messages[index]!)) tryAdd(index);
   }
-  addAttached();
-  for (let index = messages.length - 1; index >= 0; index--) tryAdd(index);
   const omittedItemIds = messages
     .filter((_, index) => !selected.has(index))
     .map((message) => message.itemId);

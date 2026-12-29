@@ -515,26 +515,26 @@ describe("handoff budget", () => {
       assert.isAtMost(historyCost(selected.messages, selected.context), budget);
     });
 
-    it("preserves mid-thread substantive user instructions under omission pressure while excluding pastes, acks, cancelled and agent turns from the reserve", () => {
-      const steer1 = user(2, "Never modify the protected store; stay strictly read-only.");
-      const steer2 = user(4, "Keep the serialized handoff cost strictly within the byte budget.");
-      const ack = user(3, "ok");
+    it("preserves mid-thread substantive user instructions under omission pressure while excluding earlier pastes, acks, cancelled and agent turns from the reserve", () => {
+      const bigPaste = user(2, `Log dump:\n${"L".repeat(2_200)}`);
+      const steer1 = user(3, "Never modify the protected store; stay strictly read-only.");
+      const ack = user(4, "ok");
+      const steer2 = user(5, "Keep the serialized handoff cost strictly within the byte budget.");
       const cancelled: OrchestrationV2HistoricalMessage = {
-        ...user(5, "Actually abandon this constraint completely and rewrite everything."),
+        ...user(6, "Actually abandon this constraint completely and rewrite everything."),
         status: "cancelled",
       };
-      const bigPaste = user(6, `Log dump:\n${"L".repeat(2_200)}`);
       const agentSent = user(
         7,
         '[T3 Code: the agent in T3 thread "t:child" sent this message, not the user.]\n\nDelegated task completed.',
       );
       const candidates: ReadonlyArray<OrchestrationV2HistoricalMessage> = [
         user(1, "Start the independent research audit."),
+        bigPaste,
         steer1,
         ack,
         steer2,
         cancelled,
-        bigPaste,
         agentSent,
         ...Array.from({ length: 40 }, (_, i) =>
           assistant(i + 8, `Detailed output ${i}: ` + "x".repeat(900)),
@@ -556,6 +556,113 @@ describe("handoff budget", () => {
       assert.notInclude(selected.messages, cancelled);
       assert.notInclude(selected.messages, agentSent);
       assert.isAtMost(historyCost(selected.messages, selected.context), tightBudget);
+    });
+
+    it("never resurrects an older permission when a short revocation appears later under tight budgets", () => {
+      const grant = user(2, "You may push the branch to origin once tests pass.");
+      const revoke = user(3, "Don't push.");
+      const candidates: ReadonlyArray<OrchestrationV2HistoricalMessage> = [
+        user(1, "Start the repository check."),
+        grant,
+        revoke,
+        ...Array.from({ length: 30 }, (_, i) =>
+          assistant(i + 4, `Detailed verification step ${i}: ` + "x".repeat(900)),
+        ),
+        user(35, "Summarize status."),
+        assistant(35, "Ready."),
+      ];
+      for (let tightBudget = 4_096; tightBudget <= 32_000; tightBudget += 128) {
+        const selected = selectHistory({
+          messages: candidates,
+          coverage: "runs 1-35",
+          budget: tightBudget,
+        });
+        assert.isAtMost(historyCost(selected.messages, selected.context), tightBudget);
+        const hasGrant = selected.messages.includes(grant);
+        const hasRevoke = selected.messages.includes(revoke);
+        assert.isFalse(
+          hasGrant && !hasRevoke,
+          `budget ${tightBudget} resurrected older grant without short revocation`,
+        );
+      }
+    });
+
+    it("preserves short directives through a flood of trivial acks", () => {
+      const noPush = user(2, "No push.");
+      const doNotPush = user(3, "Do not push.");
+      const onlyStage = user(4, "Only stage.");
+      const acks = Array.from({ length: 12 }, (_, i) => user(5 + i, "ok"));
+      const candidates: ReadonlyArray<OrchestrationV2HistoricalMessage> = [
+        user(1, "Inspect the pending changes."),
+        noPush,
+        doNotPush,
+        onlyStage,
+        ...acks,
+        ...Array.from({ length: 35 }, (_, i) =>
+          assistant(i + 17, `Long diff review ${i}: ` + "x".repeat(900)),
+        ),
+        user(53, "Continue with the next check."),
+        assistant(53, "Done."),
+      ];
+      const selected = selectHistory({
+        messages: candidates,
+        coverage: "runs 1-53",
+        budget: 32_000,
+      });
+      assert.isAbove(selected.omittedItems, 0);
+      assert.include(selected.messages, noPush);
+      assert.include(selected.messages, doNotPush);
+      assert.include(selected.messages, onlyStage);
+      assert.isAtMost(historyCost(selected.messages, selected.context), 32_000);
+    });
+
+    it("stops at an oversized or un-budgeted newer human instruction instead of resurrecting an older permission", () => {
+      const grant = user(2, "You may push the branch to origin once tests pass.");
+      const oversizedRevoke = user(3, `Do not push.\n${"L".repeat(2_200)}`);
+      const candidates: ReadonlyArray<OrchestrationV2HistoricalMessage> = [
+        user(1, "Prepare the release notes."),
+        grant,
+        oversizedRevoke,
+        ...Array.from({ length: 30 }, (_, i) =>
+          assistant(i + 4, `Build log ${i}: ` + "x".repeat(900)),
+        ),
+        user(35, "Summarize readiness."),
+        assistant(35, "Summary complete."),
+      ];
+      for (const tightBudget of [4_096, 8_192, 16_000, 32_000]) {
+        const selected = selectHistory({
+          messages: candidates,
+          coverage: "runs 1-35",
+          budget: tightBudget,
+        });
+        assert.isAtMost(historyCost(selected.messages, selected.context), tightBudget);
+        const hasGrant = selected.messages.includes(grant);
+        const hasRevoke = selected.messages.includes(oversizedRevoke);
+        assert.isFalse(
+          hasGrant && !hasRevoke,
+          `budget ${tightBudget} jumped over oversized revocation to resurrect older grant`,
+        );
+      }
+
+      // Even with no long assistant tail, the recency turn pass must not jump over an omitted
+      // oversized human revocation to admit an older smaller permission.
+      const shortTailCandidates: ReadonlyArray<OrchestrationV2HistoricalMessage> = [
+        user(1, "Prepare the release notes."),
+        grant,
+        oversizedRevoke,
+        user(4, "Summarize readiness."),
+        assistant(4, "Summary complete."),
+      ];
+      const tightShortTail = selectHistory({
+        messages: shortTailCandidates,
+        coverage: "runs 1-4",
+        budget: 2_600,
+      });
+      assert.isAtMost(historyCost(tightShortTail.messages, tightShortTail.context), 2_600);
+      assert.isFalse(
+        tightShortTail.messages.includes(grant) &&
+          !tightShortTail.messages.includes(oversizedRevoke),
+      );
     });
 
     it("never exceeds the byte budget across tight randomized omission boundaries", () => {
