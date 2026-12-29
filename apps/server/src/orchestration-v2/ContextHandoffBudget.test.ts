@@ -408,6 +408,78 @@ describe("handoff budget", () => {
       assert.isAtMost(historyCost(selected.messages, selected.context), budget);
     });
 
+    it("preserves mid-thread substantive user instructions under omission pressure while excluding pastes, acks, cancelled and agent turns from the reserve", () => {
+      const steer1 = user(2, "Never modify the protected store; stay strictly read-only.");
+      const steer2 = user(4, "Keep the serialized handoff cost strictly within the byte budget.");
+      const ack = user(3, "ok");
+      const cancelled: OrchestrationV2HistoricalMessage = {
+        ...user(5, "Actually abandon this constraint completely and rewrite everything."),
+        status: "cancelled",
+      };
+      const bigPaste = user(6, `Log dump:\n${"L".repeat(2_200)}`);
+      const agentSent = user(
+        7,
+        '[T3 Code: the agent in T3 thread "t:child" sent this message, not the user.]\n\nDelegated task completed.',
+      );
+      const candidates: ReadonlyArray<OrchestrationV2HistoricalMessage> = [
+        user(1, "Start the independent research audit."),
+        steer1,
+        ack,
+        steer2,
+        cancelled,
+        bigPaste,
+        agentSent,
+        ...Array.from({ length: 40 }, (_, i) =>
+          assistant(i + 8, `Detailed output ${i}: ` + "x".repeat(900)),
+        ),
+        user(49, "Summarize the final verified findings."),
+        assistant(49, "Final summary ready."),
+      ];
+      const tightBudget = 32_000;
+      const selected = selectHistory({
+        messages: candidates,
+        coverage: "runs 1-49",
+        budget: tightBudget,
+      });
+      assert.isAbove(selected.omittedItems, 0);
+      assert.include(selected.messages, steer1);
+      assert.include(selected.messages, steer2);
+      assert.notInclude(selected.messages, bigPaste);
+      assert.notInclude(selected.messages, ack);
+      assert.notInclude(selected.messages, cancelled);
+      assert.notInclude(selected.messages, agentSent);
+      assert.isAtMost(historyCost(selected.messages, selected.context), tightBudget);
+    });
+
+    it("never exceeds the byte budget across tight randomized omission boundaries", () => {
+      for (let trial = 0; trial < 200; trial++) {
+        const count = 8 + (trial % 30);
+        const tightBudget = 4_000 + ((trial * 137) % 28_000);
+        const candidates = Array.from({ length: count }, (_, i) =>
+          turn(
+            `m-${trial}-${i}-${"a".repeat(i % 10)}`,
+            i + 1,
+            i % 3 === 0 ? "user" : "assistant",
+            `Turn ${i}: ${"z".repeat(20 + ((trial * 41 + i * 211) % 2_100))}`,
+          ),
+        );
+        const selected = selectHistory({
+          messages: candidates,
+          coverage: handoffCoverage({
+            threadId,
+            coveredRunOrdinals: { from: 1, to: count },
+            items: candidates.map((m) => ({ id: m.itemId })),
+          }),
+          budget: tightBudget,
+        });
+        assert.isAtMost(
+          historyCost(selected.messages, selected.context),
+          tightBudget,
+          `trial ${trial} exceeded budget ${tightBudget}`,
+        );
+      }
+    });
+
     it("keeps every plan ahead of capped command output, and the latest command outcome", () => {
       const candidates = [1, 2, 3, 4, 5, 6].flatMap((run) => [
         user(run, `Write plan ${run}, run the command, then reply DONE_${run}.`),

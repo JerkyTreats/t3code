@@ -291,6 +291,12 @@ const MAX_LISTED_OMITTED_ITEMS = 20;
 const CONVERSATION_KINDS = new Set(["user_message", "assistant_message", "proposed_plan", "error"]);
 // These carry only a name and an item ID, so they never stand in for the newest outcome.
 const REFERENCE_KINDS = new Set(["dynamic_tool", "web_search"]);
+// Reserve up to a third of the handoff budget for compact, substantive human instructions so long
+// assistant/tool tails cannot crowd out mid-thread steering constraints.
+const INSTRUCTION_RESERVE_FRACTION = 1 / 3;
+const INSTRUCTION_RESERVE_MAX_ITEM_BYTES = 1_800;
+const INSTRUCTION_RESERVE_MIN_CHARS = 12;
+const NON_HUMAN_SENDER_NOTE = /^\[T3 Code: [^\]]+ not (?:from )?the user(?:\b|\])/u;
 
 export function selectHistory(input: {
   readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
@@ -330,17 +336,20 @@ export function selectHistory(input: {
     input.budget -
     // Reserve both counters and the ID list at maximum width so the final context cannot exceed the budget.
     historyCost([], contextFor(messages.length, maxOmitted, widestIds, true));
-  const tryAdd = (index: number) => {
-    const message = messages[index];
-    if (message === undefined || selected.has(index) || message.text.length > remaining) return;
-    // Selection visits items out of order. Reserve full IDs until we know which items are adjacent.
-    const cost = Math.max(
+  const messageCost = (message: OrchestrationV2HistoricalMessage): number =>
+    Math.max(
       Buffer.byteLength(JSON.stringify(historyResponseItems([message], "")[1])) + 1,
       Buffer.byteLength(JSON.stringify(renderHistoricalMessage(message))) + 4,
     );
-    if (cost > remaining) return;
+  const tryAdd = (index: number): number => {
+    const message = messages[index];
+    if (message === undefined || selected.has(index) || message.text.length > remaining) return 0;
+    // Selection visits items out of order. Reserve full IDs until we know which items are adjacent.
+    const cost = messageCost(message);
+    if (cost > remaining) return 0;
     selected.add(index);
     remaining -= cost;
+    return cost;
   };
   // Tool items also carry role "assistant", so priority goes by kind. Conversation fills before
   // tool activity, except the latest activity item (the newest outcome) and the latest file change.
@@ -349,6 +358,11 @@ export function selectHistory(input: {
   // A usage-limit resume or a bare /compact is still history, but it carries no new user instruction.
   const isInstruction = (message: OrchestrationV2HistoricalMessage) =>
     message.kind === "user_message" && !message.usageLimitResume && !isCompactionCommand(message);
+  const isSubstantiveReserveInstruction = (message: OrchestrationV2HistoricalMessage) =>
+    isInstruction(message) &&
+    message.status !== "cancelled" &&
+    message.text.trim().length >= INSTRUCTION_RESERVE_MIN_CHARS &&
+    !NON_HUMAN_SENDER_NOTE.test(message.text);
   tryAdd(messages.findLastIndex(isInstruction));
   tryAdd(messages.findLastIndex((message) => message.kind === "assistant_message"));
   tryAdd(messages.findIndex(isInstruction));
@@ -356,6 +370,17 @@ export function selectHistory(input: {
     messages.findLastIndex((message) => !isTurn(message) && !REFERENCE_KINDS.has(message.kind)),
   );
   tryAdd(messages.findLastIndex((message) => message.kind === "file_change"));
+  // Reserve pass: protect recent substantive human instructions before recency fills the remainder.
+  let instructionReserve = Math.floor(input.budget * INSTRUCTION_RESERVE_FRACTION);
+  for (let index = messages.length - 1; index >= 0 && instructionReserve > 0; index--) {
+    if (selected.has(index)) continue;
+    const message = messages[index]!;
+    if (!isSubstantiveReserveInstruction(message)) continue;
+    const cost = messageCost(message);
+    if (cost > INSTRUCTION_RESERVE_MAX_ITEM_BYTES || cost > instructionReserve) continue;
+    const spent = tryAdd(index);
+    if (spent > 0) instructionReserve -= spent;
+  }
   for (let index = messages.length - 1; index >= 0; index--) {
     if (isTurn(messages[index]!)) tryAdd(index);
   }
