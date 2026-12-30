@@ -101,7 +101,10 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { SourceControlIcon } from "./SourceControlIcon";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  sourceControlProviderName,
+} from "@t3tools/client-runtime/source-control-clients";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { uuidv4 } from "../../lib/uuid";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -341,6 +344,7 @@ function PrimaryActionButton(props: {
 
 function ProjectPathInput(props: {
   readonly value: string;
+  readonly disabled?: boolean;
   readonly onChangeText: (value: string) => void;
   readonly onSubmit: () => void;
 }) {
@@ -350,6 +354,7 @@ function ProjectPathInput(props: {
       accessibilityLabel={gt`Folder path`}
       className="rounded-[24px] px-4 py-0 text-base leading-snug"
       value={props.value}
+      editable={!props.disabled}
       onChangeText={(text) => props.onChangeText(resolvePastedPath(props.value, text))}
       autoCapitalize="none"
       autoCorrect={false}
@@ -1154,6 +1159,7 @@ function FolderBrowser(props: {
   }) => Promise<boolean>;
   readonly pinnedDirectoryName?: string;
   readonly cloning?: boolean;
+  readonly disabled?: boolean;
 }) {
   const messages = useMessages();
   const browsePath = getFilesystemBrowsePath(props.pathInput, props.environment.platform);
@@ -1228,6 +1234,7 @@ function FolderBrowser(props: {
               />
             }
             isFirst
+            disabled={props.disabled}
             right={null}
             onPress={() => {
               if (browsePath.parentPath) {
@@ -1251,6 +1258,7 @@ function FolderBrowser(props: {
               />
             }
             isFirst={index === 0 && !browsePath.canBrowseUp}
+            disabled={props.disabled}
             right={null}
             onPress={() => {
               void props.navigateToBrowsePath({
@@ -1381,7 +1389,9 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
       }).then((publishResult) => {
         if (AsyncResult.isFailure(publishResult)) {
           Dialog.alert(
-            m(msg`Could not create the ${{ provider: publishTarget.definition.label }} repository`),
+            m(
+              msg`Could not create the ${{ provider: sourceControlProviderName(publishTarget.definition.kind) }} repository`,
+            ),
             errorMessage(Cause.squash(publishResult.cause), m),
           );
         } else {
@@ -1452,7 +1462,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
           {publishTarget !== null ? (
             <ListSection>
               <ListRow
-                title={gt`Create private repository on ${{ provider: publishTarget.definition.label }}`}
+                title={gt`Create private repository on ${{ provider: sourceControlProviderName(publishTarget.definition.kind) }}`}
                 subtitle={
                   trimmedName.length > 0 && pathPreview !== null
                     ? getNewProjectRepository(publishTarget, pathPreview)
@@ -1468,7 +1478,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                 isFirst
                 right={
                   <ThemedSwitch
-                    accessibilityLabel={gt`Create private repository on ${{ provider: publishTarget.definition.label }}`}
+                    accessibilityLabel={gt`Create private repository on ${{ provider: sourceControlProviderName(publishTarget.definition.kind) }}`}
                     value={publishes}
                     onValueChange={setPublishes}
                   />
@@ -1481,7 +1491,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                     return (
                       <ListRow
                         key={target.definition.kind}
-                        title={target.definition.label}
+                        title={sourceControlProviderName(target.definition.kind)}
                         icon={
                           <SourceControlIcon
                             icon={target.definition.icon}
@@ -1868,7 +1878,12 @@ export function AddProjectDestinationScreen(props: {
       ) : null}
       {environment ? (
         <>
-          <ProjectPathInput value={pathInput} onChangeText={setPathInput} onSubmit={submitPath} />
+          <ProjectPathInput
+            value={pathInput}
+            disabled={isSubmitting}
+            onChangeText={setPathInput}
+            onSubmit={submitPath}
+          />
           <PrimaryActionButton
             label={
               clonedProject
@@ -1893,6 +1908,7 @@ export function AddProjectDestinationScreen(props: {
             setPathInput={setPathInput}
             pinnedDirectoryName={cloneDirectoryName}
             cloning={Boolean(remoteUrl)}
+            disabled={isSubmitting}
           />
         </>
       ) : (

@@ -32,7 +32,8 @@ starts the HTTP listener, parks long-running roots at their activation boundary,
 handling and publishes its ready event. A listening socket alone does not prove command readiness.
 [Server runtime startup](../../apps/server/src/serverRuntimeStartup.ts) and
 [server activation](../../apps/server/src/serverActivation.ts) own this sequence. It is independent
-of the desktop preparation token and provides no application rollback.
+of the desktop preparation token. Follow the [persistence contract](../../fork/persistence-compatibility.md)
+for database compatibility and [rollback steps](../user/updating.md#troubleshooting) before restarting an older build.
 
 ## Recovering interrupted threads
 

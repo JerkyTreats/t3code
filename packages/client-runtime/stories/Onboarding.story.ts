@@ -79,7 +79,8 @@ describe("Spec: Onboarding, Pairing, and SSH", () => {
         capabilities: {
           repositoryIdentity: true,
           connectionProbe: true,
-          serverSelfUpdate: "boot-service",
+          serverSelfUpdate: "desktop-managed",
+          desktopAppUpdate: true,
         },
       });
 

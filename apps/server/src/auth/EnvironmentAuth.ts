@@ -552,6 +552,11 @@ export class EnvironmentAuth extends Context.Service<
           void,
           ServerAuthInvalidCredentialError | ServerAuthInternalError
         >;
+        /** Recheck renewal authority under the exchange lock so a revoke after minting wins. */
+        readonly readConnectApproval?: Effect.Effect<
+          SessionStore.ConnectApproval,
+          ServerAuthInvalidCredentialError | ServerAuthInternalError
+        >;
       },
     ) => Effect.Effect<
       AuthAccessTokenResult,
@@ -771,7 +776,7 @@ const sessionCredentialFailureReason = (
   }
 };
 
-const toSessionVerificationError = (cause: SessionStore.SessionCredentialError) => {
+export const toSessionVerificationError = (cause: SessionStore.SessionCredentialError) => {
   if (!SessionStore.isSessionCredentialInvalidError(cause)) {
     return new ServerAuthSessionCredentialValidationError({ cause });
   }
@@ -1199,6 +1204,7 @@ export const make = Effect.gen(function* () {
               }
               // Only plain pairing links renew. T3 Connect, CLI, desktop and peer sessions keep
               // their own lifetimes, so unlinking Connect or rotating a credential still cuts off.
+              // During an outage, ConnectRenewal issues a new T3 Connect session instead.
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
@@ -1206,6 +1212,10 @@ export const make = Effect.gen(function* () {
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
               }
+              const connectApproval =
+                grant.subject === CLOUD_CONNECT_SUBJECT && input?.readConnectApproval
+                  ? yield* input.readConnectApproval
+                  : undefined;
               const issue = sessions
                 .issue({
                   method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
@@ -1225,6 +1235,7 @@ export const make = Effect.gen(function* () {
                       }
                     : {}),
                   ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
+                  ...(connectApproval ? { connectApproval } : {}),
                   replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
                   client: {
                     ...requestMetadata,

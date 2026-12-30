@@ -29,6 +29,9 @@ describe("normalizeGitRemoteUrl", () => {
     expect(normalizeGitRemoteUrl("ssh://git@github.com/T3Tools/T3Code")).toBe(
       "github.com/t3tools/t3code",
     );
+    expect(normalizeGitRemoteUrl("ssh://git@github.com/T3Tools%2FT3Code.git")).toBe(
+      "github.com/t3tools/t3code",
+    );
     expect(normalizeGitRemoteUrl("https://github.com/T3Tools/T3Code.git?view=compact")).toBe(
       "github.com/t3tools/t3code",
     );
@@ -46,6 +49,7 @@ describe("normalizeGitRemoteUrl", () => {
     );
     const hash = normalizeGitRemoteUrl("ssh://git@code.example.test/team/spec#2026.git");
     expect(hash).toBe("code.example.test/team/spec%232026");
+    expect(normalizeGitRemoteUrl("git://code.example.test/team/spec#2026.git")).toBe(hash);
     expect(normalizeGitRemoteUrl("git@code.example.test:/team/spec#2026.git")).toBe(hash);
     expect(normalizeGitRemoteUrl("git@code.example.test:/team/spec%232026.git")).toBe(
       "code.example.test/team/spec%25232026",
@@ -279,6 +283,29 @@ describe("normalizeGitRemoteMutationTarget", () => {
     expect(
       normalizeGitRemoteMutationTarget("https://github.example.test:9443/team/project.git"),
     ).toBe("github.example.test:9443/team/project");
+  });
+
+  it("decodes path separators once for SSH and Git transports and keeps the authority", () => {
+    expect(
+      normalizeGitRemoteMutationTarget("ssh://git@code.example.test:2222/team%2Frepo.git"),
+    ).toBe("code.example.test:2222/team/repo");
+    expect(normalizeGitRemoteMutationTarget("git://code.example.test:9418/team%2frepo.git")).toBe(
+      "code.example.test/team/repo",
+    );
+    const target = normalizeGitRemoteMutationTarget("https://code.example.test/team/repo.git");
+    expect(normalizeGitRemoteMutationTarget("ssh://git@code.example.test/team%2Frepo.git")).toBe(
+      target,
+    );
+    for (const remote of [
+      "git@code.example.test:team%2Frepo.git",
+      "https://code.example.test/team%2Frepo.git",
+      "ssh://code.example.test/team%252Frepo.git",
+      "ssh://code.example.test/team%2Frepo#other.git",
+      "git://code.example.test/team%2Frepo?other.git",
+      "ssh://code.example.test/other%2F..%2Fteam/repo.git",
+    ]) {
+      expect(normalizeGitRemoteMutationTarget(remote)).not.toBe(target);
+    }
   });
 });
 

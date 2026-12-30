@@ -186,10 +186,18 @@ export function canonicalScpRepositoryPath(host: string, path: string): string {
 /** Git's `<helper>::<address>` remote form, which names a transport helper rather than a host. */
 const GIT_REMOTE_HELPER = /^\s*([a-z][a-z0-9+.-]*)::([\s\S]*)$/i;
 
+// Git decodes %2F before opening an ssh:// or git:// path. SCP-style paths keep it literal.
+export function decodeGitRemotePathSeparators(remote: string): string {
+  const prefix = /^(?:ssh|git):\/\/[^/]+/i.exec(remote)?.[0];
+  return prefix ? prefix + remote.slice(prefix.length).replace(/(?:%2f|\/)+/gi, "/") : remote;
+}
+
 function normalizeRemoteForParsing(value: string): string {
-  const remote = value.trim().replace(/\/+$/g, "").toLowerCase();
-  // Git sends a literal # in an ssh:// path. URL would discard it and the rest of the name.
-  return remote.startsWith("ssh://") ? remote.replaceAll("#", "%23") : remote;
+  const remote = decodeGitRemotePathSeparators(value.trim()).replace(/\/+$/g, "").toLowerCase();
+  // Git sends a literal # in ssh:// and git:// paths. URL would discard the rest of the name.
+  return remote.startsWith("ssh://") || remote.startsWith("git://")
+    ? remote.replaceAll("#", "%23")
+    : remote;
 }
 
 /** A non-ASCII host in punycode, as `URL` spells it for https; SCP keeps it raw and ssh:// escapes it. */
@@ -340,8 +348,7 @@ function parseGitConfigValue(raw: string): string {
  * targets.
  */
 export function normalizeGitRemoteMutationTarget(value: string): string {
-  const normalized = value
-    .trim()
+  const normalized = decodeGitRemotePathSeparators(value.trim())
     .replace(/\/+$/g, "")
     .replace(/\.git$/i, "")
     .toLowerCase();
@@ -349,7 +356,11 @@ export function normalizeGitRemoteMutationTarget(value: string): string {
   if (/^(?:ssh|https?|git):\/\//i.test(normalized)) {
     try {
       const url = new URL(normalized);
-      const repositoryPath = url.pathname
+      // URL would drop literal SSH/Git path suffixes and resolve dot segments exposed by decoding.
+      const gitPath = /^(?:ssh|git):\/\/[^/?#]+(\/.*)$/.exec(normalized)?.[1];
+      const path =
+        gitPath && /[?#]|\/(?:\.|%2e){1,2}(?:\/|$)/.test(gitPath) ? gitPath : url.pathname;
+      const repositoryPath = path
         .split("/")
         .filter((segment) => segment.length > 0)
         .join("/");
@@ -461,7 +472,10 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
 
 // Lowercasing a query that ends in Σ yields final ς, while the longer ref name keeps σ.
 function foldRefSearchText(value: string): string {
-  return value.toLowerCase().replace(/ς/g, "σ");
+  return value
+    .toLowerCase()
+    .replace(/ς/g, "σ")
+    .replace(/[\u2018\u2019]/g, "'");
 }
 
 export function refSearchMatches(name: string, query: string): boolean {

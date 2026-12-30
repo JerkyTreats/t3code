@@ -266,7 +266,11 @@ it.effect(
         "/ws/api": identityOf("acme/api"),
       };
       const detailCwds: Array<string> = [];
+      let projectReads = 0;
       const service = yield* makeService({
+        onProjectRead: () => {
+          projectReads += 1;
+        },
         projects: [
           {
             ...project({ id: "p1", title: "workspace", workspaceRoot: "/ws" }),
@@ -311,6 +315,7 @@ it.effect(
           .toSorted(),
         ["p1 acme/api#2", "p1 acme/web#1"],
       );
+      projectReads = 0;
       const { stats } = yield* service.listStats({
         refs: [
           { projectId: "p1" as ProjectId, repository: "acme/web", number: 7 },
@@ -321,6 +326,8 @@ it.effect(
           { projectId: "p2" as ProjectId, repository: "acme/api", number: 7 },
         ],
       });
+      // One read per project, however many of its pull requests are in the batch.
+      assert.strictEqual(projectReads, 2);
       assert.deepStrictEqual(
         stats
           .map(
@@ -1706,13 +1713,12 @@ it.effect("refuses a hosted reference to another repository and shares project r
       );
     projectReads = 0;
     yield* read(7);
-    const readsPerReference = projectReads;
-    assert.isAbove(readsPerReference, 1);
+    assert.strictEqual(projectReads, 1);
     yield* service.withSharedProjectReads(Effect.all([read(8), read(9), read(10)]));
     // One project read for all three references inside the shared scope.
-    assert.strictEqual(projectReads, readsPerReference + 1);
+    assert.strictEqual(projectReads, 2);
     yield* read(11);
-    assert.strictEqual(projectReads, readsPerReference * 2 + 1);
+    assert.strictEqual(projectReads, 3);
     assert.deepStrictEqual(
       seen.map((entry) => entry.repository),
       ["acme/web", "acme/web", "acme/web", "acme/web", "acme/web"],

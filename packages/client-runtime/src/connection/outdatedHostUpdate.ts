@@ -22,6 +22,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import { supportsServerUpdate } from "../fork/runtimeUpdate.ts";
 import { makeWsRpcProtocolClient, PING_TIMEOUT } from "../rpc/protocol.ts";
 import {
   isLegacyUpdateHandoffLoss,
@@ -106,11 +107,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     }
 
     const capabilities = descriptor.capabilities;
-    if (
-      capabilities.serverSelfUpdate === undefined ||
-      (capabilities.serverSelfUpdate === "desktop-managed" &&
-        capabilities.desktopAppUpdate !== true)
-    ) {
+    if (!supportsServerUpdate(capabilities)) {
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
@@ -148,45 +145,21 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
         let updateResult: ServerSelfUpdateResult;
         if (capabilities.serverSelfUpdateProgress === true) {
           const terminal = yield* Ref.make(Option.none<ServerSelfUpdateResult>());
-          let receivedProgress = false;
           const streamExit = yield* client[WS_METHODS.serverUpdateServerWithProgress](input).pipe(
             Stream.runForEach((event) =>
               event.type === "complete"
                 ? Ref.set(terminal, Option.some(event.result))
-                : Effect.sync(() => {
-                    receivedProgress = true;
-                  }).pipe(Effect.andThen(onStage(event.stage))),
+                : onStage(event.stage),
             ),
             Effect.exit,
           );
-          const selfUpdateMethod = capabilities.serverSelfUpdate;
-          // Desktop preparation needs its terminal commit token.
-          const accepted =
-            receivedProgress &&
-            (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn")
-              ? { targetVersion: input.targetVersion, method: selfUpdateMethod }
-              : undefined;
           updateResult = yield* resolveServerUpdateProgressResult(
             input.targetVersion,
             yield* Ref.get(terminal),
             streamExit,
-            accepted,
           );
         } else {
-          updateResult = yield* client[WS_METHODS.serverUpdateServer](input).pipe(
-            // Older servers can drop the socket before acknowledging the restart.
-            Effect.catchCauseIf(
-              (cause) =>
-                (capabilities.serverSelfUpdate === "boot-service" ||
-                  capabilities.serverSelfUpdate === "respawn") &&
-                isLegacyUpdateHandoffLoss(cause),
-              () =>
-                Effect.succeed({
-                  targetVersion: input.targetVersion,
-                  method: capabilities.serverSelfUpdate as "boot-service" | "respawn",
-                } satisfies ServerSelfUpdateResult),
-            ),
-          );
+          updateResult = yield* client[WS_METHODS.serverUpdateServer](input);
         }
 
         if (

@@ -343,6 +343,11 @@ it.live("keeps project settings through the V2 migrations and the first V2 boot"
           [208, "LatestAuthoredMessageIndex"],
           [209, "FewerEventIndexWrites"],
           [210, "ResumingMessageIndex"],
+          [211, "RunningNativeSubagentIndex"],
+          [212, "RefreshMultilineInlineCodeSearchText"],
+          [213, "SharedSessionSubagentIndexes"],
+          [214, "LaunchNotices"],
+          [215, "SubagentThreadIndex"],
         ]);
         assert.deepEqual(yield* readSettings, expectedSettings);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));

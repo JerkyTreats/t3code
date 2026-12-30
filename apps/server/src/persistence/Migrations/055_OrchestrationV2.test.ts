@@ -13,7 +13,7 @@ layer("055_OrchestrationV2", (it) => {
     Effect.sync(() => {
       assert.deepStrictEqual(
         migrationEntries.map(([id]) => id),
-        Array.from({ length: 210 }, (_, index) => index + 1).filter(
+        Array.from({ length: 215 }, (_, index) => index + 1).filter(
           (id) => (id < 43 || id > 49) && (id < 70 || id > 78),
         ),
       );
@@ -161,6 +161,11 @@ layer("055_OrchestrationV2", (it) => {
         [208, "LatestAuthoredMessageIndex"],
         [209, "FewerEventIndexWrites"],
         [210, "ResumingMessageIndex"],
+        [211, "RunningNativeSubagentIndex"],
+        [212, "RefreshMultilineInlineCodeSearchText"],
+        [213, "SharedSessionSubagentIndexes"],
+        [214, "LaunchNotices"],
+        [215, "SubagentThreadIndex"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
 
@@ -316,6 +321,11 @@ layer("055_OrchestrationV2", (it) => {
         { migration_id: 208, name: "LatestAuthoredMessageIndex" },
         { migration_id: 209, name: "FewerEventIndexWrites" },
         { migration_id: 210, name: "ResumingMessageIndex" },
+        { migration_id: 211, name: "RunningNativeSubagentIndex" },
+        { migration_id: 212, name: "RefreshMultilineInlineCodeSearchText" },
+        { migration_id: 213, name: "SharedSessionSubagentIndexes" },
+        { migration_id: 214, name: "LaunchNotices" },
+        { migration_id: 215, name: "SubagentThreadIndex" },
       ]);
 
       const tables = yield* sql<{ readonly name: string }>`

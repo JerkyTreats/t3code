@@ -53,7 +53,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
-import { type CommandHandler, registerCommands } from "./dispatcher";
+import { type CommandHandler, type CommandHandlers, registerCommands } from "./dispatcher";
 
 const CHAT_ROUTE_ID = "/_chat";
 
@@ -151,15 +151,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
   const previewCommand =
     (command: KeybindingCommand): CommandHandler =>
     (event) => {
-      const threadRef = readRouteThreadRef();
-      const action = previewActionForFocusedCommand(
-        command,
-        isNativePreviewTabCommand(command)
-          ? readFocusedPreviewHost(threadRef) !== null
-          : command === "preview.find"
-            ? isPanelFindAvailable()
-            : isBrowserSurfaceFocused(),
-      );
+      const action = previewActionForFocusedCommand(command, true);
       if (!action) return false;
       claim(event);
       const environmentId = readRouteEnvironmentId();
@@ -181,8 +173,21 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       if (action) dispatchPreviewAction(action);
     }) ?? (() => {});
 
+  const browserCommands: CommandHandlers = {
+    "preview.new": previewCommand("preview.new"),
+    "preview.close": previewCommand("preview.close"),
+    "preview.reopenClosed": previewCommand("preview.reopenClosed"),
+    "preview.refresh": previewCommand("preview.refresh"),
+    "preview.focusUrl": previewCommand("preview.focusUrl"),
+    "preview.zoomIn": previewCommand("preview.zoomIn"),
+    "preview.zoomOut": previewCommand("preview.zoomOut"),
+    "preview.resetZoom": previewCommand("preview.resetZoom"),
+    "preview.find": previewCommand("preview.find"),
+  };
+
   const stopCommands = registerCommands(
     {
+      ...browserCommands,
       "chat.newLocal": startNewLocal,
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
@@ -253,18 +258,19 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         }
         dispatchPreviewAction("toggle-panel");
       },
-      "preview.new": previewCommand("preview.new"),
-      "preview.close": previewCommand("preview.close"),
-      "preview.reopenClosed": previewCommand("preview.reopenClosed"),
-      "preview.refresh": previewCommand("preview.refresh"),
-      "preview.focusUrl": previewCommand("preview.focusUrl"),
-      "preview.zoomIn": previewCommand("preview.zoomIn"),
-      "preview.zoomOut": previewCommand("preview.zoomOut"),
-      "preview.resetZoom": previewCommand("preview.resetZoom"),
-      "preview.find": previewCommand("preview.find"),
     },
     {
       when: isChatRouteActive,
+      available: (command) => {
+        if (!(command in browserCommands)) return true;
+        if (isNativePreviewTabCommand(command)) {
+          return readFocusedPreviewHost(readRouteThreadRef()) !== null;
+        }
+        if (command !== "preview.find") return isBrowserSurfaceFocused();
+        if (!isPanelFindAvailable()) return false;
+        const environmentId = readRouteEnvironmentId();
+        return environmentId !== null && canOperatePreview(environmentId);
+      },
       context: () => {
         const threadRef = readRouteThreadRef();
         return {

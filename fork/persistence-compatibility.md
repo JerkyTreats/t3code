@@ -43,19 +43,25 @@ a constant offset of 24, from `105_ProjectionMessageSearchText` to `132_AgentFee
 133 through 197 append upstream 109 through 173 with the same offset, from `133_IssueTrackerAccounts`
 to `197_RemoteResultIndex`, migrations 198 through 210 append upstream 174 through 186 from
 `198_DeletedThreadIndex` to `210_ResumingMessageIndex`, and migrations 211 through 214 append
-upstream 187 through 190 from `211_RunningNativeSubagentIndex` to `214_LaunchNotices`. Fork 214 is
-the head that startup, `hasPendingMigrations` and the reported database migration use. Upstream-numbered 81 through 108 rows collide with fork identities or are unknown names, so they fail before
+upstream 187 through 190 from `211_RunningNativeSubagentIndex` to `214_LaunchNotices`.
+Upstream-numbered 81 through 108 rows collide with fork identities or are unknown names, so they fail before
 continuation writes. Migration 114 adds the T3 Connect device columns beside fork 58's pairing
 enrollment class; F17 still gates T3 Connect at runtime. Migration 132 adds the `agent_feedback` table
 for schema parity only, and migration 145 its error code column; agent feedback reporting stays disabled.
 
 The released history identified by `114_QueuedTurnInputIndexJsonValid` retains upstream migrations
 92 through 98 at fork IDs 114 through 120. Its continuation appends `121_AuthConnectDevices` and
-`122_AuthConnectDeniedRequests`, then shares mainline migrations 123 through 214. The loader selects
+`122_AuthConnectDeniedRequests`, then shares mainline migrations 123 through 215. The loader selects
 the entire sequence from migration 114 and validates every recorded identity against that sequence;
 mixing the two sequences fails before writes. Existing journal rows remain unchanged, including
 when an interrupted upgrade resumes after 121. Histories ending before 114 follow the mainline
 sequence because their recorded identities and schema are shared.
+
+Both histories run upstream migration 191 as `215_SubagentThreadIndex`. It indexes
+`orchestration_v2_projection_subagents` by `(subagent_id, thread_id)`. Startup, pending checks
+and database reporting use fork head 215. Fork ID 191 belongs to `RemoteDelegatedTaskIndex`,
+so the loader rejects `191_SubagentThreadIndex` before writes. The CLI displays the loader's
+diagnostic for unsupported histories.
 
 Startup runs each pending migration in its own transaction and logs the started, per-migration
 progress and finished lines the desktop readiness check reads. A failure rolls back only the failing
@@ -107,17 +113,17 @@ with retained project and authority rows, reopens without new migrations, repeat
 through an independent runner and rejects an upstream-numbered 70 journal before writes.
 
 `ForkMigrationUpstream81To108.test.ts` continues a populated fork 104 file database through 105 to
-214 with retained thread, attachment, pairing enrollment class and authority rows and the desktop
+215 with retained thread, attachment, pairing enrollment class and authority rows and the desktop
 migration log lines. It reopens through the production initializer with nothing pending, repeats the
-continuation through an independent runner, rejects upstream-numbered 81, 90, 104 and 105 rows before
-writes, and proves that a failure inside 105 to 214 rolls back only that migration before a rerun
+continuation through an independent runner, rejects upstream-numbered 81, 90, 104, 105 and 191 rows before
+writes, and proves that a failure inside 105 to 215 rolls back only that migration before a rerun
 completes. The upstream 75, 81, 85 to 87, 94 to 96, 102 and 103 migration tests run at their fork
 identities.
 
-The same test file continues the history with deferred Connect migrations from 114, 120 and 121,
-preserves its journal, thread, attachment and revoked authority rows, and reopens through the
-production initializer and an independent runner. It rejects mixed histories before schema or
-journal writes.
+The same test file continues the history with deferred Connect migrations from 114, 120 and 121
+and both histories from 169 and 214. It checks the index column order, preserves the journal,
+thread, attachment and revoked authority rows, and reopens through the production initializer
+and an independent runner. It rejects mixed histories before schema or journal writes.
 
 `ForkMigrationReviewGuides.test.ts` exercises the 83-to-84 continuation through an independent runner, verifies retained thread, attachment and authority data, uses the production review-guide repository, and checks transactional rollback, retry and reopen. These synthetic source proofs do not establish live database or deployment acceptance.
 
@@ -155,14 +161,9 @@ every legacy v1 event and command receipt, including those of fully imported thr
 receipt scan and imported-thread deletion are absent. Thread deletion keeps attachment files
 still referenced by the legacy transcript (`ResourceCleanupService.cleanupUnretainedAttachments`).
 
-A runtime built before migration 87 rejects the 87 through 92 journal identities on reopen, a
-runtime built before migration 93 rejects 93 through 96, a runtime built before migration 97
-rejects 97 through 103, a runtime built before migration 104 rejects 104, and a runtime built
-before migration 105 rejects 105 through 132 on reopen, and a runtime built before migration 133
-rejects 133 through 214. A build at 159 rejects migrations 160 through 214. A build at 169 rejects migrations 170 through 214. A build at 197 rejects migrations 198 through 214. A build at 210 rejects migrations 211 through 214. Rolling back across 105, 133, 160, 170, 198 or 211 means restoring the `statev2.sqlite`
-snapshot taken before the upgrade.
-Binary rollback across this intake therefore needs the matching pre-upgrade `statev2.sqlite`
-copy or the retained `state.sqlite` reconciliation path below.
+Earlier builds reject journal identities beyond their migration head. A build at 214 rejects
+`215_SubagentThreadIndex`. To roll back to an earlier build, restore its matching pre-upgrade
+`statev2.sqlite` snapshot or reconcile the retained `state.sqlite` as described below.
 
 Before rollback, stop v2 and preserve its database and compatible artifacts. Reconcile grants and
 revocations in the database selected by the older runtime before admitting clients, so an old

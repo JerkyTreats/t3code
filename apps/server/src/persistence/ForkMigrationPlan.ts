@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as CliError from "effect/cli/CliError";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -198,6 +199,7 @@ import UpstreamMigration0187 from "./Migrations/187_RunningNativeSubagentIndex.t
 import UpstreamMigration0188 from "./Migrations/188_RefreshMultilineInlineCodeSearchText.ts";
 import UpstreamMigration0189 from "./Migrations/189_SharedSessionSubagentIndexes.ts";
 import UpstreamMigration0190 from "./Migrations/190_LaunchNotices.ts";
+import UpstreamMigration0191 from "./Migrations/191_SubagentThreadIndex.ts";
 import UpstreamMigration0145 from "./Migrations/145_SubagentResultTransferIndex.ts";
 
 import Migration0083 from "./Migrations/083_RetireBoardAndCollective.ts";
@@ -327,7 +329,7 @@ export const migrationEntries = [
   [130, "WorktreePathKeyIndex", UpstreamMigration0106],
   [131, "DeferredSlashCommandIndex", UpstreamMigration0107],
   [132, "AgentFeedback", UpstreamMigration0108],
-  // Upstream 109 through 190 keep their source order after fork 132 (constant +24 offset).
+  // Upstream 109 through 191 keep their source order after fork 132 (constant +24 offset).
   [133, "IssueTrackerAccounts", UpstreamMigration0109],
   [134, "Workflows", UpstreamMigration0110],
   [135, "SupersededRunAttemptIndex", UpstreamMigration0111],
@@ -410,6 +412,7 @@ export const migrationEntries = [
   [212, "RefreshMultilineInlineCodeSearchText", UpstreamMigration0188],
   [213, "SharedSessionSubagentIndexes", UpstreamMigration0189],
   [214, "LaunchNotices", UpstreamMigration0190],
+  [215, "SubagentThreadIndex", UpstreamMigration0191],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -469,6 +472,13 @@ const historicalNames = new Map<number, string>([
   [49, "CollectiveFanoutRuns"],
   [70, "ApplicationBoardEventSequenceIndex"],
 ]);
+
+class UnsupportedMigrationHistoryError extends Migrator.MigrationError {
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
 /** Selects and validates one complete fork lineage before the upstream runner admits any writes. */
 export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoader")(function* (
   throughId?: number,
@@ -488,7 +498,7 @@ export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoa
   );
   const hasJournal = tables.some(({ name }) => name === "effect_sql_migrations");
   if (!hasJournal && tables.length > 0) {
-    return yield* new Migrator.MigrationError({
+    return yield* new UnsupportedMigrationHistoryError({
       kind: "Failed",
       message: "Unsupported fork migration lineage: populated database without a migration journal",
     });
@@ -519,7 +529,7 @@ export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoa
       currentNames.get(row.migrationId) !== row.name &&
       historicalNames.get(row.migrationId) !== row.name
     ) {
-      return yield* new Migrator.MigrationError({
+      return yield* new UnsupportedMigrationHistoryError({
         kind: "Failed",
         message: `Unsupported fork migration identity at ${row.migrationId}: ${row.name}`,
       });
@@ -533,7 +543,7 @@ export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoa
     if (row.name === currentNames.get(row.migrationId)) {
       canonicalSuffixStarted = true;
     } else if (canonicalSuffixStarted) {
-      return yield* new Migrator.MigrationError({
+      return yield* new UnsupportedMigrationHistoryError({
         kind: "Failed",
         message: `Unsupported fork migration lineage at ${row.migrationId}: historical identity after canonical suffix`,
       });
@@ -543,7 +553,7 @@ export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoa
     ({ migrationId }) => migrationId >= 46 && migrationId <= 49,
   );
   if (retiredEntries.length !== 0 && retiredEntries.length !== 4) {
-    return yield* new Migrator.MigrationError({
+    return yield* new UnsupportedMigrationHistoryError({
       kind: "Failed",
       message: "Unsupported fork migration lineage: incomplete retired 46 through 49 group",
     });
@@ -556,7 +566,7 @@ export const makeMigrationLoader = Effect.fn("ForkMigrationPlan.makeMigrationLoa
   for (const [id] of migrationManifest) {
     if (id === 35 && reconciledV0028History) continue;
     if (id <= latest && !applied.has(id)) {
-      return yield* new Migrator.MigrationError({
+      return yield* new UnsupportedMigrationHistoryError({
         kind: "Failed",
         message: `Incomplete fork migration history: missing ${id}`,
       });

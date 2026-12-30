@@ -1,10 +1,32 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as CliError from "effect/cli/CliError";
 import * as SqlClient from "effect/sql/SqlClient";
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
-import { runMigrations } from "./Migrations.ts";
+import { BUILD_MIGRATION_HEAD, runMigrations } from "./Migrations.ts";
+
+it.effect("reports a newer journal identity to the CLI and permits a lower partial target", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations();
+    assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 68 }), []);
+    const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
+    yield* sql`
+      INSERT INTO effect_sql_migrations (migration_id, name)
+      VALUES (${newerMigrationId}, 'NewerV2Migration')
+    `;
+
+    const failure = yield* Effect.flip(runMigrations());
+    assert.equal(failure._tag, "MigrationError");
+    assert.equal(
+      failure.message,
+      `Unsupported fork migration identity at ${newerMigrationId}: NewerV2Migration`,
+    );
+    assert.equal(CliError.getUserMessage(failure), failure.message);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
 
 it.effect("seeks one webhook task's claimed deliveries in delivery order", () =>
   Effect.gen(function* () {

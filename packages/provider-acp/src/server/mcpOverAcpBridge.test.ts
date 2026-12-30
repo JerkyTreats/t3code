@@ -5,7 +5,7 @@ import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
-import { makeAcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
+import { makeAcpMcpOverAcpBridge, toAcpRequestError } from "./mcpOverAcpBridge.ts";
 
 describe("AcpMcpOverAcpBridge", () => {
   it.effect("forwards authenticated MCP requests and closes the negotiated session", () =>
@@ -427,6 +427,80 @@ describe("AcpMcpOverAcpBridge", () => {
         "http://synthetic/root",
         "http://synthetic/root",
       ]);
+    }),
+  );
+
+  it.effect("preserves JSON-RPC error codes, messages, and data through ACP serialization", () =>
+    Effect.gen(function* () {
+      const bridge = yield* makeAcpMcpOverAcpBridge({
+        servers: [
+          {
+            name: "t3-code",
+            endpoint: "http://127.0.0.1:1/mcp",
+            authorizationHeader: "Bearer bridge-test",
+          },
+        ],
+        allocateConnectionId: Effect.succeed("connection-1"),
+        fetchImplementation: async (_url, init) => {
+          const request = JSON.parse(String(init?.body)) as { id?: unknown; method?: string };
+          if (request.method === "unknown/method") {
+            return Response.json(
+              {
+                jsonrpc: "2.0",
+                id: request.id,
+                error: {
+                  code: -32601,
+                  message: "Method not found: unknown/method",
+                  data: { retry: false },
+                },
+              },
+              { status: 404 },
+            );
+          }
+          if (request.method === "bad/params") {
+            return Response.json(
+              {
+                jsonrpc: "2.0",
+                id: request.id,
+                error: {
+                  code: -32602,
+                  message: "Invalid params",
+                  data: { field: "name" },
+                },
+              },
+              { status: 200 },
+            );
+          }
+          return Response.json({ error: "invalid_mcp_credential" }, { status: 401 });
+        },
+      });
+      const { connectionId } = yield* bridge.connect({ serverId: "t3-code" });
+
+      const rpcFailure = yield* bridge
+        .message({ connectionId, method: "unknown/method" })
+        .pipe(Effect.flip);
+      expect(toAcpRequestError(rpcFailure).toProtocolError()).toEqual({
+        code: -32601,
+        message: "Method not found: unknown/method",
+        data: { retry: false },
+      });
+
+      const okRpcFailure = yield* bridge
+        .message({ connectionId, method: "bad/params" })
+        .pipe(Effect.flip);
+      expect(toAcpRequestError(okRpcFailure).toProtocolError()).toEqual({
+        code: -32602,
+        message: "Invalid params",
+        data: { field: "name" },
+      });
+
+      const httpFailure = yield* bridge
+        .message({ connectionId, method: "tools/list" })
+        .pipe(Effect.flip);
+      expect(toAcpRequestError(httpFailure).toProtocolError()).toEqual({
+        code: -32603,
+        message: "T3 Code MCP endpoint responded with HTTP 401.",
+      });
     }),
   );
 });

@@ -1,3 +1,4 @@
+import { decodeGitRemotePathSeparators } from "@t3tools/shared/git";
 import type * as SourceControlProvider from "../SourceControlProvider.ts";
 
 export interface GitLabRepositoryTarget {
@@ -23,7 +24,7 @@ export function gitLabRepositoryTargetFromOrigin(
   }
 
   try {
-    const url = new URL(remoteUrl);
+    const url = new URL(decodeGitRemotePathSeparators(remoteUrl));
     const repository = url.pathname.replace(/^\/+|\/+$/gu, "").replace(/\.git$/iu, "");
     return url.host.length > 0 && repository.includes("/") ? { host: url.host, repository } : null;
   } catch {

@@ -155,7 +155,7 @@ layer("GitLabCli.layer", (it) => {
         cwd: "/repo",
         host: "gitlab.example.test",
         repository: "fork/project",
-        reference: "42",
+        reference: "#42\u00a0",
       });
 
       assert.deepStrictEqual(result, {

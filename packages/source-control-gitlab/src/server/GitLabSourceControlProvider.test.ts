@@ -63,33 +63,36 @@ it.effect("binds repository lookup to the explicit GitLab endpoint", () =>
   }),
 );
 
-it.effect("lists GitLab MRs through provider-neutral input names", () =>
-  Effect.gen(function* () {
-    let listInput: Parameters<GitLabCli.GitLabCli["Service"]["listMergeRequests"]>[0] | null = null;
-    const provider = yield* makeProvider({
-      listMergeRequests: (input) => {
-        listInput = input;
-        return Effect.succeed([]);
-      },
-    });
+it.effect.each([originContext.remoteUrl, "ssh://git@gitlab.com/fork%2Fproject.git"])(
+  "lists GitLab MRs through provider-neutral input names for %s",
+  (remoteUrl) =>
+    Effect.gen(function* () {
+      let listInput: Parameters<GitLabCli.GitLabCli["Service"]["listMergeRequests"]>[0] | null =
+        null;
+      const provider = yield* makeProvider({
+        listMergeRequests: (input) => {
+          listInput = input;
+          return Effect.succeed([]);
+        },
+      });
 
-    yield* provider.listChangeRequests({
-      cwd: "/repo",
-      context: originContext,
-      headSelector: "feature/provider",
-      state: "all",
-      limit: 10,
-    });
+      yield* provider.listChangeRequests({
+        cwd: "/repo",
+        context: { ...originContext, remoteUrl },
+        headSelector: "feature/provider",
+        state: "all",
+        limit: 10,
+      });
 
-    assert.deepStrictEqual(listInput, {
-      cwd: "/repo",
-      host: "gitlab.com",
-      repository: "fork/project",
-      headSelector: "feature/provider",
-      state: "all",
-      limit: 10,
-    });
-  }),
+      assert.deepStrictEqual(listInput, {
+        cwd: "/repo",
+        host: "gitlab.com",
+        repository: "fork/project",
+        headSelector: "feature/provider",
+        state: "all",
+        limit: 10,
+      });
+    }),
 );
 
 it.effect("pins GitLab lookup and checkout to origin when another remote may be present", () =>

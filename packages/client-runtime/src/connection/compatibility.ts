@@ -9,6 +9,7 @@ import {
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts/environment";
 
+import { supportsServerUpdate } from "../fork/runtimeUpdate.ts";
 import { ConnectionBlockedError } from "./model.ts";
 
 export function orchestrationProtocolCompatibilityError(
@@ -31,16 +32,8 @@ export function orchestrationProtocolCompatibilityError(
         ...translatableDetail(
           msg`This client requires a newer server. Update T3 Code on ${{ host: descriptor.label }} to connect.`,
         ),
-        ...(canSelfUpdate(descriptor) ? { serverUpdateRequired: true } : {}),
+        ...(supportsServerUpdate(descriptor.capabilities) ? { serverUpdateRequired: true } : {}),
       });
-}
-
-function canSelfUpdate(descriptor: ExecutionEnvironmentDescriptor): boolean {
-  const { serverSelfUpdate, desktopAppUpdate } = descriptor.capabilities;
-  return (
-    serverSelfUpdate !== undefined &&
-    (serverSelfUpdate !== "desktop-managed" || desktopAppUpdate === true)
-  );
 }
 
 export function appendOrchestrationProtocol(socketUrl: string): string {

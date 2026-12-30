@@ -37,7 +37,11 @@ const descriptor = (protocol: number | undefined, serverVersion: string) =>
     platform: { os: "darwin", arch: "arm64" },
     serverVersion,
     ...(protocol === undefined ? {} : { orchestrationProtocolVersion: protocol }),
-    capabilities: { repositoryIdentity: true, serverSelfUpdate: "boot-service" },
+    capabilities: {
+      repositoryIdentity: true,
+      serverSelfUpdate: "desktop-managed",
+      desktopAppUpdate: true,
+    },
   }) satisfies ExecutionEnvironmentDescriptor;
 
 const RpcRequest = Schema.TaggedStruct("Request", {
@@ -112,7 +116,7 @@ class OutdatedHostSocket {
           requestId: message.id,
           exit: {
             _tag: "Success",
-            value: { targetVersion: "0.0.46", method: "boot-service", updateId: "update-1" },
+            value: { targetVersion: "0.0.46", method: "desktop-app" },
           },
         }),
       }),
@@ -238,17 +242,17 @@ describe("updateOutdatedHost", () => {
     }),
   );
 
-  it.effect("resumes an outdated host update after progress transport loss", () =>
+  it.effect("requires a terminal desktop response before resuming an outdated host update", () =>
     Effect.gen(function* () {
       const blocked = orchestrationProtocolCompatibilityError(descriptor(undefined, "0.0.45"));
       expect(blocked).toMatchObject({ serverUpdateRequired: true });
 
       const sockets: Array<OutdatedHostSocket> = [];
+      const initial = descriptor(undefined, "0.0.45");
       let served: ExecutionEnvironmentDescriptor = {
-        ...descriptor(undefined, "0.0.45"),
+        ...initial,
         capabilities: {
-          repositoryIdentity: true,
-          serverSelfUpdate: "boot-service",
+          ...initial.capabilities,
           serverSelfUpdateProgress: true,
         },
       };
@@ -333,15 +337,16 @@ describe("updateOutdatedHost", () => {
             }),
           ),
         ),
+        Effect.exit,
       );
 
       expect(sockets[0]?.url).not.toContain("orchestrationProtocol");
       expect(sockets[0]?.requests.map((request) => request.tag)).toEqual([
         WS_METHODS.serverUpdateServerWithProgress,
       ]);
-      expect(stages).toEqual(["downloading", "resuming"]);
-      expect(result.targetVersion).toBe("0.0.46");
-      expect(calls).toEqual(["compatibility:clear"]);
+      expect(stages).toEqual(["downloading"]);
+      expect(result._tag).toBe("Failure");
+      expect(calls).toEqual([]);
     }),
   );
 });

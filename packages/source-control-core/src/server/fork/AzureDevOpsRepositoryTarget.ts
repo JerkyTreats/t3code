@@ -1,3 +1,4 @@
+import { decodeGitRemotePathSeparators } from "@t3tools/shared/git";
 import type * as SourceControlProvider from "../SourceControlProvider.ts";
 
 export interface AzureDevOpsRepositoryTarget {
@@ -130,7 +131,7 @@ function parseAzureDevOpsRemoteUrl(remoteUrl: string): AzureDevOpsRepositoryTarg
   }
 
   try {
-    const url = new URL(normalizedRemoteUrl);
+    const url = new URL(decodeGitRemotePathSeparators(normalizedRemoteUrl));
     const path = url.pathname.split("/").filter((segment) => segment.length > 0);
     if (path[0]?.toLowerCase() === "v3" && path[1] && path[2] && path[3]) {
       if (url.protocol !== "ssh:" || url.port.length > 0) return null;

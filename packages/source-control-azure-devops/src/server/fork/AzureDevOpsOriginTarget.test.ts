@@ -169,7 +169,10 @@ it.effect("rejects Azure DevOps PR creation without an exact origin context", ()
   }),
 );
 
-it.effect("pins Azure default branch lookup to origin", () =>
+it.effect.each([
+  originContext.remoteUrl,
+  "ssh://git@ssh.dev.azure.com/v3/fork/project%2Frepository.git",
+])("pins Azure default branch lookup to origin %s", (remoteUrl) =>
   Effect.gen(function* () {
     let defaultBranchInput:
       | Parameters<AzureDevOpsCli.AzureDevOpsCli["Service"]["getDefaultBranch"]>[0]
@@ -183,7 +186,7 @@ it.effect("pins Azure default branch lookup to origin", () =>
 
     const defaultBranch = yield* provider.getDefaultBranch({
       cwd: "/repo",
-      context: originContext,
+      context: { ...originContext, remoteUrl },
     });
 
     assert.strictEqual(defaultBranch, "main");

@@ -122,7 +122,7 @@ it.effect("lists a nested-group fork's merge requests by source branch and names
 // source project only by `source_project_id`, never by a `source_project` path.
 it.effect("names a fork merge request's source project from real glab list output", () =>
   Effect.gen(function* () {
-    const branch = "feature/fork-work";
+    const branch = "feature/fork-work\u00a0";
     const mergeRequest = (iid: number, sourceProjectId: number) => ({
       id: 9000 + iid,
       iid,
@@ -154,7 +154,10 @@ it.effect("names a fork merge request's source project from real glab list outpu
               process: {
                 run: (input) =>
                   Effect.sync(() => {
-                    if (input.args[0] !== "api") return TestSourceControlHost.processOutput(output);
+                    if (input.args[0] !== "api") {
+                      expect(input.args).toContain(branch);
+                      return TestSourceControlHost.processOutput(output);
+                    }
                     apiCalls.push(input.args);
                     return TestSourceControlHost.processOutput(
                       input.args[3] === "projects/101"

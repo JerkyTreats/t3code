@@ -14,6 +14,7 @@ import {
   type ParsedChangeRequestUrl,
   projectChangeRequestHost,
 } from "@t3tools/source-control-core/shared/definition";
+import { decodeGitRemotePathSeparators } from "@t3tools/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { parseUrl } from "@t3tools/shared/url";
 import * as Effect from "effect/Effect";
@@ -158,7 +159,9 @@ export function parseBitbucketDataCenterOriginRemote(
   if (isSshRemoteUrl(trimmed)) {
     const hostname = parseGitRemoteHost(trimmed)?.hostname.toLowerCase();
     if (!hostname) return null;
-    const url = /^ssh:\/\//iu.test(trimmed) ? parseUrl(trimmed) : null;
+    const url = /^ssh:\/\//iu.test(trimmed)
+      ? parseUrl(decodeGitRemotePathSeparators(trimmed))
+      : null;
     const colon = trimmed.indexOf(":");
     const path = url === null ? (colon > 0 ? trimmed.slice(colon + 1) : null) : url.pathname;
     const repository = path === null ? null : parseTwoSegmentPath(path);
@@ -338,6 +341,7 @@ export const definition = defineSourceControl({
   kind: KIND,
   label: "Bitbucket Data Center",
   pickerLabel: "Bitbucket Data Center",
+  edition: "Data Center",
   icon,
   searchKeywords: ["stash", "bitbucket server", "self-hosted"],
   changeRequest: {

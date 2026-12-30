@@ -548,6 +548,7 @@ layer("fork migration continuation", (it) => {
           [212, "RefreshMultilineInlineCodeSearchText"],
           [213, "SharedSessionSubagentIndexes"],
           [214, "LaunchNotices"],
+          [215, "SubagentThreadIndex"],
         ],
       );
 

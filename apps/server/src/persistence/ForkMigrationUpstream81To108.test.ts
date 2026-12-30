@@ -1,5 +1,4 @@
-// Upstream migrations 81 through 108 execute as fork identities 105 through 132, and 109 through
-// 173 as 133 through 197 (PERSIST.D1, D3, D5).
+// Mainline maps upstream 81 through 191 to fork 105 through 215 (PERSIST.D1, D3, D5).
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -73,7 +72,7 @@ const appended = [
   [132, "AgentFeedback"],
 ] as const;
 
-// Upstream 109 through 173 continue at fork 133 through 197 in both lineages.
+// Upstream 109 through 191 continue at fork 133 through 215 in both lineages.
 const continued = [
   [133, "IssueTrackerAccounts"],
   [134, "Workflows"],
@@ -157,6 +156,7 @@ const continued = [
   [212, "RefreshMultilineInlineCodeSearchText"],
   [213, "SharedSessionSubagentIndexes"],
   [214, "LaunchNotices"],
+  [215, "SubagentThreadIndex"],
 ] as const;
 
 const seedRetainedData = Effect.fn("seedUpstream81To108RetainedData")(function* () {
@@ -217,15 +217,15 @@ const schemaNames = Effect.fn("readSchemaNames")(function* () {
   return new Set(rows.map((row) => row.name));
 });
 
-it("appends upstream 81 through 190 in source order after fork 104 as the fork head", () => {
+it("appends upstream 81 through 191 in source order after fork 104 as the fork head", () => {
   const ids = migrationManifest.map(([id]) => id);
   const start = ids.indexOf(105);
   assert.deepStrictEqual(migrationManifest.slice(start), [...appended, ...continued]);
   assert.equal(ids.indexOf(104) + 1, start);
-  assert.equal(Math.max(...ids), 214);
+  assert.equal(Math.max(...ids), 215);
 });
 
-it.effect("continues fork 104 through 214, retains data, and reopens without new migrations", () =>
+it.effect("continues fork 104 through 215, retains data, and reopens without new migrations", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -296,7 +296,7 @@ it.effect("continues fork 104 through 214, retains data, and reopens without new
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("carries 105 through 214 through a replacement migration runner", () =>
+it.effect("carries 105 through 215 through a replacement migration runner", () =>
   Effect.gen(function* () {
     const independentRunner = Migrator.make({});
     yield* independentRunner({ loader: makeMigrationLoader(104) });
@@ -315,6 +315,8 @@ it.effect.each([
   { throughId: 121, deferred: true },
   { throughId: 169, deferred: true },
   { throughId: 169, deferred: false },
+  { throughId: 214, deferred: true },
+  { throughId: 214, deferred: false },
 ])(
   "continues from $throughId with deferred Connect migrations $deferred without rewriting the journal",
   ({ throughId, deferred }) =>
@@ -339,7 +341,7 @@ it.effect.each([
               ),
             ),
           });
-        if (throughId === 169) yield* runMigrations({ toMigrationInclusive: throughId });
+        if (throughId >= 123) yield* runMigrations({ toMigrationInclusive: throughId });
         return {
           retained: yield* readRetainedData(),
           journal: yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
@@ -360,6 +362,13 @@ it.effect.each([
         assert.deepStrictEqual(
           yield* sql`SELECT * FROM effect_sql_migrations WHERE migration_id <= ${throughId} ORDER BY migration_id`,
           before.journal,
+        );
+        assert.deepStrictEqual(
+          yield* sql`
+            SELECT name FROM pragma_index_info('orchestration_v2_projection_subagents_id_thread_idx')
+            ORDER BY seqno
+          `,
+          [{ name: "subagent_id" }, { name: "thread_id" }],
         );
         const names = yield* schemaNames();
         for (const added of [
@@ -412,6 +421,7 @@ it.effect.each([
   { id: 90, name: "AuthConnectDevices" },
   { id: 104, name: "ProjectionProjectsTrackedFolders" },
   { id: 105, name: "TaskFolders" },
+  { id: 191, name: "SubagentThreadIndex" },
 ])("rejects an upstream-numbered $id journal row before writes", ({ id, name }) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -429,7 +439,7 @@ it.effect.each([
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect("rolls back only the failing migration in 105 through 214 and resumes after it", () =>
+it.effect("rolls back only the failing migration in 105 through 215 and resumes after it", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
