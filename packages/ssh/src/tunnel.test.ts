@@ -1225,11 +1225,16 @@ server.listen(Number(flag("--port") ?? 0), host, () => {
           `${home}/.t3`,
         ]),
       );
-      const externalPort = Number(
-        Option.getOrThrow(
-          yield* external.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead),
-        ),
+      const firstLine = yield* external.stdout.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.runHead,
       );
+      if (Option.isNone(firstLine)) {
+        const detail = yield* external.stderr.pipe(Stream.decodeText(), Stream.mkString);
+        return yield* Effect.die(new Error(`IPv6 fixture failed to start: ${detail}`));
+      }
+      const externalPort = Number(firstLine.value);
 
       const result = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, {
         nodeScriptPath: fakeServer,

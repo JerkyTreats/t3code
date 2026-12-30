@@ -535,7 +535,7 @@ export function selectHistory(input: {
   for (let index = messages.length - 1; index >= 0; index--) {
     if (!isTurn(messages[index]!)) tryAdd(index);
   }
-  const omittedItemIds: Array<string> = [];
+  const omittedItemIds: Array<OrchestrationV2HistoricalMessage["itemId"]> = [];
   let newlyOmittedCount = 0;
   let hasPriorPartialOmission = false;
   for (let index = 0; index < messages.length; index++) {

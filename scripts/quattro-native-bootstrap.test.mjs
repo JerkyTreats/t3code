@@ -568,15 +568,21 @@ describe("Quattro production host file installer", () => {
     }));
 
   it.skipIf(missingNativeTools.length > 0)("passes native shell and systemd validation", () =>
-    withFixture(async ({ input, paths }) => {
+    withFixture(async ({ root, input, paths }) => {
       await installQuattroNative(input);
       assert.equal(NodeChildProcess.spawnSync("bash", ["-n", paths.launcherPath]).status, 0);
       assert.equal(NodeChildProcess.spawnSync("bash", ["-n", paths.verifierPath]).status, 0);
-      assert.equal(
-        NodeChildProcess.spawnSync("systemd-analyze", ["--user", "verify", paths.servicePath])
-          .status,
-        0,
+      const runtime = NodePath.join(root, "user-runtime");
+      await NodeFSP.mkdir(runtime, { mode: 0o700 });
+      const verification = NodeChildProcess.spawnSync(
+        "systemd-analyze",
+        ["--user", "verify", paths.servicePath],
+        {
+          encoding: "utf8",
+          env: { ...process.env, ...input.environment, XDG_RUNTIME_DIR: runtime },
+        },
       );
+      assert.equal(verification.status, 0, verification.stderr);
     }),
   );
 });
