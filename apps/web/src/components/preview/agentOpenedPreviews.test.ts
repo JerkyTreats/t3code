@@ -36,6 +36,7 @@ import {
 
 vi.mock("../../state/entities", () => ({
   readEnvironmentSupportsServerBrowser: () => true,
+  readEnvironmentHasDesktopBrowser: () => false,
 }));
 
 const ref = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-1"));

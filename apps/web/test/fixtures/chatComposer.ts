@@ -47,6 +47,8 @@ export function attachment(id: string): ComposerImageAttachment {
 export function props(overrides: Partial<ChatComposerProps> = {}): ChatComposerProps {
   return {
     onPromptEdit: vi.fn(),
+    embedded: false,
+    scriptKeybindings: [],
     canOperateThread: true,
     activeProjectId: null,
     threadPullRequests: undefined,

@@ -38,7 +38,10 @@ import {
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
-import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
+import {
+  readEnvironmentHasDesktopBrowser,
+  readEnvironmentSupportsServerBrowser,
+} from "../../state/entities";
 import { previewEnvironment } from "../../state/preview";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { environmentSummaries } from "../../state/presentation";
@@ -203,6 +206,7 @@ function followThread(
           !rendersServerTabNatively(
             threadRef.environmentId,
             appAtomRegistry.get(primaryEnvironmentIdAtom),
+            readEnvironmentHasDesktopBrowser(threadRef.environmentId),
             session,
           ) ||
           !isOffscreen?.(rightPanelHostRef(threadRef))
