@@ -85,7 +85,23 @@ import {
   compileGlobalAgentInstructions,
   type CompiledGlobalAgentInstructions,
 } from "@t3tools/provider-core/server/globalAgentInstructions";
+import { getBundledSkillDigest } from "@t3tools/provider-core/server/bundledSkills";
+import type { GlobalRuleNativeShadowStatus } from "@t3tools/contracts/globalAgentInstructions";
+import {
+  isProviderWorkspaceSnapshotCurrent,
+  isProviderWorkspaceSnapshotPending,
+} from "@t3tools/contracts/server";
+import type { ServerSettings as ServerSettingsData } from "@t3tools/contracts/settings";
+import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agentTools";
+import * as Path from "effect/Path";
+import * as BundledSkillsService from "../globalAgentInstructions/BundledSkillsService.ts";
+import {
+  collectGlobalRuleOverlapTerms,
+  scanNativeInstructionFiles,
+  type NativeInstructionProvider,
+} from "../globalAgentInstructions/GlobalAgentInstructionsService.ts";
 import * as GlobalRuleSnapshotStore from "../globalAgentInstructions/GlobalRuleSnapshotStore.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -580,11 +596,188 @@ export const layerWithOptions = (
       const globalRuleSnapshots = yield* Effect.serviceOption(
         GlobalRuleSnapshotStore.GlobalRuleSnapshotStore,
       );
+      const bundledSkills = yield* Effect.serviceOption(BundledSkillsService.BundledSkillsService);
+      const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+      const pathService = yield* Effect.serviceOption(Path.Path);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
+      interface ShadowProvenanceInfo {
+        readonly status: GlobalRuleNativeShadowStatus;
+        readonly reasons: ReadonlyArray<string>;
+      }
+      // Bounded maps keyed by `<threadOrProviderThreadId>:<bundleDigest>` prevent deferred reloads
+      // from inheriting a newer bundle's shadow status and bound service-lifetime memory (#1, #8).
+      const MAX_SHADOW_CACHE_ENTRIES = 512;
+      const MAX_STAMPED_TURNS = 1_024;
+      const preparedShadowByThreadBundle = new Map<string, ShadowProvenanceInfo>();
+      const preparedShadowByProviderThreadBundle = new Map<string, ShadowProvenanceInfo>();
+      const stampedProviderTurnIds = new Set<ProviderTurnId>();
+      const setBoundedMap = <K, V>(map: Map<K, V>, key: K, value: V, maxSize: number) => {
+        if (map.has(key)) map.delete(key);
+        else if (map.size >= maxSize) {
+          const oldest = map.keys().next().value;
+          if (oldest !== undefined) map.delete(oldest);
+        }
+        map.set(key, value);
+      };
+      const markTurnStamped = (turnId: ProviderTurnId): boolean => {
+        if (stampedProviderTurnIds.has(turnId)) return false;
+        if (stampedProviderTurnIds.size >= MAX_STAMPED_TURNS) {
+          const oldest = stampedProviderTurnIds.values().next().value;
+          if (oldest !== undefined) stampedProviderTurnIds.delete(oldest);
+        }
+        stampedProviderTurnIds.add(turnId);
+        return true;
+      };
+
+      const UNSCANNED_SKILL_DRIVERS = new Set(["muse", "kiro", "grok"]);
+      const nativeInstructionProviderForDriver = (
+        driver: string,
+      ): NativeInstructionProvider | undefined => {
+        if (driver === "claudeAgent") return "claude";
+        if (driver === "codex") return "codex";
+        if (driver === "antigravity") return "gemini";
+        return undefined;
+      };
+
+      const resolveCustomConfigDirForInstance = (
+        settings: ServerSettingsData,
+        providerInstanceId: ProviderInstanceId,
+        driver: string,
+      ): string | undefined => {
+        const instance = settings.providerInstances[providerInstanceId];
+        const envValue = (name: string): string | undefined => {
+          const entry = instance?.environment?.find((item) => item.name === name);
+          return typeof entry?.value === "string" && entry.value.trim().length > 0
+            ? entry.value.trim()
+            : undefined;
+        };
+        const configObj =
+          instance?.config !== null &&
+          typeof instance?.config === "object" &&
+          !Array.isArray(instance.config)
+            ? (instance.config as Record<string, unknown>)
+            : undefined;
+        const configString = (key: string): string | undefined => {
+          const val = configObj?.[key];
+          return typeof val === "string" && val.trim().length > 0 ? val.trim() : undefined;
+        };
+        if (driver === "codex") {
+          return envValue("CODEX_HOME") ?? configString("homePath");
+        }
+        if (driver === "claudeAgent") {
+          return envValue("CLAUDE_CONFIG_DIR") ?? configString("configDir");
+        }
+        if (driver === "antigravity") {
+          return envValue("GEMINI_HOME") ?? configString("homePath");
+        }
+        return undefined;
+      };
+
+      const computeTurnShadowProvenance = Effect.fn(
+        "ProviderSessionManagerV2.computeTurnShadowProvenance",
+      )(function* (input: {
+        readonly compiled: CompiledGlobalAgentInstructions;
+        readonly appThread: OrchestrationV2AppThread;
+        readonly settings: ServerSettingsData;
+        readonly providerInstanceId: ProviderInstanceId;
+        readonly driver: string;
+        readonly cwd: string;
+      }): Effect.fn.Return<ShadowProvenanceInfo> {
+        if (input.compiled.activeRules.length === 0) {
+          return { status: "clean", reasons: [] };
+        }
+        const reasons: Array<string> = [];
+        let hasUnknownGap = false;
+
+        // 1. Native user instruction file for THIS turn's driver & configured home only (#4, #5).
+        const instructionProvider = nativeInstructionProviderForDriver(input.driver);
+        if (instructionProvider === undefined || Option.isNone(pathService)) {
+          hasUnknownGap = true;
+        } else {
+          const terms = collectGlobalRuleOverlapTerms(input.compiled.activeRules);
+          const customConfigDir = resolveCustomConfigDirForInstance(
+            input.settings,
+            input.providerInstanceId,
+            input.driver,
+          );
+          const fileScan = yield* scanNativeInstructionFiles(fileSystem, pathService.value, terms, {
+            providerFilter: instructionProvider,
+            ...(customConfigDir === undefined ? {} : { customConfigDir }),
+          });
+          if (fileScan.hasReadError) {
+            hasUnknownGap = true;
+          }
+          for (const finding of fileScan.findings) {
+            reasons.push(`file:${finding.fileName}`);
+          }
+        }
+
+        // 2. Native provider skills for any rule referencing a bundledSkillId (#6, #7).
+        const requiredSkillIds = new Set(
+          input.compiled.activeRules
+            .map((rule) => rule.bundledSkillId?.toLowerCase())
+            .filter((id): id is string => id !== undefined),
+        );
+        if (requiredSkillIds.size > 0) {
+          if (UNSCANNED_SKILL_DRIVERS.has(input.driver) || Option.isNone(providerRegistry)) {
+            hasUnknownGap = true;
+          } else {
+            const providers = yield* providerRegistry.value.getProviders.pipe(
+              Effect.orElseSucceed(() => null),
+            );
+            const provider = providers?.find(
+              (entry) => entry.instanceId === input.providerInstanceId,
+            );
+            if (provider === undefined) {
+              hasUnknownGap = true;
+            } else {
+              const nowMs = yield* Clock.currentTimeMillis;
+              const workspace = provider.workspaceSnapshots?.find(
+                (entry) => entry.cwd === input.cwd,
+              );
+              // Require a fresh, non-fallback, non-pending workspace scan to declare `clean` (#6).
+              const workspaceComplete =
+                workspace !== undefined &&
+                workspace.fallbackCwd === undefined &&
+                !isProviderWorkspaceSnapshotPending(workspace) &&
+                isProviderWorkspaceSnapshotCurrent(workspace, nowMs);
+              if (!workspaceComplete) {
+                hasUnknownGap = true;
+              }
+              const effectiveTools = applyThreadToolOverrides(
+                resolveProjectSettings(input.settings, input.appThread.projectId).settings,
+                input.appThread.toolOverrides,
+              );
+              const scannedSkills = workspace?.skills ?? provider.skills;
+              for (const skill of scannedSkills) {
+                if (!skill.enabled) continue;
+                if (isSkillDisabled(effectiveTools.disabledSkills, skill.name)) continue;
+                const lower = skill.name.toLowerCase();
+                if (requiredSkillIds.has(lower)) {
+                  reasons.push(`skill:${skill.name}`);
+                }
+              }
+            }
+          }
+        }
+
+        const uniqueReasons = [...new Set(reasons)].toSorted((a, b) => a.localeCompare(b));
+        if (uniqueReasons.length > 0) {
+          return { status: "shadowed", reasons: uniqueReasons };
+        }
+        return { status: hasUnknownGap ? "unknown" : "clean", reasons: [] };
+      });
+
       const prepareGlobalAgentInstructions = Effect.fn(
         "ProviderSessionManagerV2.prepareGlobalAgentInstructions",
       )(function* (
         appThread: OrchestrationV2AppThread,
+        context?: {
+          readonly providerInstanceId: ProviderInstanceId;
+          readonly driver: string;
+          readonly cwd: string;
+          readonly providerThreadId?: ProviderThreadId;
+        },
       ): Effect.fn.Return<CompiledGlobalAgentInstructions | undefined> {
         if (Option.isNone(serverSettings)) {
           return undefined;
@@ -605,10 +798,54 @@ export const layerWithOptions = (
           );
           return undefined;
         }
-        const compiled = compileGlobalAgentInstructions(
+        let compiled = compileGlobalAgentInstructions(
           settingsExit.value.globalAgentInstructions,
           appThread,
         );
+        if (Option.isSome(bundledSkills)) {
+          const failedSkills = new Set<string>();
+          const requiredSkills = new Set(
+            compiled.activeRules
+              .map((rule) => rule.bundledSkillId)
+              .filter((id): id is NonNullable<typeof id> => id !== undefined),
+          );
+          for (const skillId of requiredSkills) {
+            const materializeExit = yield* Effect.exit(
+              bundledSkills.value.ensureMaterialized(skillId),
+            );
+            if (Exit.isFailure(materializeExit)) {
+              failedSkills.add(skillId);
+              yield* Effect.logWarning(
+                "Bundled skill materialization failed; omitting its locator while preserving unrelated global rules.",
+                {
+                  threadId: appThread.id,
+                  skillId,
+                  cause: Cause.pretty(materializeExit.cause),
+                },
+              );
+            }
+          }
+          // Do not suppress unrelated self-contained rules when one skill fails to materialize (#10).
+          if (failedSkills.size > 0) {
+            compiled = compileGlobalAgentInstructions(
+              settingsExit.value.globalAgentInstructions,
+              appThread,
+              {
+                resolveSkillDigest: (id) =>
+                  failedSkills.has(id) ? undefined : getBundledSkillDigest(id),
+              },
+            );
+          }
+        }
+        if (compiled.droppedRules.length > 0) {
+          yield* Effect.logWarning(
+            "Dropped one or more enabled global agent instruction rules during compilation.",
+            {
+              threadId: appThread.id,
+              droppedRules: compiled.droppedRules,
+            },
+          );
+        }
         if (Option.isSome(globalRuleSnapshots)) {
           const snapshotExit = yield* Effect.exit(
             globalRuleSnapshots.value.ensureBundleSnapshot(compiled),
@@ -623,6 +860,33 @@ export const layerWithOptions = (
               },
             );
             return undefined;
+          }
+        }
+        if (compiled.activeRules.length > 0) {
+          const shadow: ShadowProvenanceInfo =
+            context !== undefined
+              ? yield* computeTurnShadowProvenance({
+                  compiled,
+                  appThread,
+                  settings: settingsExit.value,
+                  providerInstanceId: context.providerInstanceId,
+                  driver: context.driver,
+                  cwd: context.cwd,
+                })
+              : { status: "unknown", reasons: [] };
+          setBoundedMap(
+            preparedShadowByThreadBundle,
+            `${appThread.id}:${compiled.bundleDigest}`,
+            shadow,
+            MAX_SHADOW_CACHE_ENTRIES,
+          );
+          if (context?.providerThreadId !== undefined) {
+            setBoundedMap(
+              preparedShadowByProviderThreadBundle,
+              `${context.providerThreadId}:${compiled.bundleDigest}`,
+              shadow,
+              MAX_SHADOW_CACHE_ENTRIES,
+            );
           }
         }
         return compiled;
@@ -3297,7 +3561,11 @@ export const layerWithOptions = (
               Effect.andThen(() =>
                 input.globalAgentInstructions !== undefined || input.appThread === undefined
                   ? Effect.succeed(input.globalAgentInstructions)
-                  : prepareGlobalAgentInstructions(input.appThread),
+                  : prepareGlobalAgentInstructions(input.appThread, {
+                      providerInstanceId: runtime.instanceId,
+                      driver: runtime.driver,
+                      cwd: input.runtimePolicy.cwd ?? runtime.providerSession.cwd,
+                    }),
               ),
               Effect.flatMap((globalAgentInstructions) =>
                 runtime.ensureThread({
@@ -3416,7 +3684,12 @@ export const layerWithOptions = (
                 Effect.andThen(() =>
                   input.globalAgentInstructions !== undefined
                     ? Effect.succeed(input.globalAgentInstructions)
-                    : prepareGlobalAgentInstructions(input.appThread),
+                    : prepareGlobalAgentInstructions(input.appThread, {
+                        providerInstanceId: runtime.instanceId,
+                        driver: runtime.driver,
+                        cwd: input.runtimePolicy.cwd ?? runtime.providerSession.cwd,
+                        providerThreadId: input.providerThread.id,
+                      }),
                 ),
                 Effect.flatMap((globalAgentInstructions) =>
                   runtime.startTurn({
@@ -3435,7 +3708,12 @@ export const layerWithOptions = (
                   busyTurn(input, () =>
                     (input.globalAgentInstructions !== undefined
                       ? Effect.succeed(input.globalAgentInstructions)
-                      : prepareGlobalAgentInstructions(input.appThread)
+                      : prepareGlobalAgentInstructions(input.appThread, {
+                          providerInstanceId: runtime.instanceId,
+                          driver: runtime.driver,
+                          cwd: input.runtimePolicy.cwd ?? runtime.providerSession.cwd,
+                          providerThreadId: input.providerThread.id,
+                        })
                     ).pipe(
                       Effect.flatMap((globalAgentInstructions) =>
                         runtime.resumeTurn!({
@@ -3457,7 +3735,12 @@ export const layerWithOptions = (
                   busyTurn(input, () =>
                     (input.globalAgentInstructions !== undefined
                       ? Effect.succeed(input.globalAgentInstructions)
-                      : prepareGlobalAgentInstructions(input.appThread)
+                      : prepareGlobalAgentInstructions(input.appThread, {
+                          providerInstanceId: runtime.instanceId,
+                          driver: runtime.driver,
+                          cwd: input.runtimePolicy.cwd ?? runtime.providerSession.cwd,
+                          providerThreadId: input.providerThread.id,
+                        })
                     ).pipe(
                       Effect.flatMap((globalAgentInstructions) =>
                         runtime.compactThread!({
@@ -3919,7 +4202,42 @@ export const layerWithOptions = (
               });
             }
             const tracked = retryStalls.track(nativeEvent);
-            const event = tracked.event;
+            const rawEvent = tracked.event;
+            // Stamp turn-time native shadow status ONCE per providerTurnId, matched to its exact
+            // bundleDigest so deferred reloads and late finalized updates never corrupt provenance (#1, #2).
+            const event =
+              rawEvent.type === "provider_turn.updated" &&
+              rawEvent.providerTurn.globalRuleProvenance !== undefined &&
+              rawEvent.providerTurn.globalRuleProvenance.nativeShadowStatus === undefined &&
+              markTurnStamped(rawEvent.providerTurn.id)
+                ? (() => {
+                    const digest = rawEvent.providerTurn.globalRuleProvenance.bundleDigest;
+                    const shadow =
+                      digest === "empty"
+                        ? { status: "clean" as const, reasons: [] as ReadonlyArray<string> }
+                        : ((rawEvent.threadId !== undefined
+                            ? preparedShadowByThreadBundle.get(`${rawEvent.threadId}:${digest}`)
+                            : undefined) ??
+                          preparedShadowByProviderThreadBundle.get(
+                            `${rawEvent.providerTurn.providerThreadId}:${digest}`,
+                          ));
+                    const status: GlobalRuleNativeShadowStatus = shadow?.status ?? "unknown";
+                    const reasons = shadow?.reasons ?? [];
+                    return {
+                      ...rawEvent,
+                      providerTurn: {
+                        ...rawEvent.providerTurn,
+                        globalRuleProvenance: {
+                          ...rawEvent.providerTurn.globalRuleProvenance,
+                          nativeShadowStatus: status,
+                          ...(status === "shadowed" && reasons.length > 0
+                            ? { nativeShadowReasons: [...reasons] }
+                            : {}),
+                        },
+                      },
+                    };
+                  })()
+                : rawEvent;
             const armRetryStall = retryStalls.update(tracked);
             const releaseLiveOutput =
               event.type === "turn_item.updated" &&

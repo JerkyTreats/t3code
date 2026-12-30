@@ -22,11 +22,30 @@ export function withPreviousProviderTurnUsage(
     previous.tokenUsage !== undefined;
   const keepProvenance =
     next.globalRuleProvenance === undefined && previous.globalRuleProvenance !== undefined;
-  if (!keepTokenUsage && !keepProvenance) return next;
+  // Once turn-time shadow provenance is stamped on a turn, keep it immutable across later updates (#2).
+  const keepOriginalShadow =
+    next.globalRuleProvenance !== undefined &&
+    previous.globalRuleProvenance?.nativeShadowStatus !== undefined &&
+    (next.globalRuleProvenance.nativeShadowStatus !==
+      previous.globalRuleProvenance.nativeShadowStatus ||
+      next.globalRuleProvenance.nativeShadowReasons !==
+        previous.globalRuleProvenance.nativeShadowReasons);
+  if (!keepTokenUsage && !keepProvenance && !keepOriginalShadow) return next;
   return {
     ...next,
     ...(keepTokenUsage ? { tokenUsage: previous.tokenUsage } : {}),
     ...(keepProvenance ? { globalRuleProvenance: previous.globalRuleProvenance } : {}),
+    ...(keepOriginalShadow && next.globalRuleProvenance !== undefined
+      ? {
+          globalRuleProvenance: {
+            ...next.globalRuleProvenance,
+            nativeShadowStatus: previous.globalRuleProvenance!.nativeShadowStatus!,
+            ...(previous.globalRuleProvenance!.nativeShadowReasons === undefined
+              ? {}
+              : { nativeShadowReasons: previous.globalRuleProvenance!.nativeShadowReasons }),
+          },
+        }
+      : {}),
   };
 }
 

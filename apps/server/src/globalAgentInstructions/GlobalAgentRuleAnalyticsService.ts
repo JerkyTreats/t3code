@@ -1,9 +1,11 @@
 import { IsoDateTime, NonNegativeInt, PositiveInt, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  BundledSkillId,
   EMPTY_GLOBAL_RULE_BUNDLE_DIGEST,
   GLOBAL_AGENT_TOTAL_ENABLED_MAX_BYTES,
   GlobalAgentInstructionsError,
   GlobalAgentRuleId,
+  UNRESOLVED_BUNDLED_SKILL_DIGEST,
   utf8ByteLength,
   type AnalyticsThreadRef,
   type ExploratoryRate,
@@ -13,27 +15,32 @@ import {
   type GlobalAgentRuleSignal,
   type GlobalRuleAnalyticsEntry,
   type GlobalRuleCohortMetrics,
+  type GlobalRuleNativeShadowStatus,
   type NumericDistribution,
 } from "@t3tools/contracts/globalAgentInstructions";
 import {
   IDLE_COMPACTION_TEXT,
   RUN_STOPPED_BY_USER_REASON,
 } from "@t3tools/contracts/orchestrationV2";
+import { listBundledSkillSummaries } from "@t3tools/provider-core/server/bundledSkills";
 import {
   computeGlobalRuleContentDigest,
   isGlobalRuleRootEligible,
+  resolveEffectiveBundledSkillDigest,
 } from "@t3tools/provider-core/server/globalAgentInstructions";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import { resolveModelAliases } from "../usage/usageAggregation.ts";
 import { lookupRate, type RateTable } from "../usage/usagePricing.ts";
+import * as BundledSkillsService from "./BundledSkillsService.ts";
 import * as GlobalAgentInstructionsService from "./GlobalAgentInstructionsService.ts";
 import * as GlobalRuleSnapshotStore from "./GlobalRuleSnapshotStore.ts";
 
@@ -200,12 +207,38 @@ function escapeRegex(value: string): string {
   return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function matchesAnyKeyword(text: string, keywords: ReadonlyArray<string>): boolean {
-  if (keywords.length === 0) return true;
-  const lower = text.toLowerCase();
-  return keywords.some((kw) => {
+/**
+ * Extracts only the delegation title + opening prompt header (first 8 non-empty lines, capped at
+ * 600 chars) so pasted proposal briefs mentioning other modes never trigger false matches or
+ * false exclusions (F35b Blocker 1).
+ */
+export function extractDelegationPromptHeader(title: string, prompt: string): string {
+  const openingLines = prompt
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .slice(0, 8)
+    .join("\n")
+    .slice(0, 600);
+  return `${title.trim()}\n${openingLines}`.trim();
+}
+
+export function matchesDelegationTaskPrompt(
+  title: string,
+  prompt: string,
+  includeKeywords: ReadonlyArray<string>,
+  excludeKeywords: ReadonlyArray<string> = [],
+): boolean {
+  const header = extractDelegationPromptHeader(title, prompt).toLowerCase();
+  const excluded = excludeKeywords.some((kw) => {
     const trimmed = kw.trim().toLowerCase();
-    return trimmed.length > 0 && lower.includes(trimmed);
+    return trimmed.length > 0 && header.includes(trimmed);
+  });
+  if (excluded) return false;
+  if (includeKeywords.length === 0) return true;
+  return includeKeywords.some((kw) => {
+    const trimmed = kw.trim().toLowerCase();
+    return trimmed.length > 0 && header.includes(trimmed);
   });
 }
 
@@ -221,6 +254,7 @@ interface TurnRow {
   readonly turnId: string;
   readonly threadId: string;
   readonly providerThreadId: string;
+  readonly providerSessionId: string | null;
   readonly runAttemptId: string | null;
   readonly ordinal: number;
   readonly status: string;
@@ -310,6 +344,9 @@ const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const snapshotsService = yield* GlobalRuleSnapshotStore.GlobalRuleSnapshotStore;
   const instructionsService = yield* GlobalAgentInstructionsService.GlobalAgentInstructionsService;
+  const bundledSkillsService = yield* Effect.serviceOption(
+    BundledSkillsService.BundledSkillsService,
+  );
   const usageService = yield* UsageService.UsageService;
 
   const queryError = (cause: unknown) =>
@@ -325,12 +362,45 @@ const make = Effect.gen(function* () {
     const nowUtc = yield* DateTime.now;
     const cutoffIso = DateTime.formatIso(DateTime.subtract(nowUtc, { days: windowDays }));
 
-    const [settings, snapshots, nativeOverlap, rateTable] = yield* Effect.all([
+    const [settings, snapshots, nativeOverlap, rateTable, receiptSnapshot] = yield* Effect.all([
       settingsService.getSettings.pipe(Effect.mapError(queryError)),
       snapshotsService.readAll,
       instructionsService.checkNativeOverlap,
       usageService.readRates.pipe(Effect.catchCause(() => Effect.succeed<RateTable | null>(null))),
+      Option.isSome(bundledSkillsService)
+        ? bundledSkillsService.value.readReceipts
+        : Effect.succeed({ recordingStartedAt: null, receipts: [] }),
     ]);
+
+    const bundledSkills = listBundledSkillSummaries();
+    const cutoffMs = Date.parse(cutoffIso);
+    const receiptsByThread = new Map<
+      string,
+      Array<{
+        readonly skillKey: string;
+        readonly providerSessionId: string | null;
+        readonly readAtMs: number;
+      }>
+    >();
+    for (const receipt of receiptSnapshot.receipts) {
+      const readAtMs = Date.parse(receipt.readAt);
+      // Scope receipt attribution to the requested analytics window (#19).
+      if (!Number.isFinite(readAtMs) || readAtMs < cutoffMs) continue;
+      let list = receiptsByThread.get(receipt.threadId);
+      if (list === undefined) {
+        list = [];
+        receiptsByThread.set(receipt.threadId, list);
+      }
+      list.push({
+        skillKey: `${receipt.skillId}:${receipt.skillDigest}`,
+        providerSessionId: receipt.providerSessionId,
+        readAtMs,
+      });
+    }
+    const recordingStartedAtMs =
+      receiptSnapshot.recordingStartedAt === null
+        ? null
+        : Date.parse(receiptSnapshot.recordingStartedAt);
 
     const aliases = resolveModelAliases(settings.usageModelAliases);
     const configuredRules = settings.globalAgentInstructions.rules;
@@ -355,7 +425,7 @@ const make = Effect.gen(function* () {
       "Primary unit is clean single-digest root threads with human user requests; scheduled turns, imported threads, dropped prompts, and skipped slash commands are excluded.",
       "Clean-thread cohorts have length/survivor bias (longer threads are more likely to span an edit and move to mixedHistoryThreads).",
       "Confidence intervals are exploratory Wilson 95% intervals for descriptive inspection, not sequential hypothesis tests. True recall is UNOBSERVED.",
-      "Version cohort tables are observational before/after summaries. Run paired evals/ with --baseline for causal copy comparisons.",
+      "Passive rule analytics are triage & operational telemetry only (trigger/ask/skip sit upstream of bundled SKILL.md bytes). Run paired evals/optima-review/ with --skill and --baseline to grade review quality.",
     ];
 
     if (targetRuleIds.length === 0) {
@@ -364,6 +434,7 @@ const make = Effect.gen(function* () {
         windowDays,
         totalEnabledBytes: NonNegativeInt.make(totalEnabledBytes),
         totalBudgetBytes: PositiveInt.make(GLOBAL_AGENT_TOTAL_ENABLED_MAX_BYTES),
+        bundledSkills: [...bundledSkills],
         nativeOverlap,
         methodNotes,
         rules: [],
@@ -406,18 +477,21 @@ const make = Effect.gen(function* () {
         : yield* Effect.all([
             sql<TurnRow>`
               SELECT
-                provider_turn_id AS "turnId",
-                thread_id AS "threadId",
-                provider_thread_id AS "providerThreadId",
-                run_attempt_id AS "runAttemptId",
-                ordinal AS "ordinal",
-                status AS "status",
-                started_at AS "startedAt",
-                completed_at AS "completedAt",
-                payload_json AS "payloadJson"
-              FROM orchestration_v2_projection_provider_turns
-              WHERE thread_id IN ${sql.in(observedThreadIds)}
-              ORDER BY thread_id, COALESCE(started_at, completed_at) ASC, ordinal ASC
+                t.provider_turn_id AS "turnId",
+                t.thread_id AS "threadId",
+                t.provider_thread_id AS "providerThreadId",
+                pt.provider_session_id AS "providerSessionId",
+                t.run_attempt_id AS "runAttemptId",
+                t.ordinal AS "ordinal",
+                t.status AS "status",
+                t.started_at AS "startedAt",
+                t.completed_at AS "completedAt",
+                t.payload_json AS "payloadJson"
+              FROM orchestration_v2_projection_provider_turns AS t
+              LEFT JOIN orchestration_v2_projection_provider_threads AS pt
+                ON pt.provider_thread_id = t.provider_thread_id
+              WHERE t.thread_id IN ${sql.in(observedThreadIds)}
+              ORDER BY t.thread_id, COALESCE(t.started_at, t.completed_at) ASC, t.ordinal ASC
             `.pipe(readOnly, Effect.mapError(queryError)),
             sql<ThreadRow>`
               SELECT
@@ -622,6 +696,14 @@ const make = Effect.gen(function* () {
       const signal: GlobalAgentRuleSignal = currentRule?.signal ?? { kind: "none" };
       const currentDigest =
         currentRule === undefined ? null : computeGlobalRuleContentDigest(currentRule);
+      const currentBundledSkillId = currentRule?.bundledSkillId ?? null;
+      const currentBundledSkillDigest =
+        currentRule?.bundledSkillId === undefined
+          ? null
+          : (resolveEffectiveBundledSkillDigest(currentRule.bundledSkillId) ?? null);
+      const currentBundledSkillUnresolved =
+        currentBundledSkillId !== null &&
+        currentBundledSkillDigest === UNRESOLVED_BUNDLED_SKILL_DIGEST;
       const currentByteLength = currentRule === undefined ? 0 : utf8ByteLength(currentRule.body);
       const byteBudgetShare =
         currentRule?.enabled === true
@@ -633,10 +715,19 @@ const make = Effect.gen(function* () {
         readonly versions: Set<number>;
         readonly scope: "root-only" | "all";
         readonly byteLength: number;
+        bundledSkillId: BundledSkillId | null;
+        bundledSkillDigest: string | null;
+        firstSeenAt: IsoDateTime | null;
         cleanThreads: number;
         requestSegments: number;
         readonly modelFamilyBreakdown: Map<string, number>;
         readonly driverBreakdown: Map<string, number>;
+        shadowClean: number;
+        shadowShadowed: number;
+        shadowUnknown: number;
+        bundledSkillLoadedThreads: number;
+        bundledSkillLoadedAmongTriggeredNum: number;
+        bundledSkillTriggeredEligibleDenom: number;
         autoMatchThreads: number;
         directManualAskThreads: number;
         laterManualAskThreads: number;
@@ -666,6 +757,9 @@ const make = Effect.gen(function* () {
         scope: "root-only" | "all",
         byteLength: number,
         version: number,
+        bundledSkillId?: BundledSkillId,
+        bundledSkillDigest?: string,
+        observedIso?: string,
       ): CohortAccumulator => {
         let acc = cohorts.get(ruleDigest);
         if (acc === undefined) {
@@ -675,10 +769,21 @@ const make = Effect.gen(function* () {
             versions: new Set(snap?.versions ?? [version]),
             scope: snap?.scope ?? scope,
             byteLength: snap?.byteLength ?? byteLength,
+            bundledSkillId: snap?.bundledSkillId ?? bundledSkillId ?? null,
+            bundledSkillDigest: snap?.bundledSkillDigest ?? bundledSkillDigest ?? null,
+            firstSeenAt:
+              snap?.firstSeenAt ??
+              (observedIso && observedIso.length > 0 ? IsoDateTime.make(observedIso) : null),
             cleanThreads: 0,
             requestSegments: 0,
             modelFamilyBreakdown: new Map(),
             driverBreakdown: new Map(),
+            shadowClean: 0,
+            shadowShadowed: 0,
+            shadowUnknown: 0,
+            bundledSkillLoadedThreads: 0,
+            bundledSkillLoadedAmongTriggeredNum: 0,
+            bundledSkillTriggeredEligibleDenom: 0,
             autoMatchThreads: 0,
             directManualAskThreads: 0,
             laterManualAskThreads: 0,
@@ -701,6 +806,19 @@ const make = Effect.gen(function* () {
           cohorts.set(ruleDigest, acc);
         } else {
           acc.versions.add(version);
+          if (acc.bundledSkillId === null && bundledSkillId !== undefined) {
+            acc.bundledSkillId = bundledSkillId;
+          }
+          if (acc.bundledSkillDigest === null && bundledSkillDigest !== undefined) {
+            acc.bundledSkillDigest = bundledSkillDigest;
+          }
+          if (
+            observedIso &&
+            observedIso.length > 0 &&
+            (acc.firstSeenAt === null || observedIso < acc.firstSeenAt)
+          ) {
+            acc.firstSeenAt = IsoDateTime.make(observedIso);
+          }
         }
         return acc;
       };
@@ -743,14 +861,21 @@ const make = Effect.gen(function* () {
         interface SessionAccumulator {
           readonly allDigests: Set<string>;
           readonly inWindowRuleDigests: Set<string>;
+          readonly providerSessionIds: Set<string>;
           hasUnresolvedSnapshot: boolean;
           hasInWindowRuleExposure: boolean;
+          hasShadowedTurn: boolean;
+          hasUnknownShadowTurn: boolean;
+          earliestInWindowTurnIso: string | null;
+          latestInWindowTurnIso: string | null;
           ruleMeta:
             | {
                 readonly digest: string;
                 readonly scope: "root-only" | "all";
                 readonly byteLength: number;
                 readonly version: number;
+                readonly bundledSkillId?: BundledSkillId;
+                readonly bundledSkillDigest?: string;
               }
             | undefined;
           readonly activeRunIds: Set<string>;
@@ -824,8 +949,13 @@ const make = Effect.gen(function* () {
             sessionAcc = {
               allDigests: new Set(),
               inWindowRuleDigests: new Set(),
+              providerSessionIds: new Set(),
               hasUnresolvedSnapshot: false,
               hasInWindowRuleExposure: false,
+              hasShadowedTurn: false,
+              hasUnknownShadowTurn: false,
+              earliestInWindowTurnIso: null,
+              latestInWindowTurnIso: null,
               ruleMeta: undefined,
               activeRunIds: new Set(),
             };
@@ -833,7 +963,11 @@ const make = Effect.gen(function* () {
           }
 
           const prov = payload.globalRuleProvenance as
-            | { readonly bundleDigest?: string; readonly delivery?: string }
+            | {
+                readonly bundleDigest?: string;
+                readonly delivery?: string;
+                readonly nativeShadowStatus?: GlobalRuleNativeShadowStatus;
+              }
             | undefined;
           // Pre-feature / unrecorded historical turns in the same native session break session purity (R2-12).
           if (prov === undefined || typeof prov.bundleDigest !== "string") {
@@ -869,11 +1003,39 @@ const make = Effect.gen(function* () {
           if (inWindow && ruleEntry !== undefined) {
             sessionAcc.hasInWindowRuleExposure = true;
             sessionAcc.inWindowRuleDigests.add(ruleEntry.ruleDigest);
+            if (turn.providerSessionId !== null) {
+              sessionAcc.providerSessionIds.add(turn.providerSessionId);
+            }
+            if (prov.nativeShadowStatus === "shadowed") {
+              sessionAcc.hasShadowedTurn = true;
+            } else if (prov.nativeShadowStatus !== "clean") {
+              sessionAcc.hasUnknownShadowTurn = true;
+            }
+            if (turnTimestamp.length > 0) {
+              if (
+                sessionAcc.earliestInWindowTurnIso === null ||
+                turnTimestamp < sessionAcc.earliestInWindowTurnIso
+              ) {
+                sessionAcc.earliestInWindowTurnIso = turnTimestamp;
+              }
+              if (
+                sessionAcc.latestInWindowTurnIso === null ||
+                turnTimestamp > sessionAcc.latestInWindowTurnIso
+              ) {
+                sessionAcc.latestInWindowTurnIso = turnTimestamp;
+              }
+            }
             sessionAcc.ruleMeta = {
               digest: ruleEntry.ruleDigest,
               scope: ruleEntry.scope,
               byteLength: ruleEntry.byteLength,
               version: ruleEntry.version,
+              ...(ruleEntry.bundledSkillId === undefined
+                ? {}
+                : { bundledSkillId: ruleEntry.bundledSkillId }),
+              ...(ruleEntry.bundledSkillDigest === undefined
+                ? {}
+                : { bundledSkillDigest: ruleEntry.bundledSkillDigest }),
             };
             const turnExecutedModel = typeof payload.model === "string" ? payload.model : null;
             const turnDriver =
@@ -1002,14 +1164,78 @@ const make = Effect.gen(function* () {
         // Require at least one human request segment before counting thread in denominator (#28).
         if (humanSegments.length === 0) continue;
 
+        const earliestObservedIso = exposedSessions
+          .map((s) => s.earliestInWindowTurnIso)
+          .filter((iso): iso is string => iso !== null)
+          .toSorted()[0];
+        const latestObservedIso = exposedSessions
+          .map((s) => s.latestInWindowTurnIso)
+          .filter((iso): iso is string => iso !== null)
+          .toSorted()
+          .at(-1);
+
         const cohort = getCohort(
           ruleMeta.digest,
           ruleMeta.scope,
           ruleMeta.byteLength,
           ruleMeta.version,
+          ruleMeta.bundledSkillId,
+          ruleMeta.bundledSkillDigest,
+          earliestObservedIso,
         );
         cohort.cleanThreads += 1;
         cohort.requestSegments += humanSegments.length;
+
+        // Aggregate immutable turn-time shadow provenance for this thread.
+        const anyShadowed = exposedSessions.some((s) => s.hasShadowedTurn);
+        const anyUnknownShadow = exposedSessions.some((s) => s.hasUnknownShadowTurn);
+        if (anyShadowed) {
+          cohort.shadowShadowed += 1;
+        } else if (anyUnknownShadow) {
+          cohort.shadowUnknown += 1;
+        } else {
+          cohort.shadowClean += 1;
+        }
+
+        const expectedSkillKey =
+          cohort.bundledSkillId !== null &&
+          cohort.bundledSkillDigest !== null &&
+          cohort.bundledSkillDigest !== UNRESOLVED_BUNDLED_SKILL_DIGEST
+            ? `${cohort.bundledSkillId}:${cohort.bundledSkillDigest}`
+            : null;
+        // Match receipts within the reporting window AND belonging to the exposed session(s) (#19).
+        const exposedSessionIds = new Set(
+          exposedSessions.flatMap((s) => [...s.providerSessionIds]),
+        );
+        const earliestExposedMs =
+          earliestObservedIso !== undefined ? Date.parse(earliestObservedIso) : Number.NaN;
+        const latestExposedMs =
+          latestObservedIso !== undefined ? Date.parse(latestObservedIso) : Number.NaN;
+        const threadLoadedBundledSkill =
+          expectedSkillKey !== null &&
+          (receiptsByThread.get(threadId) ?? []).some((receipt) => {
+            if (receipt.skillKey !== expectedSkillKey) return false;
+            if (
+              exposedSessionIds.size > 0 &&
+              receipt.providerSessionId !== null &&
+              !exposedSessionIds.has(receipt.providerSessionId)
+            ) {
+              return false;
+            }
+            if (
+              Number.isFinite(earliestExposedMs) &&
+              receipt.readAtMs < earliestExposedMs - 60_000
+            ) {
+              return false;
+            }
+            if (Number.isFinite(latestExposedMs) && receipt.readAtMs > latestExposedMs + 60_000) {
+              return false;
+            }
+            return true;
+          });
+        if (threadLoadedBundledSkill) {
+          cohort.bundledSkillLoadedThreads += 1;
+        }
 
         const threadParentFamily = resolveModelLineageFamily({
           model: latestInWindowModel,
@@ -1031,6 +1257,7 @@ const make = Effect.gen(function* () {
         const askKeywords = signal.userAskKeywords ?? [];
         const skipKeywords = signal.userSkipKeywords ?? [];
         const taskPromptKeywords = signal.taskPromptKeywords ?? [];
+        const excludeTaskPromptKeywords = signal.excludeTaskPromptKeywords ?? [];
         const crossFamilyOnly = signal.crossFamilyOnly === true;
 
         // Parse user-stop interrupt timestamps so we only count stops occurring while a matched child ran (#34).
@@ -1047,6 +1274,7 @@ const make = Effect.gen(function* () {
           return Number.isFinite(ts) ? [{ runId: item.runId, timestampMs: ts }] : [];
         });
 
+        let threadMatchedAnyDelegation = false;
         let threadAutoMatched = false;
         let threadDirectManual = false;
         let threadLaterManual = false;
@@ -1089,11 +1317,14 @@ const make = Effect.gen(function* () {
             if (crossFamilyOnly && !isCrossFamilyDelegation(runParentFamily, childFamily)) {
               return false;
             }
-            const promptText = [
-              typeof p?.title === "string" ? p.title : "",
-              typeof p?.prompt === "string" ? p.prompt : "",
-            ].join("\n");
-            return matchesAnyKeyword(promptText, taskPromptKeywords);
+            const promptTitle = typeof p?.title === "string" ? p.title : "";
+            const promptBody = typeof p?.prompt === "string" ? p.prompt : "";
+            return matchesDelegationTaskPrompt(
+              promptTitle,
+              promptBody,
+              taskPromptKeywords,
+              excludeTaskPromptKeywords,
+            );
           });
 
           if (matchedSubs.length === 0) {
@@ -1108,6 +1339,7 @@ const make = Effect.gen(function* () {
             continue;
           }
 
+          threadMatchedAnyDelegation = true;
           if (intent === "ask") {
             if (sawUnmatchedSegmentEarlier) threadLaterManual = true;
             else threadDirectManual = true;
@@ -1256,6 +1488,21 @@ const make = Effect.gen(function* () {
           return crossFamilyOnly ? isCrossFamilyDelegation(segmentParentFamily, childFamily) : true;
         });
 
+        // Only count threads with an actual matched delegation in the triggered denominator (#20).
+        if (
+          expectedSkillKey !== null &&
+          recordingStartedAtMs !== null &&
+          threadMatchedAnyDelegation
+        ) {
+          const latestTurnMs =
+            latestObservedIso !== undefined ? Date.parse(latestObservedIso) : Number.NaN;
+          if (Number.isFinite(latestTurnMs) && latestTurnMs >= recordingStartedAtMs) {
+            cohort.bundledSkillTriggeredEligibleDenom += 1;
+            if (threadLoadedBundledSkill) {
+              cohort.bundledSkillLoadedAmongTriggeredNum += 1;
+            }
+          }
+        }
         if (threadAutoMatched) {
           cohort.autoMatchThreads += 1;
           addSample(cohort, meta.row, "auto_likely_match");
@@ -1307,13 +1554,20 @@ const make = Effect.gen(function* () {
         .toSorted((left, right) => {
           const leftMax = Math.max(...left.versions);
           const rightMax = Math.max(...right.versions);
-          return rightMax - leftMax;
+          if (rightMax !== leftMax) return rightMax - leftMax;
+          const leftSeen = left.firstSeenAt ?? "";
+          const rightSeen = right.firstSeenAt ?? "";
+          if (rightSeen !== leftSeen) return rightSeen.localeCompare(leftSeen);
+          return left.ruleDigest.localeCompare(right.ruleDigest);
         })
         .map((acc) => ({
           ruleDigest: acc.ruleDigest,
           versions: [...acc.versions].toSorted((a, b) => a - b).map((v) => PositiveInt.make(v)),
           scope: acc.scope,
           byteLength: NonNegativeInt.make(acc.byteLength),
+          bundledSkillId: acc.bundledSkillId,
+          bundledSkillDigest: acc.bundledSkillDigest,
+          firstSeenAt: acc.firstSeenAt,
           cleanThreads: NonNegativeInt.make(acc.cleanThreads),
           requestSegments: NonNegativeInt.make(acc.requestSegments),
           modelFamilyBreakdown: Object.fromEntries(
@@ -1322,6 +1576,19 @@ const make = Effect.gen(function* () {
           driverBreakdown: Object.fromEntries(
             [...acc.driverBreakdown.entries()].map(([k, v]) => [k, NonNegativeInt.make(v)]),
           ),
+          shadowBreakdown: {
+            clean: NonNegativeInt.make(acc.shadowClean),
+            shadowed: NonNegativeInt.make(acc.shadowShadowed),
+            unknown: NonNegativeInt.make(acc.shadowUnknown),
+          },
+          bundledSkillLoads: {
+            loadedThreads: NonNegativeInt.make(acc.bundledSkillLoadedThreads),
+            loadedAmongTriggered: computeExploratoryRate(
+              acc.bundledSkillLoadedAmongTriggeredNum,
+              acc.bundledSkillTriggeredEligibleDenom,
+            ),
+            recordingStartedAt: receiptSnapshot.recordingStartedAt,
+          },
           matchLabel,
           autoMatchThreads:
             matchLabel === "unconfigured"
@@ -1373,6 +1640,9 @@ const make = Effect.gen(function* () {
         currentlyEnabled: currentRule?.enabled ?? false,
         currentVersion: currentRule?.version ?? null,
         currentDigest,
+        currentBundledSkillId,
+        currentBundledSkillDigest,
+        currentBundledSkillUnresolved,
         currentByteLength: NonNegativeInt.make(currentByteLength),
         byteBudgetShare,
         mixedHistoryThreads: NonNegativeInt.make(mixedHistoryThreads),
@@ -1387,6 +1657,7 @@ const make = Effect.gen(function* () {
       windowDays,
       totalEnabledBytes: NonNegativeInt.make(totalEnabledBytes),
       totalBudgetBytes: PositiveInt.make(GLOBAL_AGENT_TOTAL_ENABLED_MAX_BYTES),
+      bundledSkills: [...bundledSkills],
       nativeOverlap,
       methodNotes,
       rules: ruleEntries,

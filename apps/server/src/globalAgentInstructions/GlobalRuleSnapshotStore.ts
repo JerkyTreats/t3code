@@ -6,21 +6,28 @@ import {
   GlobalAgentInstructionsError,
   GlobalRuleBundleSnapshot,
   GlobalRuleContentSnapshot,
+  UNRESOLVED_BUNDLED_SKILL_DIGEST,
+  type BundledSkillId,
   type GlobalAgentRuleId,
   type GlobalAgentRuleScope,
 } from "@t3tools/contracts/globalAgentInstructions";
-import type { CompiledGlobalAgentInstructions } from "@t3tools/provider-core/server/globalAgentInstructions";
+import {
+  computeGlobalRuleContentDigest,
+  type CompiledGlobalAgentInstructions,
+} from "@t3tools/provider-core/server/globalAgentInstructions";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import * as BundledSkillsService from "./BundledSkillsService.ts";
 
 const GlobalRuleSnapshotDocument = Schema.Struct({
   schemaVersion: Schema.Literal(1).pipe(Schema.withDecodingDefault(Effect.succeed(1 as const))),
@@ -69,6 +76,8 @@ export class GlobalRuleSnapshotStore extends Context.Service<
       readonly ruleDigest: string;
       readonly body: string;
       readonly byteLength: number;
+      readonly bundledSkillId?: BundledSkillId;
+      readonly bundledSkillDigest?: string;
     }) => Effect.Effect<void, GlobalAgentInstructionsError>;
     /**
      * Ensures the bundle and every rule digest inside it are persisted before a turn stamps
@@ -84,10 +93,12 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
+  const bundledSkills = yield* Effect.serviceOption(BundledSkillsService.BundledSkillsService);
   const snapshotFile = path.join(config.stateDir, "global-agent-instructions", "snapshots.json");
   const writes = yield* Semaphore.make(1);
   // In-process memo of already-persisted bundle digests so hot turn starts skip disk I/O.
   const knownBundles = new Set<string>();
+  let backfilledHistoricalSnapshots = false;
 
   const storageError = (message: string) => (cause: unknown) =>
     new GlobalAgentInstructionsError({
@@ -170,10 +181,17 @@ const make = Effect.gen(function* () {
           : [input.version];
         const prevMax = ownGet(current.maxVersionByRuleId, input.id) ?? 0;
         const nextMax = Math.max(prevMax, input.version);
+        const nextBundledSkillId = input.bundledSkillId ?? existingRule?.bundledSkillId;
+        const nextBundledSkillDigest = input.bundledSkillDigest ?? existingRule?.bundledSkillDigest;
+        const needsSkillBackfill =
+          existingRule !== undefined &&
+          (existingRule.bundledSkillId !== nextBundledSkillId ||
+            existingRule.bundledSkillDigest !== nextBundledSkillDigest);
         const unchanged =
           existingRule !== undefined &&
           existingRule.versions.length === versions.length &&
-          prevMax === nextMax;
+          prevMax === nextMax &&
+          !needsSkillBackfill;
         if (unchanged) return;
         const next: GlobalRuleSnapshotDocument = {
           schemaVersion: 1,
@@ -191,6 +209,10 @@ const make = Effect.gen(function* () {
               byteLength: input.byteLength,
               firstSeenAt: existingRule?.firstSeenAt ?? now,
               versions: versions.map((version) => PositiveInt.make(version)),
+              ...(nextBundledSkillId === undefined ? {} : { bundledSkillId: nextBundledSkillId }),
+              ...(nextBundledSkillDigest === undefined
+                ? {}
+                : { bundledSkillDigest: nextBundledSkillDigest }),
             },
           },
           bundlesByDigest: current.bundlesByDigest,
@@ -204,7 +226,10 @@ const make = Effect.gen(function* () {
   ) =>
     Effect.suspend(() => {
       const cacheKey = `${compiled.bundleDigest}|${compiled.activeRules
-        .map((rule) => `${rule.id}@${rule.version}`)
+        .map(
+          (rule) =>
+            `${rule.id}@${rule.version}:${rule.bundledSkillId ?? ""}:${rule.bundledSkillDigest ?? ""}`,
+        )
         .join(",")}`;
       if (knownBundles.has(cacheKey)) return Effect.void;
       return writes.withPermits(1)(
@@ -239,16 +264,37 @@ const make = Effect.gen(function* () {
                 byteLength: rule.byteLength,
                 firstSeenAt: now,
                 versions: [PositiveInt.make(rule.version)],
+                ...(rule.bundledSkillId === undefined
+                  ? {}
+                  : { bundledSkillId: rule.bundledSkillId }),
+                ...(rule.bundledSkillDigest === undefined
+                  ? {}
+                  : { bundledSkillDigest: rule.bundledSkillDigest }),
               };
               dirty = true;
-            } else if (!existing.versions.includes(rule.version)) {
-              rulesByDigest[rule.ruleDigest] = {
-                ...existing,
-                versions: [...existing.versions, PositiveInt.make(rule.version)].toSorted(
-                  (a, b) => a - b,
-                ),
-              };
-              dirty = true;
+            } else {
+              const nextVersions = existing.versions.includes(rule.version)
+                ? existing.versions
+                : [...existing.versions, PositiveInt.make(rule.version)].toSorted((a, b) => a - b);
+              const nextBundledSkillId = rule.bundledSkillId ?? existing.bundledSkillId;
+              const nextBundledSkillDigest = rule.bundledSkillDigest ?? existing.bundledSkillDigest;
+              const needsUpdate =
+                nextVersions.length !== existing.versions.length ||
+                existing.bundledSkillId !== nextBundledSkillId ||
+                existing.bundledSkillDigest !== nextBundledSkillDigest;
+              if (needsUpdate) {
+                rulesByDigest[rule.ruleDigest] = {
+                  ...existing,
+                  versions: nextVersions,
+                  ...(nextBundledSkillId === undefined
+                    ? {}
+                    : { bundledSkillId: nextBundledSkillId }),
+                  ...(nextBundledSkillDigest === undefined
+                    ? {}
+                    : { bundledSkillDigest: nextBundledSkillDigest }),
+                };
+                dirty = true;
+              }
             }
           }
 
@@ -261,13 +307,127 @@ const make = Effect.gen(function* () {
             dirty = true;
           }
 
-          if (ownGet(bundlesByDigest, compiled.bundleDigest) === undefined) {
+          const existingBundle = ownGet(bundlesByDigest, compiled.bundleDigest);
+          if (existingBundle === undefined) {
             bundlesByDigest[compiled.bundleDigest] = {
               bundleDigest: compiled.bundleDigest,
               rules: [...compiled.snapshotEntries],
               firstSeenAt: now,
             };
             dirty = true;
+          } else {
+            // Backfill bundledSkillId / bundledSkillDigest if a rollback stripped them from disk.
+            const compiledById = new Map(
+              compiled.snapshotEntries.map((entry) => [entry.id, entry] as const),
+            );
+            let bundleNeedsBackfill = false;
+            const mergedRules = existingBundle.rules.map((entry) => {
+              const fresh = compiledById.get(entry.id);
+              if (fresh === undefined) return entry;
+              const nextSkillId = fresh.bundledSkillId ?? entry.bundledSkillId;
+              const nextSkillDigest = fresh.bundledSkillDigest ?? entry.bundledSkillDigest;
+              if (
+                entry.bundledSkillId !== nextSkillId ||
+                entry.bundledSkillDigest !== nextSkillDigest
+              ) {
+                bundleNeedsBackfill = true;
+                return {
+                  ...entry,
+                  ...(nextSkillId === undefined ? {} : { bundledSkillId: nextSkillId }),
+                  ...(nextSkillDigest === undefined ? {} : { bundledSkillDigest: nextSkillDigest }),
+                };
+              }
+              return entry;
+            });
+            if (bundleNeedsBackfill) {
+              bundlesByDigest[compiled.bundleDigest] = {
+                ...existingBundle,
+                rules: mergedRules,
+              };
+              dirty = true;
+            }
+          }
+
+          // Once per store lifetime, recover stripped bundledSkill* metadata on ALL historical
+          // snapshots by matching ruleDigest against all known embedded + on-disk immutable skills
+          // AND the explicit `unresolved` marker for known skill IDs (#24).
+          if (!backfilledHistoricalSnapshots && Option.isSome(bundledSkills)) {
+            backfilledHistoricalSnapshots = true;
+            const knownDigests = yield* bundledSkills.value.listKnownSkillDigests;
+            const knownSkillIds = new Set<BundledSkillId>(
+              knownDigests.map((entry) => entry.skillId),
+            );
+            for (const rule of compiled.activeRules) {
+              if (rule.bundledSkillId !== undefined) knownSkillIds.add(rule.bundledSkillId);
+            }
+            const candidates: Array<{
+              readonly skillId: BundledSkillId;
+              readonly skillDigest: string;
+            }> = [
+              ...knownDigests,
+              ...[...knownSkillIds].map((skillId) => ({
+                skillId,
+                skillDigest: UNRESOLVED_BUNDLED_SKILL_DIGEST,
+              })),
+            ];
+            if (candidates.length > 0) {
+              for (const [digestKey, snap] of Object.entries(rulesByDigest)) {
+                if (snap.bundledSkillId !== undefined && snap.bundledSkillDigest !== undefined) {
+                  continue;
+                }
+                for (const candidate of candidates) {
+                  const probe = computeGlobalRuleContentDigest(
+                    {
+                      id: snap.id,
+                      scope: snap.scope,
+                      body: snap.body,
+                      bundledSkillId: candidate.skillId,
+                    },
+                    () =>
+                      candidate.skillDigest === UNRESOLVED_BUNDLED_SKILL_DIGEST
+                        ? undefined
+                        : candidate.skillDigest,
+                  );
+                  if (probe === snap.ruleDigest) {
+                    rulesByDigest[digestKey] = {
+                      ...snap,
+                      bundledSkillId: candidate.skillId,
+                      bundledSkillDigest: candidate.skillDigest,
+                    };
+                    dirty = true;
+                    break;
+                  }
+                }
+              }
+              for (const [bundleKey, bundleSnap] of Object.entries(bundlesByDigest)) {
+                let changed = false;
+                const nextEntries = bundleSnap.rules.map((entry) => {
+                  if (
+                    entry.bundledSkillId !== undefined &&
+                    entry.bundledSkillDigest !== undefined
+                  ) {
+                    return entry;
+                  }
+                  const recovered = ownGet(rulesByDigest, entry.ruleDigest);
+                  if (
+                    recovered?.bundledSkillId !== undefined &&
+                    recovered.bundledSkillDigest !== undefined
+                  ) {
+                    changed = true;
+                    return {
+                      ...entry,
+                      bundledSkillId: recovered.bundledSkillId,
+                      bundledSkillDigest: recovered.bundledSkillDigest,
+                    };
+                  }
+                  return entry;
+                });
+                if (changed) {
+                  bundlesByDigest[bundleKey] = { ...bundleSnap, rules: nextEntries };
+                  dirty = true;
+                }
+              }
+            }
           }
 
           if (dirty) {

@@ -3,11 +3,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
+  BundledSkillId,
   GLOBAL_AGENT_ALL_SCOPE_MAX_BYTES,
   GLOBAL_AGENT_MAX_ENABLED_RULES,
   GLOBAL_AGENT_RULE_MAX_BODY_BYTES,
   GLOBAL_AGENT_TOTAL_ENABLED_MAX_BYTES,
   GlobalAgentRuleId,
+  OPTIMA_MODE1_STARTER_RULE,
+  UNRESOLVED_BUNDLED_SKILL_DIGEST,
   hasForbiddenGlobalRuleDelimiter,
   utf8ByteLength,
   type GlobalAgentInstructionRule,
@@ -46,33 +49,7 @@ import {
 import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 
-const OPTIMA_STARTER_TEMPLATE = {
-  id: "optima-mode1",
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- Starter template seeded into persisted English settings.
-  title: "Optima Review Mode 1 (root threads)",
-  scope: "root-only" as const,
-  body: [
-    "Load the `optima-review` skill and run Mode 1 (`a1 -> a2 -> a1 -> a2` cross-provider `+-+-+` audit) proactively before finalizing non-trivial architecture/platform tradeoffs, multi-package workstream shapes, prior-art research syntheses, empirical/benchmark claims, or proposed contract/invariant changes.",
-    "- Choose `a2` from a different model family than your own, respecting repository model restrictions.",
-    "- Skip Mode 1 on quick factual lookups, status checks, mid-clarification framing turns, or routine code diffs (use fast Mode 2 static review for code diffs).",
-    "- Never trigger recursively from delegated child tasks or subagents.",
-  ].join("\n"),
-  signal: {
-    kind: "delegation" as const,
-    crossFamilyOnly: true,
-    taskPromptKeywords: ["optima", "mode 1", "round 1", "adversarial"],
-    userAskKeywords: ["optima", "mode 1", "cross-provider audit", "adversarial review"],
-    userSkipKeywords: [
-      "skip optima",
-      "no optima",
-      "without optima",
-      "don't run optima",
-      "do not run optima",
-      "stop the audit",
-      "cancel the audit",
-    ],
-  },
-};
+const KNOWN_BUNDLED_SKILL_IDS = [OPTIMA_MODE1_STARTER_RULE.bundledSkillId] as const;
 
 interface RuleDraft {
   readonly isNew: boolean;
@@ -80,10 +57,12 @@ interface RuleDraft {
   readonly title: string;
   readonly scope: GlobalAgentRuleScope;
   readonly enabled: boolean;
+  readonly bundledSkillId: string;
   readonly body: string;
   readonly signalKind: "none" | "delegation";
   readonly crossFamilyOnly: boolean;
   readonly taskPromptKeywords: string;
+  readonly excludeTaskPromptKeywords: string;
   readonly userAskKeywords: string;
   readonly userSkipKeywords: string;
 }
@@ -94,10 +73,12 @@ const EMPTY_DRAFT: RuleDraft = {
   title: "",
   scope: "root-only",
   enabled: true,
+  bundledSkillId: "",
   body: "",
   signalKind: "none",
   crossFamilyOnly: true,
   taskPromptKeywords: "",
+  excludeTaskPromptKeywords: "",
   userAskKeywords: "",
   userSkipKeywords: "",
 };
@@ -110,10 +91,13 @@ function draftFromRule(rule: GlobalAgentInstructionRule): RuleDraft {
     title: rule.title,
     scope: rule.scope,
     enabled: rule.enabled,
+    bundledSkillId: rule.bundledSkillId ?? "",
     body: rule.body,
     signalKind: sig?.kind === "delegation" ? "delegation" : "none",
     crossFamilyOnly: sig?.kind === "delegation" ? sig.crossFamilyOnly === true : true,
     taskPromptKeywords: sig?.kind === "delegation" ? (sig.taskPromptKeywords ?? []).join(", ") : "",
+    excludeTaskPromptKeywords:
+      sig?.kind === "delegation" ? (sig.excludeTaskPromptKeywords ?? []).join(", ") : "",
     userAskKeywords: sig?.kind === "delegation" ? (sig.userAskKeywords ?? []).join(", ") : "",
     userSkipKeywords: sig?.kind === "delegation" ? (sig.userSkipKeywords ?? []).join(", ") : "",
   };
@@ -269,6 +253,15 @@ function GlobalAgentRuleAnalyticsPanel(props: { readonly environmentId: Environm
                     </div>
                   </div>
 
+                  {entry.currentBundledSkillUnresolved && entry.currentBundledSkillId !== null ? (
+                    <p className="rounded border border-warning/40 bg-warning/10 px-2 py-1 text-xs text-warning-foreground">
+                      <T>
+                        Bundled skill <Var>{entry.currentBundledSkillId}</Var> is not present in
+                        this server build. The skill locator is omitted until resolved.
+                      </T>
+                    </p>
+                  ) : null}
+
                   {entry.lowActivityNote !== null ? (
                     <p className="rounded bg-muted/60 px-2 py-1 text-xs text-muted-foreground">
                       {entry.lowActivityNote}
@@ -331,7 +324,18 @@ function CohortRow(props: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline" size="sm">
-            {cohort.versions.map((v) => `v${v}`).join("/")}
+            {cohort.bundledSkillDigest !== null ? (
+              <T>
+                <Var>{cohort.versions.map((v) => `v${v}`).join("/")}</Var> · skill{" "}
+                <Var>
+                  {cohort.bundledSkillDigest === UNRESOLVED_BUNDLED_SKILL_DIGEST
+                    ? gt`unresolved`
+                    : cohort.bundledSkillDigest.slice(0, 12)}
+                </Var>
+              </T>
+            ) : (
+              cohort.versions.map((v) => `v${v}`).join("/")
+            )}
           </Badge>
           <span className="font-mono text-2xs text-muted-foreground">
             {cohort.ruleDigest.slice(0, 12)}
@@ -340,6 +344,22 @@ function CohortRow(props: {
             {cohort.scope}
           </Badge>
           <span className="text-muted-foreground">{`${cohort.byteLength} B`}</span>
+          <span className="text-2xs text-muted-foreground">
+            <T>
+              Shadow: <Var>{cohort.shadowBreakdown.clean}</Var> clean /{" "}
+              <Var>{cohort.shadowBreakdown.shadowed}</Var> shadowed /{" "}
+              <Var>{cohort.shadowBreakdown.unknown}</Var> unknown
+            </T>
+          </span>
+          {cohort.bundledSkillId !== null ? (
+            <span className="text-2xs text-muted-foreground">
+              <T>
+                Skill loaded (triggered):{" "}
+                <Var>{cohort.bundledSkillLoads.loadedAmongTriggered.numerator}</Var>/
+                <Var>{cohort.bundledSkillLoads.loadedAmongTriggered.denominator}</Var>
+              </T>
+            </span>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span>
@@ -519,7 +539,13 @@ export function GlobalAgentInstructionsSettings() {
   const allScopeBytes = enabledRules
     .filter((rule) => rule.scope === "all")
     .reduce((sum, rule) => sum + utf8ByteLength(rule.body), 0);
-  const hasOptimaStarter = rules.some((rule) => rule.id === OPTIMA_STARTER_TEMPLATE.id);
+  const existingOptimaStarter = rules.find((rule) => rule.id === OPTIMA_MODE1_STARTER_RULE.id);
+  const hasOptimaStarter = existingOptimaStarter !== undefined;
+  const optimaStarterNeedsUpgrade =
+    existingOptimaStarter !== undefined &&
+    (existingOptimaStarter.bundledSkillId !== OPTIMA_MODE1_STARTER_RULE.bundledSkillId ||
+      existingOptimaStarter.signal?.kind !== "delegation" ||
+      (existingOptimaStarter.signal.excludeTaskPromptKeywords?.length ?? 0) === 0);
 
   const handleSaveDraft = async () => {
     if (draft === null || saving) return;
@@ -551,12 +577,20 @@ export function GlobalAgentInstructionsSettings() {
       setErrorMessage(gt`Rule body contains a forbidden T3 instruction delimiter.`);
       return;
     }
+    const trimmedSkillId = draft.bundledSkillId.trim();
+    if (trimmedSkillId.length > 0 && !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(trimmedSkillId)) {
+      setErrorMessage(
+        gt`Bundled skill ID must be 1 to 64 lowercase letters, digits, '.', '_', or '-'.`,
+      );
+      return;
+    }
     const signal: GlobalAgentRuleSignal =
       draft.signalKind === "delegation"
         ? {
             kind: "delegation",
             crossFamilyOnly: draft.crossFamilyOnly,
             taskPromptKeywords: parseKeywords(draft.taskPromptKeywords),
+            excludeTaskPromptKeywords: parseKeywords(draft.excludeTaskPromptKeywords),
             userAskKeywords: parseKeywords(draft.userAskKeywords),
             userSkipKeywords: parseKeywords(draft.userSkipKeywords),
           }
@@ -570,6 +604,7 @@ export function GlobalAgentInstructionsSettings() {
         scope: draft.scope,
         enabled: draft.enabled,
         body: draft.body,
+        bundledSkillId: trimmedSkillId.length === 0 ? null : BundledSkillId.make(trimmedSkillId),
         signal,
       },
     });
@@ -582,19 +617,29 @@ export function GlobalAgentInstructionsSettings() {
     if (overlapAtom !== null) appAtomRegistry.refresh(overlapAtom);
   };
 
-  const handleAddOptimaStarter = async () => {
-    if (saving || hasOptimaStarter) return;
+  const handleAddOrUpgradeOptimaStarter = async () => {
+    if (saving || (hasOptimaStarter && !optimaStarterNeedsUpgrade)) return;
     setErrorMessage(null);
     setSaving(true);
     const result = await upsertRule({
       environmentId,
       input: {
-        id: GlobalAgentRuleId.make(OPTIMA_STARTER_TEMPLATE.id),
-        title: OPTIMA_STARTER_TEMPLATE.title,
-        scope: OPTIMA_STARTER_TEMPLATE.scope,
-        enabled: true,
-        body: OPTIMA_STARTER_TEMPLATE.body,
-        signal: OPTIMA_STARTER_TEMPLATE.signal,
+        id: OPTIMA_MODE1_STARTER_RULE.id,
+        title: existingOptimaStarter?.title ?? OPTIMA_MODE1_STARTER_RULE.title,
+        scope: OPTIMA_MODE1_STARTER_RULE.scope,
+        enabled: existingOptimaStarter?.enabled ?? true,
+        body: OPTIMA_MODE1_STARTER_RULE.body,
+        bundledSkillId: OPTIMA_MODE1_STARTER_RULE.bundledSkillId,
+        signal: {
+          kind: OPTIMA_MODE1_STARTER_RULE.signal.kind,
+          crossFamilyOnly: OPTIMA_MODE1_STARTER_RULE.signal.crossFamilyOnly,
+          taskPromptKeywords: [...OPTIMA_MODE1_STARTER_RULE.signal.taskPromptKeywords],
+          excludeTaskPromptKeywords: [
+            ...OPTIMA_MODE1_STARTER_RULE.signal.excludeTaskPromptKeywords,
+          ],
+          userAskKeywords: [...OPTIMA_MODE1_STARTER_RULE.signal.userAskKeywords],
+          userSkipKeywords: [...OPTIMA_MODE1_STARTER_RULE.signal.userSkipKeywords],
+        },
       },
     });
     setSaving(false);
@@ -638,7 +683,10 @@ export function GlobalAgentInstructionsSettings() {
   const draftBodyBytes = draft === null ? 0 : utf8ByteLength(draft.body);
   const draftHasDelimiter = draft !== null && hasForbiddenGlobalRuleDelimiter(draft.body);
   const overlapSummary = overlap
-    ? overlap.findings.map((f) => `${f.provider}: ${f.fileName}`).join(", ")
+    ? [
+        ...overlap.findings.map((f) => `${f.provider}: ${f.fileName}`),
+        ...(overlap.nativeSkillFindings ?? []).map((s) => `${s.provider}: ${s.skillName}/SKILL.md`),
+      ].join(", ")
     : "";
 
   return (
@@ -673,15 +721,19 @@ export function GlobalAgentInstructionsSettings() {
               <BarChart3Icon className="size-3.5" aria-hidden />
               {showAnalytics ? <T>Hide analytics</T> : <T>Passive analytics</T>}
             </Button>
-            {!hasOptimaStarter ? (
+            {!hasOptimaStarter || optimaStarterNeedsUpgrade ? (
               <Button
                 size="xs"
                 variant="outline"
                 disabled={!canWrite || saving || draft !== null}
-                onClick={() => void handleAddOptimaStarter()}
+                onClick={() => void handleAddOrUpgradeOptimaStarter()}
               >
                 <ShieldCheckIcon className="size-3.5" aria-hidden />
-                <T>Add Optima Mode 1 starter</T>
+                {optimaStarterNeedsUpgrade ? (
+                  <T>Upgrade Optima starter</T>
+                ) : (
+                  <T>Add Optima Mode 1 starter</T>
+                )}
               </Button>
             ) : null}
             <Button
@@ -745,6 +797,11 @@ export function GlobalAgentInstructionsSettings() {
                       <Badge variant={rule.scope === "root-only" ? "info" : "outline"} size="sm">
                         {rule.scope}
                       </Badge>
+                      {rule.bundledSkillId !== undefined ? (
+                        <Badge variant="outline" size="sm">
+                          {`skill: ${rule.bundledSkillId}`}
+                        </Badge>
+                      ) : null}
                       <span className="text-xs text-muted-foreground">
                         {`${bytes.toLocaleString()} / ${GLOBAL_AGENT_RULE_MAX_BODY_BYTES.toLocaleString()} B`}
                       </span>
@@ -842,7 +899,11 @@ export function GlobalAgentInstructionsSettings() {
                   value={draft.scope}
                   onValueChange={(value) => {
                     if (value === "root-only" || value === "all") {
-                      setDraft({ ...draft, scope: value });
+                      setDraft({
+                        ...draft,
+                        scope: value,
+                        ...(value === "all" ? { bundledSkillId: "" } : {}),
+                      });
                     }
                   }}
                 >
@@ -865,6 +926,51 @@ export function GlobalAgentInstructionsSettings() {
                   </SelectPopup>
                 </Select>
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">
+                <T>Bundled skill (optional; root-only rules delivered via T3 MCP)</T>
+              </label>
+              <Select
+                disabled={draft.scope === "all"}
+                value={draft.bundledSkillId.length === 0 ? "__none__" : draft.bundledSkillId}
+                onValueChange={(value) => {
+                  if (value === "__none__" || value === null) {
+                    setDraft({ ...draft, bundledSkillId: "" });
+                  } else {
+                    setDraft({ ...draft, bundledSkillId: value });
+                  }
+                }}
+              >
+                <SelectTrigger size="sm" aria-label={gt`Bundled skill`}>
+                  <SelectValue>
+                    {(value: string | null) =>
+                      !value || value === "__none__" ? gt`None (self-contained rule)` : value
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="start" alignItemWithTrigger={false}>
+                  <SelectItem value="__none__">
+                    <T>None (self-contained rule)</T>
+                  </SelectItem>
+                  {KNOWN_BUNDLED_SKILL_IDS.map((skillId) => (
+                    <SelectItem key={skillId} value={skillId}>
+                      {skillId}
+                    </SelectItem>
+                  ))}
+                  {draft.bundledSkillId.length > 0 &&
+                  !(KNOWN_BUNDLED_SKILL_IDS as ReadonlyArray<string>).includes(
+                    draft.bundledSkillId,
+                  ) ? (
+                    <SelectItem value={draft.bundledSkillId}>
+                      <T>
+                        <Var>{draft.bundledSkillId}</Var> (unresolved)
+                      </T>
+                    </SelectItem>
+                  ) : null}
+                </SelectPopup>
+              </Select>
             </div>
 
             <div className="space-y-1">
@@ -946,17 +1052,31 @@ export function GlobalAgentInstructionsSettings() {
                       <T>Cross-family delegations only (for example Gemini to Claude or OpenAI)</T>
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div className="space-y-1">
                       <label className="text-2xs text-muted-foreground">
-                        <T>Task prompt keywords (comma-separated)</T>
+                        <T>Task prompt keywords (header match)</T>
                       </label>
                       <Input
                         size="sm"
                         // oxlint-disable-next-line t3code/no-untranslated-copy -- Keyword match placeholder stays English.
-                        placeholder="optima, mode 1, round 1"
+                        placeholder="optima audit, mode 1, a1 -> a2"
                         value={draft.taskPromptKeywords}
                         onChange={(e) => setDraft({ ...draft, taskPromptKeywords: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-2xs text-muted-foreground">
+                        <T>Exclude task prompt keywords (header)</T>
+                      </label>
+                      <Input
+                        size="sm"
+                        // oxlint-disable-next-line t3code/no-untranslated-copy -- Keyword match placeholder stays English.
+                        placeholder="mode 2, p0-uncapped, p1-uncapped"
+                        value={draft.excludeTaskPromptKeywords}
+                        onChange={(e) =>
+                          setDraft({ ...draft, excludeTaskPromptKeywords: e.target.value })
+                        }
                       />
                     </div>
                     <div className="space-y-1">
@@ -966,7 +1086,7 @@ export function GlobalAgentInstructionsSettings() {
                       <Input
                         size="sm"
                         // oxlint-disable-next-line t3code/no-untranslated-copy -- Keyword match placeholder stays English.
-                        placeholder="optima, cross-provider audit"
+                        placeholder="optima, mode 1, cross-provider audit"
                         value={draft.userAskKeywords}
                         onChange={(e) => setDraft({ ...draft, userAskKeywords: e.target.value })}
                       />
@@ -978,7 +1098,7 @@ export function GlobalAgentInstructionsSettings() {
                       <Input
                         size="sm"
                         // oxlint-disable-next-line t3code/no-untranslated-copy -- Keyword match placeholder stays English.
-                        placeholder="skip optima, no optima"
+                        placeholder="skip optima, skip the optima, no optima"
                         value={draft.userSkipKeywords}
                         onChange={(e) => setDraft({ ...draft, userSkipKeywords: e.target.value })}
                       />

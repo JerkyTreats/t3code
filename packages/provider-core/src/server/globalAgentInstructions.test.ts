@@ -1,13 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
 import { IsoDateTime, PositiveInt, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  BundledSkillId,
   EMPTY_GLOBAL_RULE_BUNDLE_DIGEST,
   GLOBAL_AGENT_RULE_MAX_RENDERED_BYTES,
   GlobalAgentRuleId,
+  OPTIMA_MODE1_STARTER_RULE,
+  UNRESOLVED_BUNDLED_SKILL_DIGEST,
   hasForbiddenGlobalRuleDelimiter,
   utf8ByteLength,
   type GlobalAgentInstructionRule,
 } from "@t3tools/contracts/globalAgentInstructions";
+import { getBundledSkill, getBundledSkillDigest } from "./bundledSkills.ts";
 import {
   compileGlobalAgentInstructions,
   computeGlobalRuleContentDigest,
@@ -254,6 +258,93 @@ describe("globalAgentInstructions", () => {
       const compiled = compileGlobalAgentInstructions({ rules: [] }, makeThread());
       expect(compiled.bundleDigest).toBe(EMPTY_GLOBAL_RULE_BUNDLE_DIGEST);
       expect(compiled.rendered).toBe("");
+    });
+  });
+
+  describe("bundled skill packaging, digests, and byte budget gates (F35b Gates 3 & 7)", () => {
+    it("loads shipped optima-review skill with no local user home paths", () => {
+      const skill = getBundledSkill("optima-review");
+      expect(skill).toBeDefined();
+      expect(skill!.digest).toMatch(/^[0-9a-f]{64}$/);
+      expect(skill!.content).toContain("name: optima-review");
+      expect(skill!.content).not.toMatch(/\/(?:Users|home)\/[a-zA-Z0-9._-]+\//);
+      expect(skill!.content).not.toMatch(/empirically validated/i);
+      expect(OPTIMA_MODE1_STARTER_RULE.bundledSkillId).toBe("optima-review");
+    });
+
+    it("keeps unattached hashes unchanged and separates resolved vs unresolved skill digests", () => {
+      const plain = makeRule();
+      const resolved = makeRule({ bundledSkillId: BundledSkillId.make("optima-review") });
+      const unresolved = makeRule({ bundledSkillId: BundledSkillId.make("future-unknown-skill") });
+
+      const plainDigest = computeGlobalRuleContentDigest(plain);
+      const resolvedDigest = computeGlobalRuleContentDigest(resolved);
+      const unresolvedDigest = computeGlobalRuleContentDigest(unresolved);
+
+      expect(plainDigest).not.toBe(resolvedDigest);
+      expect(plainDigest).not.toBe(unresolvedDigest);
+      expect(resolvedDigest).not.toBe(unresolvedDigest);
+
+      // Resolved rule renders fixed MCP locator pinned to 64-hex digest; unresolved omits locator.
+      const compiledResolved = compileGlobalAgentInstructions({ rules: [resolved] }, makeThread());
+      const skillDigest = getBundledSkillDigest("optima-review")!;
+      expect(compiledResolved.activeRules[0]?.ruleDigest).toBe(resolvedDigest);
+      expect(compiledResolved.activeRules[0]?.bundledSkillDigest).toBe(skillDigest);
+      expect(compiledResolved.rendered).toContain("t3_bundled_skill_read");
+      expect(compiledResolved.rendered).toContain(skillDigest);
+
+      const compiledUnresolved = compileGlobalAgentInstructions(
+        { rules: [unresolved] },
+        makeThread(),
+      );
+      expect(compiledUnresolved.activeRules[0]?.ruleDigest).toBe(unresolvedDigest);
+      expect(compiledUnresolved.activeRules[0]?.bundledSkillDigest).toBe(
+        UNRESOLVED_BUNDLED_SKILL_DIGEST,
+      );
+      expect(compiledUnresolved.rendered).not.toContain("t3_bundled_skill_read");
+
+      // Explicit resolver returning undefined for optima-review must NOT fall back to embedded locator (#9).
+      const explicitlyUnresolved = compileGlobalAgentInstructions(
+        { rules: [resolved] },
+        makeThread(),
+        { resolveSkillDigest: () => undefined },
+      );
+      expect(explicitlyUnresolved.activeRules[0]?.bundledSkillDigest).toBe(
+        UNRESOLVED_BUNDLED_SKILL_DIGEST,
+      );
+      expect(explicitlyUnresolved.rendered).not.toContain("t3_bundled_skill_read");
+
+      // All-scope rules cannot attach bundled skills because t3_bundled_skill_read is hidden from subagents (#12).
+      const allScopeWithSkill = makeRule({
+        scope: "all",
+        bundledSkillId: BundledSkillId.make("optima-review"),
+      });
+      const allScopeValidation = validateGlobalAgentInstructionRules([allScopeWithSkill]);
+      expect(allScopeValidation.ok).toBe(false);
+    });
+
+    it("rejects oversized body + bundled skill at save time and records dropped hand-edited rules", () => {
+      const oversizedWithSkill = makeRule({
+        id: GlobalAgentRuleId.make("a".repeat(64)),
+        bundledSkillId: BundledSkillId.make("b".repeat(64)),
+        body: "x".repeat(3_600),
+      });
+      const validation = validateGlobalAgentInstructionRules([oversizedWithSkill]);
+      expect(validation.ok).toBe(false);
+      if (!validation.ok) {
+        expect(validation.code).toBe("budget_exceeded");
+      }
+
+      // Hand-edited settings bypassing save validation drop visibly in droppedRules.
+      const compiled = compileGlobalAgentInstructions(
+        { rules: [oversizedWithSkill] },
+        makeThread(),
+        { resolveSkillDigest: () => "a".repeat(64) },
+      );
+      expect(compiled.activeRules).toHaveLength(0);
+      expect(compiled.droppedRules).toHaveLength(1);
+      expect(compiled.droppedRules[0]?.id).toBe(oversizedWithSkill.id);
+      expect(compiled.droppedRules[0]?.reason).toContain("4000");
     });
   });
 });

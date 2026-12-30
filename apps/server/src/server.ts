@@ -276,6 +276,7 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
+import * as BundledSkillsService from "./globalAgentInstructions/BundledSkillsService.ts";
 import * as GlobalRuleSnapshotStore from "./globalAgentInstructions/GlobalRuleSnapshotStore.ts";
 import * as GlobalAgentInstructionsService from "./globalAgentInstructions/GlobalAgentInstructionsService.ts";
 import * as GlobalAgentRuleAnalyticsService from "./globalAgentInstructions/GlobalAgentRuleAnalyticsService.ts";
@@ -920,6 +921,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       GlobalAgentRuleAnalyticsService.layer.pipe(
         Layer.provideMerge(GlobalAgentInstructionsService.layer),
         Layer.provideMerge(GlobalRuleSnapshotStore.layer),
+        Layer.provideMerge(BundledSkillsService.layer),
       ),
     ),
   ),

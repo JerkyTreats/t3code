@@ -30,6 +30,7 @@ const OPTIMA_RULE: GlobalAgentInstructionRule = {
   version: PositiveInt.make(1),
   scope: OPTIMA_MODE1_STARTER_RULE.scope,
   enabled: true,
+  bundledSkillId: OPTIMA_MODE1_STARTER_RULE.bundledSkillId,
   body: OPTIMA_MODE1_STARTER_RULE.body,
   updatedAt: NOW,
   signal: OPTIMA_MODE1_STARTER_RULE.signal,

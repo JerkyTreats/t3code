@@ -48,6 +48,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as BundledSkillsService from "./globalAgentInstructions/BundledSkillsService.ts";
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -3462,6 +3463,7 @@ const make = Effect.gen(function* () {
   const start = Effect.fn("StorageCleanup.start")(function* () {
     const changes = yield* settingsService.subscribeChanges;
     const events = engine.streamReactorEvents("lifecycle");
+    const bundledSkills = yield* Effect.serviceOption(BundledSkillsService.BundledSkillsService);
     let lastSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
     yield* forkParked(
       requestSweep.pipe(
@@ -3499,7 +3501,13 @@ const make = Effect.gen(function* () {
           )
             return Effect.void;
         }
-        if (event.type === "thread.deleted") return requestSweep;
+        if (event.type === "thread.deleted") {
+          return Option.isSome(bundledSkills)
+            ? bundledSkills.value
+                .deleteReceiptsForThread(event.threadId)
+                .pipe(Effect.andThen(requestSweep))
+            : requestSweep;
+        }
         if (!anyWorktreePolicy(lastSettings, (rules) => rules.worktreeOnDelete)) return Effect.void;
         return event.type === "provider-session.updated" && event.payload.status === "error"
           ? providerSessions

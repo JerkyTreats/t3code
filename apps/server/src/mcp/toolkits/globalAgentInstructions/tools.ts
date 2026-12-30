@@ -1,4 +1,6 @@
 import {
+  BundledSkillDigest,
+  BundledSkillId,
   GlobalAgentRuleAnalyticsQuery,
   GlobalAgentRuleAnalyticsReport,
   GlobalAgentRuleId,
@@ -10,6 +12,7 @@ import {
   OrchestratorMcpFailure,
 } from "@t3tools/contracts/orchestratorMcp";
 import { NonNegativeInt, PositiveInt } from "@t3tools/contracts/baseSchemas";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
@@ -42,6 +45,8 @@ const AgentVisibleGlobalRule = Schema.Struct({
   enabled: Schema.Boolean,
   ruleDigest: Schema.String,
   byteLength: NonNegativeInt,
+  bundledSkillId: Schema.optionalKey(BundledSkillId),
+  bundledSkillDigest: Schema.optionalKey(Schema.String),
   body: Schema.String,
   activeOnThisThread: Schema.Boolean,
 });
@@ -65,7 +70,7 @@ const GlobalInstructionsReadTool = Tool.make("t3_global_instructions_read", {
 const GlobalInstructionsAnalyticsTool = Tool.make("t3_global_instructions_analytics", {
   ...shared,
   description:
-    "Read passive thread-level analytics for global agent instruction rules (cohorts by digest, exploratory Wilson intervals, overhead, native overlap). Read-only.",
+    "Read passive thread-level triage analytics for global agent instruction rules (cohorts by digest, exploratory Wilson intervals, overhead, native overlap). Read-only.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ruleId: GlobalAgentRuleAnalyticsQuery.fields.ruleId,
@@ -76,7 +81,27 @@ const GlobalInstructionsAnalyticsTool = Tool.make("t3_global_instructions_analyt
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
+const BundledSkillReadTool = Tool.make("t3_bundled_skill_read", {
+  ...shared,
+  description: "Read a T3-bundled skill document by id and optional 64-hex digest. Read-only.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    skillId: BundledSkillId,
+    digest: Schema.optionalKey(BundledSkillDigest),
+  }),
+  success: Schema.Struct({
+    skillId: BundledSkillId,
+    skillDigest: BundledSkillDigest,
+    byteLength: NonNegativeInt,
+    content: Schema.String,
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromSubagents);
+
 export const GlobalAgentInstructionsToolkit = Toolkit.make(
   GlobalInstructionsReadTool,
   GlobalInstructionsAnalyticsTool,
+  BundledSkillReadTool,
 );

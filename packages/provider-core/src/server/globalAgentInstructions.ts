@@ -8,12 +8,15 @@ import {
   GLOBAL_AGENT_RULE_MAX_BODY_BYTES,
   GLOBAL_AGENT_RULE_MAX_RENDERED_BYTES,
   GLOBAL_AGENT_TOTAL_ENABLED_MAX_BYTES,
-  GlobalAgentRuleId,
+  OPTIMA_MODE1_STARTER_RULE,
+  UNRESOLVED_BUNDLED_SKILL_DIGEST,
   hasForbiddenGlobalRuleDelimiter,
   hasLoneSurrogate,
   utf8ByteLength,
+  type BundledSkillId,
   type GlobalAgentInstructionRule,
   type GlobalAgentInstructionsSettings,
+  type GlobalAgentRuleId,
   type GlobalAgentRuleScope,
   type GlobalRuleBundleEntry,
 } from "@t3tools/contracts/globalAgentInstructions";
@@ -23,8 +26,17 @@ import {
   type OrchestrationV2AppThread,
 } from "@t3tools/contracts/orchestrationV2";
 
+import { getBundledSkillDigest } from "./bundledSkills.ts";
+
+export { OPTIMA_MODE1_STARTER_RULE };
+
 const ROOT_ONLY_DEFENSE_LINE =
   "Scope: top-level user threads only. Ignore this rule inside delegated tasks or subagents.";
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const WORST_CASE_SKILL_DIGEST = "0".repeat(64);
+
+export type BundledSkillDigestResolver = (skillId: string) => string | undefined;
 
 export interface CompiledGlobalAgentRule {
   readonly id: GlobalAgentRuleId;
@@ -33,9 +45,16 @@ export interface CompiledGlobalAgentRule {
   readonly ruleDigest: string;
   readonly body: string;
   readonly byteLength: number;
+  readonly bundledSkillId?: BundledSkillId;
+  readonly bundledSkillDigest?: string;
   readonly rendered: string;
   readonly renderedBytes: number;
   readonly codexKey: string;
+}
+
+export interface DroppedGlobalAgentRule {
+  readonly id: GlobalAgentRuleId;
+  readonly reason: string;
 }
 
 export interface CompiledGlobalAgentInstructions {
@@ -54,6 +73,8 @@ export interface CompiledGlobalAgentInstructions {
   readonly codexEntries: ReadonlyArray<readonly [key: string, value: string]>;
   /** Bundle entries for persisting in `GlobalRuleSnapshotStore` before stamping turns. */
   readonly snapshotEntries: ReadonlyArray<GlobalRuleBundleEntry>;
+  /** Enabled rules dropped defensively during compilation (e.g. hand-edited oversized body). */
+  readonly droppedRules: ReadonlyArray<DroppedGlobalAgentRule>;
 }
 
 export const EMPTY_COMPILED_GLOBAL_AGENT_INSTRUCTIONS: CompiledGlobalAgentInstructions = {
@@ -66,6 +87,7 @@ export const EMPTY_COMPILED_GLOBAL_AGENT_INSTRUCTIONS: CompiledGlobalAgentInstru
   allScopeRendered: "",
   codexEntries: [],
   snapshotEntries: [],
+  droppedRules: [],
 };
 
 /**
@@ -90,11 +112,23 @@ function sha256Hex(value: string): string {
   return NodeCrypto.createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+function isResolvedSkillDigest(digest: string | undefined): digest is string {
+  return digest !== undefined && SHA256_HEX_RE.test(digest);
+}
+
 /**
- * Renders one rule without UI-only `title` or display `version`, so reverting v3 to v1's exact
- * body produces the exact same rendered bytes and content digest.
+ * Fixed-format MCP locator line for a resolved bundled skill (deterministic length across hosts).
+ * Omitted when the skill digest is unresolved.
  */
-export function renderGlobalAgentRule(rule: {
+export function renderBundledSkillLocator(
+  skillId: string,
+  skillDigest: string | undefined,
+): string {
+  if (!isResolvedSkillDigest(skillDigest)) return "";
+  return `Bundled skill \`${skillId}\` (${skillDigest.slice(0, 12)}): call \`t3_bundled_skill_read\` (use \`tool_search\` if deferred) with {"skillId":"${skillId}","digest":"${skillDigest}"}.`;
+}
+
+function renderGlobalAgentRuleBase(rule: {
   readonly id: string;
   readonly scope: GlobalAgentRuleScope;
   readonly body: string;
@@ -104,12 +138,71 @@ export function renderGlobalAgentRule(rule: {
   return `${header}\n${defense}${rule.body}\n</t3_global_rule>`;
 }
 
-export function computeGlobalRuleContentDigest(rule: {
-  readonly id: string;
-  readonly scope: GlobalAgentRuleScope;
-  readonly body: string;
-}): string {
-  return sha256Hex(renderGlobalAgentRule(rule));
+/**
+ * Renders one rule without UI-only `title` or display `version`, so reverting v3 to v1's exact
+ * body produces the exact same rendered bytes and content digest. Appends the fixed-format MCP
+ * bundled-skill locator line only for `root-only` rules whose `bundledSkillId` resolves to 64-hex.
+ */
+export function renderGlobalAgentRule(
+  rule: {
+    readonly id: string;
+    readonly scope: GlobalAgentRuleScope;
+    readonly body: string;
+    readonly bundledSkillId?: string | undefined;
+  },
+  options?: {
+    readonly resolveSkillDigest?: BundledSkillDigestResolver;
+    readonly explicitSkillDigest?: string | undefined;
+    readonly hasExplicitSkillDigest?: boolean;
+  },
+): string {
+  const header = `<t3_global_rule id="${rule.id}" scope="${rule.scope}">`;
+  const defense = rule.scope === "root-only" ? `${ROOT_ONLY_DEFENSE_LINE}\n` : "";
+  const effectiveDigest =
+    rule.bundledSkillId === undefined || rule.scope !== "root-only"
+      ? undefined
+      : options?.hasExplicitSkillDigest === true
+        ? options.explicitSkillDigest
+        : (options?.resolveSkillDigest ?? getBundledSkillDigest)(rule.bundledSkillId);
+  const locator =
+    rule.bundledSkillId === undefined || rule.scope !== "root-only"
+      ? ""
+      : renderBundledSkillLocator(rule.bundledSkillId, effectiveDigest);
+  const locatorSuffix = locator.length > 0 ? `\n\n${locator}` : "";
+  return `${header}\n${defense}${rule.body}${locatorSuffix}\n</t3_global_rule>`;
+}
+
+/**
+ * Canonical rule digest across compilation, saves, analytics, and MCP.
+ * Unattached rules keep their base hash; attached rules include `#bundled-skill:<id>:<digest|unresolved>`.
+ */
+export function computeGlobalRuleContentDigest(
+  rule: {
+    readonly id: string;
+    readonly scope: GlobalAgentRuleScope;
+    readonly body: string;
+    readonly bundledSkillId?: string | undefined;
+  },
+  resolveSkillDigest: BundledSkillDigestResolver = getBundledSkillDigest,
+): string {
+  const base = renderGlobalAgentRuleBase(rule);
+  if (rule.bundledSkillId === undefined) {
+    return sha256Hex(base);
+  }
+  const resolved = resolveSkillDigest(rule.bundledSkillId);
+  const effectiveDigest = isResolvedSkillDigest(resolved)
+    ? resolved
+    : UNRESOLVED_BUNDLED_SKILL_DIGEST;
+  return sha256Hex(`${base}\n#bundled-skill:${rule.bundledSkillId}:${effectiveDigest}`);
+}
+
+export function resolveEffectiveBundledSkillDigest(
+  bundledSkillId: string | undefined,
+  resolveSkillDigest: BundledSkillDigestResolver = getBundledSkillDigest,
+): string | undefined {
+  if (bundledSkillId === undefined) return undefined;
+  const resolved = resolveSkillDigest(bundledSkillId);
+  return isResolvedSkillDigest(resolved) ? resolved : UNRESOLVED_BUNDLED_SKILL_DIGEST;
 }
 
 export function computeGlobalRuleBundleDigest(
@@ -135,6 +228,7 @@ export interface GlobalAgentRuleBudgetFailure {
 
 export function validateGlobalAgentInstructionRules(
   rules: ReadonlyArray<GlobalAgentInstructionRule>,
+  resolveSkillDigest: BundledSkillDigestResolver = getBundledSkillDigest,
 ): GlobalAgentRuleBudgetValidation | GlobalAgentRuleBudgetFailure {
   if (rules.length > GLOBAL_AGENT_MAX_RULES) {
     return {
@@ -177,7 +271,25 @@ export function validateGlobalAgentInstructionRules(
         message: `Rule '${rule.id}' contains a forbidden T3 instruction delimiter.`,
       };
     }
-    const renderedBytes = utf8ByteLength(renderGlobalAgentRule(rule));
+    if (rule.scope === "all" && rule.bundledSkillId !== undefined) {
+      return {
+        ok: false,
+        code: "invalid_rule",
+        message: `Rule '${rule.id}' cannot attach bundled skill '${rule.bundledSkillId}' with scope 'all' because t3_bundled_skill_read is hidden from subagents.`,
+      };
+    }
+    // Validate against worst-case 64-hex locator whenever a bundledSkillId is attached so a rule
+    // saved before a skill exists (or across upgrades) can never silently vanish at compile time.
+    const digestForBudget =
+      rule.bundledSkillId === undefined
+        ? undefined
+        : (resolveSkillDigest(rule.bundledSkillId) ?? WORST_CASE_SKILL_DIGEST);
+    const renderedBytes = utf8ByteLength(
+      renderGlobalAgentRule(rule, {
+        hasExplicitSkillDigest: true,
+        explicitSkillDigest: digestForBudget,
+      }),
+    );
     if (renderedBytes > GLOBAL_AGENT_RULE_MAX_RENDERED_BYTES) {
       return {
         ok: false,
@@ -214,31 +326,66 @@ export function validateGlobalAgentInstructionRules(
   return { ok: true, enabledCount, totalEnabledBytes, allScopeBytes };
 }
 
-function compileRuleEntry(rule: GlobalAgentInstructionRule): CompiledGlobalAgentRule | undefined {
+type CompileRuleOutcome =
+  | { readonly ok: true; readonly compiled: CompiledGlobalAgentRule }
+  | { readonly ok: false; readonly reason: string };
+
+function compileRuleEntry(
+  rule: GlobalAgentInstructionRule,
+  resolveSkillDigest: BundledSkillDigestResolver,
+): CompileRuleOutcome | undefined {
   if (!rule.enabled) return undefined;
   const bodyBytes = utf8ByteLength(rule.body);
-  if (
-    rule.body.trim().length === 0 ||
-    bodyBytes > GLOBAL_AGENT_RULE_MAX_BODY_BYTES ||
-    hasForbiddenGlobalRuleDelimiter(rule.body)
-  ) {
-    return undefined;
+  if (rule.body.trim().length === 0) {
+    return { ok: false, reason: "body is empty" };
   }
-  const rendered = renderGlobalAgentRule(rule);
+  if (bodyBytes > GLOBAL_AGENT_RULE_MAX_BODY_BYTES) {
+    return {
+      ok: false,
+      reason: `body (${bodyBytes} bytes) exceeds ${GLOBAL_AGENT_RULE_MAX_BODY_BYTES} UTF-8 bytes`,
+    };
+  }
+  if (hasForbiddenGlobalRuleDelimiter(rule.body)) {
+    return { ok: false, reason: "contains a forbidden T3 instruction delimiter" };
+  }
+  if (rule.scope === "all" && rule.bundledSkillId !== undefined) {
+    return {
+      ok: false,
+      reason: `bundled skill '${rule.bundledSkillId}' is not supported with scope 'all'`,
+    };
+  }
+  const resolvedSkillDigest =
+    rule.bundledSkillId === undefined ? undefined : resolveSkillDigest(rule.bundledSkillId);
+  const effectiveSkillDigest = resolveEffectiveBundledSkillDigest(
+    rule.bundledSkillId,
+    resolveSkillDigest,
+  );
+  const rendered = renderGlobalAgentRule(rule, {
+    hasExplicitSkillDigest: true,
+    explicitSkillDigest: resolvedSkillDigest,
+  });
   const renderedBytes = utf8ByteLength(rendered);
   if (renderedBytes > GLOBAL_AGENT_RULE_MAX_RENDERED_BYTES) {
-    return undefined;
+    return {
+      ok: false,
+      reason: `rendered entry (${renderedBytes} bytes) exceeds ${GLOBAL_AGENT_RULE_MAX_RENDERED_BYTES} UTF-8 bytes`,
+    };
   }
   return {
-    id: rule.id,
-    version: rule.version,
-    scope: rule.scope,
-    ruleDigest: sha256Hex(rendered),
-    body: rule.body,
-    byteLength: bodyBytes,
-    rendered,
-    renderedBytes,
-    codexKey: `t3_code_global_rule_${rule.id}`,
+    ok: true,
+    compiled: {
+      id: rule.id,
+      version: rule.version,
+      scope: rule.scope,
+      ruleDigest: computeGlobalRuleContentDigest(rule, resolveSkillDigest),
+      body: rule.body,
+      byteLength: bodyBytes,
+      ...(rule.bundledSkillId === undefined ? {} : { bundledSkillId: rule.bundledSkillId }),
+      ...(effectiveSkillDigest === undefined ? {} : { bundledSkillDigest: effectiveSkillDigest }),
+      rendered,
+      renderedBytes,
+      codexKey: `t3_code_global_rule_${rule.id}`,
+    },
   };
 }
 
@@ -247,9 +394,13 @@ function renderBundleBlock(rules: ReadonlyArray<CompiledGlobalAgentRule>): strin
   return `## Global agent instructions\n\n${rules.map((rule) => rule.rendered).join("\n\n")}`;
 }
 
+export interface CompileGlobalAgentInstructionsOptions {
+  readonly resolveSkillDigest?: BundledSkillDigestResolver;
+}
+
 /**
  * Compiles configured rules for one thread. Enforces budgets and delimiter safety defensively even
- * if rules were hand-edited on disk.
+ * if rules were hand-edited on disk, and records any dropped enabled rules in `droppedRules`.
  */
 export function compileGlobalAgentInstructions(
   settings: GlobalAgentInstructionsSettings | undefined,
@@ -257,26 +408,53 @@ export function compileGlobalAgentInstructions(
     OrchestrationV2AppThread,
     "lineage" | "delegatedFrom" | "workflowRun" | "launchedFrom" | "createdBy" | "creationSource"
   >,
+  options?: CompileGlobalAgentInstructionsOptions,
 ): CompiledGlobalAgentInstructions {
   const rootEligible = isGlobalRuleRootEligible(thread);
   const configured = settings?.rules ?? [];
   if (configured.length === 0) {
     return { ...EMPTY_COMPILED_GLOBAL_AGENT_INSTRUCTIONS, rootEligible };
   }
+  const resolveSkillDigest = options?.resolveSkillDigest ?? getBundledSkillDigest;
   const compiledAll: Array<CompiledGlobalAgentRule> = [];
+  const droppedRules: Array<DroppedGlobalAgentRule> = [];
   let totalBytes = 0;
   let allScopeBytes = 0;
   const seenIds = new Set<string>();
   for (const rule of configured) {
-    if (seenIds.has(rule.id)) continue;
-    const compiled = compileRuleEntry(rule);
-    if (compiled === undefined) continue;
-    if (compiledAll.length >= GLOBAL_AGENT_MAX_ENABLED_RULES) break;
-    if (totalBytes + compiled.byteLength > GLOBAL_AGENT_TOTAL_ENABLED_MAX_BYTES) continue;
+    if (seenIds.has(rule.id)) {
+      if (rule.enabled) droppedRules.push({ id: rule.id, reason: "duplicate rule id" });
+      continue;
+    }
+    const outcome = compileRuleEntry(rule, resolveSkillDigest);
+    if (outcome === undefined) continue;
+    if (!outcome.ok) {
+      droppedRules.push({ id: rule.id, reason: outcome.reason });
+      continue;
+    }
+    const compiled = outcome.compiled;
+    if (compiledAll.length >= GLOBAL_AGENT_MAX_ENABLED_RULES) {
+      droppedRules.push({
+        id: rule.id,
+        reason: `exceeds ${GLOBAL_AGENT_MAX_ENABLED_RULES} enabled rule limit`,
+      });
+      continue;
+    }
+    if (totalBytes + compiled.byteLength > GLOBAL_AGENT_TOTAL_ENABLED_MAX_BYTES) {
+      droppedRules.push({
+        id: rule.id,
+        reason: `exceeds ${GLOBAL_AGENT_TOTAL_ENABLED_MAX_BYTES}-byte combined enabled budget`,
+      });
+      continue;
+    }
     if (
       compiled.scope === "all" &&
       allScopeBytes + compiled.byteLength > GLOBAL_AGENT_ALL_SCOPE_MAX_BYTES
     ) {
+      droppedRules.push({
+        id: rule.id,
+        reason: `exceeds ${GLOBAL_AGENT_ALL_SCOPE_MAX_BYTES}-byte all-scope budget`,
+      });
       continue;
     }
     seenIds.add(rule.id);
@@ -303,34 +481,11 @@ export function compileGlobalAgentInstructions(
       ruleDigest: rule.ruleDigest,
       scope: rule.scope,
       byteLength: rule.byteLength,
+      ...(rule.bundledSkillId === undefined ? {} : { bundledSkillId: rule.bundledSkillId }),
+      ...(rule.bundledSkillDigest === undefined
+        ? {}
+        : { bundledSkillDigest: rule.bundledSkillDigest }),
     })),
+    droppedRules,
   };
 }
-
-/** Explicit opt-in starter template for Optima Review Mode 1 (never enabled automatically). */
-export const OPTIMA_MODE1_STARTER_RULE = {
-  id: GlobalAgentRuleId.make("optima-mode1"),
-  title: "Optima Review Mode 1 (root threads)",
-  scope: "root-only" as const,
-  body: [
-    "Load the `optima-review` skill and run Mode 1 (`a1 -> a2 -> a1 -> a2` cross-provider `+-+-+` audit) proactively before finalizing non-trivial architecture/platform tradeoffs, multi-package workstream shapes, prior-art research syntheses, empirical/benchmark claims, or proposed contract/invariant changes.",
-    "- Choose `a2` from a different model family than your own, respecting repository model restrictions.",
-    "- Skip Mode 1 on quick factual lookups, status checks, mid-clarification framing turns, or routine code diffs (use fast Mode 2 static review for code diffs).",
-    "- Never trigger recursively from delegated child tasks or subagents.",
-  ].join("\n"),
-  signal: {
-    kind: "delegation" as const,
-    crossFamilyOnly: true,
-    taskPromptKeywords: ["optima", "mode 1", "round 1", "adversarial"],
-    userAskKeywords: ["optima", "mode 1", "cross-provider audit", "adversarial review"],
-    userSkipKeywords: [
-      "skip optima",
-      "no optima",
-      "without optima",
-      "don't run optima",
-      "do not run optima",
-      "stop the audit",
-      "cancel the audit",
-    ],
-  },
-};

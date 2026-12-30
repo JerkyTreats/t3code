@@ -27,6 +27,8 @@ export const GLOBAL_AGENT_MAX_SIGNAL_KEYWORD_LENGTH = 80;
 
 /** Explicit bundle digest stamped when zero rules apply to a turn (distinct from unrecorded). */
 export const EMPTY_GLOBAL_RULE_BUNDLE_DIGEST = "empty";
+/** Explicit digest marker when a rule names a `bundledSkillId` absent from this build. */
+export const UNRESOLVED_BUNDLED_SKILL_DIGEST = "unresolved";
 
 /** Forbidden T3 envelope and rule-wrapper delimiters that would break prompt replay stripping. */
 export const GLOBAL_AGENT_RULE_FORBIDDEN_DELIMITER_PATTERN =
@@ -63,6 +65,21 @@ export const GlobalAgentRuleId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/),
 ).pipe(Schema.brand("GlobalAgentRuleId"));
 export type GlobalAgentRuleId = typeof GlobalAgentRuleId.Type;
+
+/** Open-slug identifier for a T3-bundled skill so unknown IDs across rollbacks stay valid. */
+export const BundledSkillId = GlobalAgentRuleId;
+export type BundledSkillId = GlobalAgentRuleId;
+
+/** Strict 64-character lowercase SHA-256 hex digest for pinned bundled skill reads. */
+export const BundledSkillDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+export type BundledSkillDigest = typeof BundledSkillDigest.Type;
+
+export const BundledSkillSummary = Schema.Struct({
+  id: BundledSkillId,
+  digest: BundledSkillDigest,
+  byteLength: NonNegativeInt,
+});
+export type BundledSkillSummary = typeof BundledSkillSummary.Type;
 
 export const GlobalAgentRuleScope = Schema.Literals(["root-only", "all"]);
 export type GlobalAgentRuleScope = typeof GlobalAgentRuleScope.Type;
@@ -112,6 +129,7 @@ export const GlobalAgentRuleSignal = Schema.Union([
     kind: Schema.Literal("delegation"),
     crossFamilyOnly: Schema.optionalKey(Schema.Boolean),
     taskPromptKeywords: Schema.optionalKey(SignalKeywordList),
+    excludeTaskPromptKeywords: Schema.optionalKey(SignalKeywordList),
     userAskKeywords: Schema.optionalKey(SignalKeywordList),
     userSkipKeywords: Schema.optionalKey(SignalKeywordList),
   }),
@@ -126,6 +144,7 @@ export const GlobalAgentInstructionRule = Schema.Struct({
   enabled: Schema.Boolean,
   body: GlobalAgentRuleBody,
   updatedAt: IsoDateTime,
+  bundledSkillId: Schema.optionalKey(BundledSkillId),
   signal: Schema.optionalKey(GlobalAgentRuleSignal),
 });
 export type GlobalAgentInstructionRule = typeof GlobalAgentInstructionRule.Type;
@@ -150,9 +169,14 @@ export const GlobalRuleDeliveryStatus = Schema.Literals([
 ]);
 export type GlobalRuleDeliveryStatus = typeof GlobalRuleDeliveryStatus.Type;
 
+export const GlobalRuleNativeShadowStatus = Schema.Literals(["clean", "shadowed", "unknown"]);
+export type GlobalRuleNativeShadowStatus = typeof GlobalRuleNativeShadowStatus.Type;
+
 export const OrchestrationV2GlobalRuleProvenance = Schema.Struct({
   bundleDigest: TrimmedNonEmptyString,
   delivery: GlobalRuleDeliveryStatus,
+  nativeShadowStatus: Schema.optionalKey(GlobalRuleNativeShadowStatus),
+  nativeShadowReasons: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 export type OrchestrationV2GlobalRuleProvenance = typeof OrchestrationV2GlobalRuleProvenance.Type;
 
@@ -165,6 +189,8 @@ export const GlobalRuleContentSnapshot = Schema.Struct({
   byteLength: NonNegativeInt,
   firstSeenAt: IsoDateTime,
   versions: Schema.Array(PositiveInt),
+  bundledSkillId: Schema.optionalKey(BundledSkillId),
+  bundledSkillDigest: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type GlobalRuleContentSnapshot = typeof GlobalRuleContentSnapshot.Type;
 
@@ -174,6 +200,8 @@ export const GlobalRuleBundleEntry = Schema.Struct({
   ruleDigest: TrimmedNonEmptyString,
   scope: GlobalAgentRuleScope,
   byteLength: NonNegativeInt,
+  bundledSkillId: Schema.optionalKey(BundledSkillId),
+  bundledSkillDigest: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type GlobalRuleBundleEntry = typeof GlobalRuleBundleEntry.Type;
 
@@ -191,6 +219,8 @@ export const GlobalAgentInstructionsUpsertRuleInput = Schema.Struct({
   scope: GlobalAgentRuleScope,
   enabled: Schema.Boolean,
   body: GlobalAgentRuleBody,
+  /** Omit to preserve existing attachment (older clients); pass `null` to detach explicitly. */
+  bundledSkillId: Schema.optionalKey(Schema.NullOr(BundledSkillId)),
   signal: Schema.optionalKey(GlobalAgentRuleSignal),
 });
 export type GlobalAgentInstructionsUpsertRuleInput =
@@ -225,9 +255,16 @@ export const NativeInstructionOverlapFinding = Schema.Struct({
 });
 export type NativeInstructionOverlapFinding = typeof NativeInstructionOverlapFinding.Type;
 
+export const NativeSkillOverlapFinding = Schema.Struct({
+  provider: TrimmedNonEmptyString,
+  skillName: TrimmedNonEmptyString,
+});
+export type NativeSkillOverlapFinding = typeof NativeSkillOverlapFinding.Type;
+
 export const NativeInstructionOverlapReport = Schema.Struct({
   checkedAt: IsoDateTime,
   findings: Schema.Array(NativeInstructionOverlapFinding),
+  nativeSkillFindings: Schema.optionalKey(Schema.Array(NativeSkillOverlapFinding)),
   baselineConfounded: Schema.Boolean,
   note: Schema.String,
 });
@@ -274,15 +311,51 @@ export const AnalyticsThreadRef = Schema.Struct({
 });
 export type AnalyticsThreadRef = typeof AnalyticsThreadRef.Type;
 
+const DEFAULT_SHADOW_BREAKDOWN = {
+  clean: NonNegativeInt.make(0),
+  shadowed: NonNegativeInt.make(0),
+  unknown: NonNegativeInt.make(0),
+} as const;
+
+const DEFAULT_BUNDLED_SKILL_LOADS = {
+  loadedThreads: NonNegativeInt.make(0),
+  loadedAmongTriggered: {
+    status: "UNOBSERVED" as const,
+    numerator: NonNegativeInt.make(0),
+    denominator: NonNegativeInt.make(0),
+    rate: null,
+    wilson95Low: null,
+    wilson95High: null,
+  },
+  recordingStartedAt: null,
+} as const;
+
 export const GlobalRuleCohortMetrics = Schema.Struct({
   ruleDigest: TrimmedNonEmptyString,
   versions: Schema.Array(PositiveInt),
   scope: GlobalAgentRuleScope,
   byteLength: NonNegativeInt,
+  bundledSkillId: Schema.NullOr(BundledSkillId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  bundledSkillDigest: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  firstSeenAt: Schema.NullOr(IsoDateTime).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   cleanThreads: NonNegativeInt,
   requestSegments: NonNegativeInt,
   modelFamilyBreakdown: Schema.Record(Schema.String, NonNegativeInt),
   driverBreakdown: Schema.Record(Schema.String, NonNegativeInt),
+  shadowBreakdown: Schema.Struct({
+    clean: NonNegativeInt,
+    shadowed: NonNegativeInt,
+    unknown: NonNegativeInt,
+  }).pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_SHADOW_BREAKDOWN))),
+  bundledSkillLoads: Schema.Struct({
+    loadedThreads: NonNegativeInt,
+    loadedAmongTriggered: ExploratoryRate,
+    recordingStartedAt: Schema.NullOr(IsoDateTime),
+  }).pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_BUNDLED_SKILL_LOADS))),
   matchLabel: Schema.Literals(["likely_rule_match", "cross_family_delegation", "unconfigured"]),
   autoMatchThreads: ExploratoryRate,
   directManualAskThreads: NonNegativeInt,
@@ -315,6 +388,15 @@ export const GlobalRuleAnalyticsEntry = Schema.Struct({
   currentlyEnabled: Schema.Boolean,
   currentVersion: Schema.NullOr(PositiveInt),
   currentDigest: Schema.NullOr(TrimmedNonEmptyString),
+  currentBundledSkillId: Schema.NullOr(BundledSkillId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  currentBundledSkillDigest: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  currentBundledSkillUnresolved: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   currentByteLength: NonNegativeInt,
   byteBudgetShare: Schema.Number,
   mixedHistoryThreads: NonNegativeInt,
@@ -335,8 +417,58 @@ export const GlobalAgentRuleAnalyticsReport = Schema.Struct({
   windowDays: PositiveInt,
   totalEnabledBytes: NonNegativeInt,
   totalBudgetBytes: PositiveInt,
+  bundledSkills: Schema.Array(BundledSkillSummary).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   nativeOverlap: NativeInstructionOverlapReport,
   methodNotes: Schema.Array(Schema.String),
   rules: Schema.Array(GlobalRuleAnalyticsEntry),
 });
 export type GlobalAgentRuleAnalyticsReport = typeof GlobalAgentRuleAnalyticsReport.Type;
+
+/**
+ * Single canonical opt-in starter template for Optima Review Mode 1 (never enabled automatically).
+ * Imported by contracts, provider-core, web settings UI, and evals so starter fields never drift.
+ */
+export const OPTIMA_MODE1_STARTER_RULE = {
+  id: GlobalAgentRuleId.make("optima-mode1"),
+  title: "Optima Review Mode 1 (root threads)",
+  scope: "root-only" as const,
+  bundledSkillId: BundledSkillId.make("optima-review"),
+  body: [
+    "Read the bundled `optima-review` skill via `t3_bundled_skill_read` and run Mode 1 (`a1 -> a2 -> a1 -> a2` cross-provider `+-+-+` audit) proactively before finalizing non-trivial architecture/platform tradeoffs, multi-package workstream shapes, prior-art research syntheses, empirical/benchmark claims, or proposed contract/invariant changes.",
+    "- Choose `a2` from a different model family than your own, respecting repository model restrictions.",
+    "- Skip Mode 1 on quick factual lookups, status checks, mid-clarification framing turns, or routine code diffs (use fast Mode 2 static review for code diffs).",
+    "- Never trigger recursively from delegated child tasks or subagents.",
+  ].join("\n"),
+  signal: {
+    kind: "delegation" as const,
+    crossFamilyOnly: true,
+    taskPromptKeywords: [
+      "optima audit",
+      "two-round optima",
+      "mode 1",
+      "a1 -> a2",
+      "+-+-+",
+      "antagonistic",
+    ],
+    excludeTaskPromptKeywords: [
+      "mode 2",
+      "p0-uncapped",
+      "p1-uncapped",
+      "static-only optima",
+      "scoped-delta",
+    ],
+    userAskKeywords: ["optima", "mode 1", "cross-provider audit", "adversarial review"],
+    userSkipKeywords: [
+      "skip optima",
+      "skip the optima",
+      "no optima",
+      "without optima",
+      "don't run optima",
+      "do not run optima",
+      "stop the audit",
+      "cancel the audit",
+    ],
+  },
+} as const;

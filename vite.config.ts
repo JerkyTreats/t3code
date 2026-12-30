@@ -395,6 +395,8 @@ export default defineConfig({
       "infra/task-cache/vendor/**",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
       ".macroscope/ignore.md",
+      // Bundled skills are content-hashed verbatim; formatter rewrites would shift digests.
+      "skills/optima-review/SKILL.md",
       ".alchemy",
       "dist",
       "dist-electron",
