@@ -27,10 +27,11 @@ export function workspaceTabColumns(
   return columns && (platform === "ios" || (platform === "android" && tab === "settings"));
 }
 
-// Pages a Settings row opens, minus Project overview: it shows the project chosen in the
-// Settings scope, which resets whenever Settings closes.
+// Project pages depend on the Settings scope, which resets whenever Settings closes.
 const REMEMBERED_SETTINGS_PAGES: ReadonlySet<string> = new Set(
-  SETTINGS_PAGE_TARGETS.filter((page) => page !== "SettingsProjectOverview"),
+  SETTINGS_PAGE_TARGETS.filter(
+    (page) => page !== "SettingsProjectOverview" && page !== "SettingsAgents",
+  ),
 );
 
 export function rememberedSettingsPage(selections: WorkspaceSelections): SettingsPageTarget {

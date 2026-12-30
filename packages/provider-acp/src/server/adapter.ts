@@ -12358,23 +12358,20 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             ...(toolExposure === undefined ? {} : { toolExposure }),
             ...(globalRulesRendered ? { globalRules: globalRulesRendered } : {}),
           } satisfies T3AcpInstructionState;
+          // A rewritten skill can become a native command. Keep pending handoff history in the text.
+          const profileLength =
+            flavor.rewriteUserText === undefined ? 0 : (turnInput.agentContextPrefixLength ?? 0);
           const userText =
             flavor.rewriteUserText === undefined
               ? turnInput.message.text
               : yield* flavor
-                  .rewriteUserText(turnInput.message.text, turnInput)
+                  .rewriteUserText(turnInput.message.text.slice(profileLength), turnInput)
                   .pipe(
                     Effect.provideService(
                       ChildProcessSpawner.ChildProcessSpawner,
                       childProcessSpawner,
                     ),
                   );
-          const messageText = yield* providerMessageTextWithAttachmentPaths({
-            text: userText,
-            attachments: turnInput.message.attachments,
-            resolveAttachmentPath: host.resolveAttachmentPath,
-            resolveExtractedTextPath: host.resolveExtractedTextPath,
-          });
           // A name with a second slash reads as a path unless the session advertises it.
           const firstWord = /^\/(\S+)/u.exec(userText.trimStart())?.[1]?.toLowerCase();
           const isNativeSlashCommand =
@@ -12383,6 +12380,15 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               (yield* SubscriptionRef.get(advertisedCommandNames))
                 .get(sessionId)
                 ?.has(firstWord) === true);
+          const messageText = yield* providerMessageTextWithAttachmentPaths({
+            text:
+              profileLength === 0 || isNativeSlashCommand
+                ? userText
+                : turnInput.message.text.slice(0, profileLength) + userText,
+            attachments: turnInput.message.attachments,
+            resolveAttachmentPath: host.resolveAttachmentPath,
+            resolveExtractedTextPath: host.resolveExtractedTextPath,
+          });
           const attachmentBlocks = yield* promptAttachmentBlocks(
             messageText,
             turnInput.message.attachments,

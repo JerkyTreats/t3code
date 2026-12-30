@@ -1,5 +1,6 @@
 import { CommandId, MessageId, ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { PersistentAgentSaveInput } from "@t3tools/contracts/persistentAgents";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
@@ -21,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
+import * as AgentCatalog from "../../src/persistentAgents/AgentCatalog.ts";
 import * as PreviewAgentActivity from "../../src/preview/PreviewAgentActivity.ts";
 import * as EffectWorker from "../../src/orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../../src/orchestration-v2/EventSink.ts";
@@ -55,6 +57,7 @@ export interface StoryOptions extends Pick<
 > {
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
+  readonly persistentAgent?: Omit<PersistentAgentSaveInput, "projectId" | "existing">;
   readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
   /** Effect types the story makes fail on purpose; any other failed effect fails the story. */
   readonly expectedFailedEffects?: ReadonlyArray<string>;
@@ -79,6 +82,7 @@ const run = Effect.fn("Story.run")(function* (
   {
     name,
     defaultModel,
+    persistentAgent,
     expectedFailedEffects = [],
     providers,
     settings,
@@ -179,6 +183,11 @@ const run = Effect.fn("Story.run")(function* (
     nextCommandId: (prefix) => CommandId.make(`${storyName}:${prefix}:${++commandSeq}`),
     nextMessageId: (prefix) => MessageId.make(`${storyName}:${prefix}:${++messageSeq}`),
   };
+  if (persistentAgent) {
+    yield* Context.get(runtime, AgentCatalog.AgentCatalog)
+      .save({ ...persistentAgent, projectId: commandContext.defaultProjectId, existing: null })
+      .pipe(Effect.orDie);
+  }
 
   const workers = yield* FiberSet.make<void, never>();
   let workerFailure: string | undefined;

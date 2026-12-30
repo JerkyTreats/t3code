@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { GitCommandError } from "@t3tools/contracts/git";
+import { PersistentAgentError, PersistentAgentId } from "@t3tools/contracts/persistentAgents";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   isLiveSubagentShell,
@@ -99,6 +100,7 @@ import { buildUnavailableProviderSnapshot } from "../provider/unavailableProvide
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as PersistentAgents from "../persistentAgents/PersistentAgents.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
@@ -496,6 +498,29 @@ const layerOrchestratorMcp = (
   }
   return layer;
 };
+
+const savedAgentId = PersistentAgentId.make("agent-engineering");
+const layerSavedAgent = (selection: () => ModelSelection | undefined, otherAgents = 0) =>
+  Layer.succeed(PersistentAgents.PersistentAgents, {
+    list: () => Effect.die("unused"),
+    read: () => Effect.die("unused"),
+    save: () => Effect.die("unused"),
+    remove: () => Effect.die("unused"),
+    discover: () =>
+      Effect.succeed([
+        ...Array.from({ length: otherAgents }, (_, index) => ({
+          id: PersistentAgentId.make(`other-${index}`),
+          name: `Reviewer ${index}`,
+        })),
+        { id: savedAgentId, name: "Engineering" },
+      ]),
+    resolveDelegation: ({ id }) => {
+      const model = selection();
+      return id === savedAgentId && model !== undefined
+        ? Effect.succeed(model)
+        : Effect.fail(new PersistentAgentError({ message: "Choose an active home thread." }));
+    },
+  });
 
 const layerIsolatedMcpEnvironment = (options: {
   readonly name: string;
@@ -3493,11 +3518,52 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
   );
 
+  it.effect.each(["linked", "service unavailable"] as const)(
+    "hides saved agents and refuses guessed ids when %s",
+    (scenario) => {
+      const parent = parentProjection([]);
+      const layer = layerOrchestratorMcp({
+        providers: [],
+        wrapThreads: (real) => ({
+          ...real,
+          hasReceipt: () => Effect.succeed(false),
+          getThreadRecords: () =>
+            Effect.succeed(
+              scenario === "linked"
+                ? {
+                    ...parent,
+                    thread: {
+                      ...parent.thread,
+                      linkOrigin: { sessionId: "peer", label: "Another environment" },
+                    },
+                  }
+                : parent,
+            ),
+        }),
+      });
+      return Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        assert.isUndefined((yield* service.capabilities(scope)).agents);
+        const denied = yield* service
+          .delegateTask(scope, { agentId: savedAgentId, task: "Summarize the diff." })
+          .pipe(Effect.flip);
+        assert.equal(denied.code, scenario === "linked" ? "capability_denied" : "invalid_request");
+      }).pipe(
+        Effect.provide(
+          scenario === "linked"
+            ? layer.pipe(Layer.provide(layerSavedAgent(() => parent.thread.modelSelection)))
+            : layer,
+        ),
+      );
+    },
+  );
+
   it.effect("replays an accepted delegation after its model leaves the catalog", () => {
     const driver = ProviderDriverKind.make("codex");
     const snapshot = (model: string) =>
       providerSnapshot({ instanceId: codexInstanceId, driver, model });
     const providers = [snapshot("gpt-5.5")];
+    let saved: ModelSelection | undefined = { instanceId: codexInstanceId, model: "gpt-5.5" };
     return Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -3533,7 +3599,48 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         clientRequestId: "delegate-retry",
       };
       const first = yield* service.delegateTask(scope, request);
+      const named = {
+        task: request.task,
+        agentId: savedAgentId,
+        clientRequestId: "delegate-saved",
+      };
+      const capabilities = yield* service.capabilities(scope);
+      assert.equal(capabilities.omittedAgents, 1);
+      assert.equal(capabilities.agents?.length, 20);
+      const found = yield* service.capabilities(scope, { search: "engineer" });
+      assert.deepEqual(found.agents, [{ id: savedAgentId, name: "Engineering" }]);
+      for (const target of [
+        request.target,
+        { options: [] },
+        { environmentId: EnvironmentId.make("other-environment") },
+        { projectId: ProjectId.make("other-project") },
+      ]) {
+        const denied = yield* service.delegateTask(scope, { ...named, target }).pipe(Effect.flip);
+        assert.equal(denied.code, "invalid_request");
+      }
+      const delegated = yield* service.delegateTask(scope, named);
+      assert.isNotNull(delegated.childThreadId);
+      const child = yield* orchestrator.getThreadProjection(delegated.childThreadId!);
+      assert.equal(child.thread.persistentAgentId, savedAgentId);
+      assert.deepEqual(child.thread.modelSelection, saved);
+      assert.equal(child.messages[0]?.text, named.task);
+      const ordinary = yield* orchestrator.getThreadProjection(first.childThreadId!);
+      assert.isUndefined(ordinary.thread.persistentAgentId);
+      saved = undefined;
       providers[0] = snapshot("gpt-5.6");
+
+      const repeated = yield* service.delegateTask(scope, named);
+      assert.equal(repeated.taskId, delegated.taskId);
+      assert.equal(repeated.childThreadId, delegated.childThreadId);
+      const conflict = yield* service
+        .delegateTask(scope, { ...named, agentId: PersistentAgentId.make("different-agent") })
+        .pipe(Effect.flip);
+      assert.equal(conflict.code, "invalid_request");
+      const gone = yield* service
+        .delegateTask(scope, { ...named, clientRequestId: "another-saved" })
+        .pipe(Effect.flip);
+      assert.equal(gone.code, "invalid_request");
+      assert.equal(gone.message, "Choose an active home thread.");
 
       const retried = yield* service.delegateTask(scope, request);
       assert.equal(retried.taskId, first.taskId);
@@ -3543,7 +3650,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         .pipe(Effect.flip);
       assert.equal(fresh.code, "model_unavailable");
       const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-      assert.equal(parent.subagents.length, 1);
+      assert.equal(parent.subagents.length, 2);
     }).pipe(
       Effect.provide(
         layerIsolatedMcpEnvironment({
@@ -3553,7 +3660,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
           },
           providers,
-        }),
+        }).pipe(Layer.provide(layerSavedAgent(() => saved, 20))),
       ),
     );
   });
@@ -4667,6 +4774,35 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             },
           },
           {
+            name: "a saved agent keeps legacy Fast and drops obsolete options",
+            agent: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [
+                { id: "fastMode", value: true },
+                { id: "obsolete", value: true },
+              ],
+            },
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "priority" }],
+            },
+          },
+          {
+            name: "a saved agent uses the advertised id for an older Fast tier",
+            agent: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "fast" }],
+            },
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "priority" }],
+            },
+          },
+          {
             name: "Fast saved with the older toggle stays",
             settings: {
               fallbackModelSelection: {
@@ -4863,12 +4999,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             );
             yield* service.delegateTask(scope, {
               task: "Review the change.",
-              target: yield* decodeTarget({
-                ...testCase.target,
-                ...("passAdvertisedTier" in testCase
-                  ? { options: { serviceTier: advertised?.[0]?.default } }
-                  : {}),
-              }),
+              ...("agent" in testCase
+                ? { agentId: savedAgentId }
+                : {
+                    target: yield* decodeTarget({
+                      ...testCase.target,
+                      ...("passAdvertisedTier" in testCase
+                        ? { options: { serviceTier: advertised?.[0]?.default } }
+                        : {}),
+                    }),
+                  }),
               mode: "async",
               clientRequestId: testCase.name,
             });
@@ -4903,11 +5043,120 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                         };
                       }),
                   }),
-              }),
+              }).pipe(
+                Layer.provide(
+                  "agent" in testCase ? layerSavedAgent(() => testCase.agent) : Layer.empty,
+                ),
+              ),
             ),
           );
         }
       }),
+  );
+
+  it.effect.each(["workspace only", "missing", "Copilot default"] as const)(
+    "preserves the saved provider agent when it is %s",
+    (availability) => {
+      const useDefault = availability === "Copilot default";
+      const kind = useDefault ? "githubCopilot" : "opencode";
+      const instanceId = ProviderInstanceId.make(kind);
+      const driver = ProviderDriverKind.make(kind);
+      const model = "test-model";
+      const selection = {
+        instanceId,
+        model,
+        options: [{ id: "agent", value: useDefault ? "default" : "reviewer" }],
+      };
+      const models = (agents: string[]): ServerProvider["models"] => [
+        {
+          slug: model,
+          name: model,
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "agent",
+                label: "Agent",
+                type: "select",
+                options: agents.map((id) => ({ id, label: id })),
+                currentValue: "build",
+              },
+            ],
+          },
+        },
+      ];
+      const machine = {
+        ...providerSnapshot({ instanceId, driver }),
+        models: useDefault
+          ? [{ slug: model, name: model, isCustom: false, capabilities: { optionDescriptors: [] } }]
+          : models(["build"]),
+      };
+      const task = makeSubagent({ id: taskId, threadId: parentThreadId, childThreadId, model });
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const parent = parentProjection([task]);
+      const scanned =
+        availability === "workspace only" ? models(["build", "reviewer"]) : machine.models;
+      return Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const delegate = service.delegateTask(scope, {
+          agentId: savedAgentId,
+          task: "Review the change.",
+          clientRequestId: availability,
+        });
+        if (availability === "missing") {
+          assert.equal((yield* Effect.flip(delegate)).code, "invalid_request");
+          assert.deepEqual(commands, []);
+          return;
+        }
+        yield* delegate;
+        const command = commands[0];
+        assert.deepEqual(
+          command?.type === "delegated_task.request" && command.modelSelection,
+          useDefault ? { instanceId, model } : selection,
+        );
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: [machine],
+            adapterInstanceIds: [instanceId],
+            wrapProjects: (real) => ({ ...real, workspaceScanDirectory: Effect.succeed }),
+            wrapProviderRegistry: (real) => ({
+              ...real,
+              refreshWorkspaceSnapshot: ({ cwd }) =>
+                Effect.succeed([
+                  {
+                    ...machine,
+                    workspaceSnapshots: [
+                      {
+                        cwd,
+                        checkedAt: machine.checkedAt,
+                        slashCommands: [],
+                        skills: [],
+                        models: scanned,
+                      },
+                    ],
+                  },
+                ]),
+            }),
+            wrapThreads: (real) => ({
+              ...real,
+              hasReceipt: () => Effect.succeed(false),
+              getThreadRecords: (id) =>
+                Effect.succeed(
+                  id === parentThreadId
+                    ? { ...parent, thread: { ...parent.thread, worktreePath: "/workspace" } }
+                    : childProjection,
+                ),
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  commands.push(command);
+                  return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                }),
+            }),
+          }).pipe(Layer.provide(layerSavedAgent(() => selection))),
+        ),
+      );
+    },
   );
 
   it.effect("a task may pick the agent's own mode only from a full-access parent", () =>
@@ -4917,6 +5166,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const delegateFrom = (
         runtimeMode: "approval-required" | "full-access",
         held: ModelSelection["options"],
+        named = false,
       ) => {
         const commands: Array<OrchestrationV2ServerCommand> = [];
         const task = makeSubagent({
@@ -4939,7 +5189,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const outcome = yield* service
             .delegateTask(scope, {
               task: "Review the change.",
-              target: yield* decodeTarget({ options: mode }),
+              ...(named
+                ? { agentId: savedAgentId }
+                : { target: yield* decodeTarget({ options: mode }) }),
               mode: "async",
               clientRequestId: `mode-${runtimeMode}-${held === undefined ? "new" : "held"}`,
             })
@@ -4999,15 +5251,21 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                       };
                     }),
                 }),
-            }),
+            }).pipe(
+              Layer.provide(
+                layerSavedAgent(() => ({ instanceId: agentId, model: "default", options: mode })),
+              ),
+            ),
           ),
         );
       };
 
-      const refused = yield* delegateFrom("approval-required", undefined);
-      assert.isTrue(Exit.isFailure(refused.outcome));
-      assert.include(JSON.stringify(refused.outcome), "runtime_mode_escalation_denied");
-      assert.lengthOf(refused.commands, 0);
+      for (const named of [false, true]) {
+        const refused = yield* delegateFrom("approval-required", undefined, named);
+        assert.isTrue(Exit.isFailure(refused.outcome));
+        assert.include(JSON.stringify(refused.outcome), "runtime_mode_escalation_denied");
+        assert.lengthOf(refused.commands, 0);
+      }
 
       // A parent already running in that mode hands it on; a full-access parent may pick it.
       for (const allowed of [

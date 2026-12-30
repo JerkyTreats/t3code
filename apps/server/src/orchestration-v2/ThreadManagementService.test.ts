@@ -174,11 +174,33 @@ it("stamps authoritative provenance on commands that create threads or messages"
     },
   };
 
-  const stamped = ThreadManagementService.withCreationProvenance(command, {
+  const forged = { ...command, persistentAgent: { id: "forged", projectId: command.projectId } };
+  const stamped = ThreadManagementService.withCreationProvenance(forged, {
     createdBy: "user",
     creationSource: "web",
   });
   expect(stamped).toMatchObject({ createdBy: "user", creationSource: "web" });
+  expect(stamped).not.toHaveProperty("persistentAgent");
+  const delegated = {
+    type: "delegated_task.request",
+    commandId: command.commandId,
+    createdBy: "agent",
+    creationSource: "mcp",
+    persistentAgent: { id: "forged", projectId: command.projectId },
+    parentThreadId: command.threadId,
+    parentRunId: RunId.make("run:parent"),
+    parentNodeId: NodeId.make("node:parent"),
+    task: "Summarize the diff",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  } as const;
+  expect(
+    ThreadManagementService.withCreationProvenance(delegated, {
+      createdBy: "user",
+      creationSource: "web",
+    }),
+  ).not.toHaveProperty("persistentAgent");
   expect(stamped).not.toHaveProperty("reviewPullRequest");
   expect(stamped).not.toHaveProperty("linkOrigin");
   expect(stamped).not.toHaveProperty("delegatedFrom");

@@ -150,6 +150,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`recurring`,
     msg({ context: "settings search keyword" })`webhook`,
   ],
+  SettingsAgents: [msg("Home thread"), msg("Instructions"), msg("Memory"), msg("Allow delegation")],
   SettingsProjectOverview: [
     msg({ context: "settings search keyword" })`project`,
     msg({ context: "settings search keyword" })`overview`,

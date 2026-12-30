@@ -53,6 +53,7 @@ import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadCanvasStore from "../src/canvas/ThreadCanvasStore.ts";
+import * as AgentCatalog from "../src/persistentAgents/AgentCatalog.ts";
 import type { Migration42BackupInvalidError } from "../src/persistence/Migration42Backup.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
 import {
@@ -421,6 +422,7 @@ export function layerWithRegistry<Error>(
   );
   const layerReplayRuntime = Layer.mergeAll(
     RuntimeLayer.layerCore,
+    AgentCatalog.layer,
     RuntimeLayer.layerEventSink,
     EffectOutbox.layer,
     // The same memoized instances the orchestrator and run execution service use.

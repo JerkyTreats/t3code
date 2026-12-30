@@ -6,6 +6,7 @@ import { useMessages, T, useGT } from "gt-react";
 import { FolderXIcon } from "lucide-react";
 import { useState } from "react";
 
+import { AgentMoveWarning } from "../../fork/AgentMoveWarning";
 import { projectEnvironment } from "../../state/projects";
 import {
   closeThreadWorkspaceDialog,
@@ -152,7 +153,8 @@ function ContinueWithoutProjectDialog(props: {
             <T>Continue without project</T>
           </DialogTitle>
           <DialogDescription>
-            <T>This thread will continue in an empty folder. Its conversation stays here.</T>
+            <T>This thread will continue in an empty folder. Its conversation stays here.</T>{" "}
+            <AgentMoveWarning />
           </DialogDescription>
         </DialogHeader>
         {error ? (

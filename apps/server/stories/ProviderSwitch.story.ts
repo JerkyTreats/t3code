@@ -1251,8 +1251,16 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
       const steered = Thread.ref("grouped-command-with-startup-steer");
       const dropped = Thread.ref("dropped-file-before-command");
       const switched = Thread.ref("dropped-file-before-switch");
+      const agent = Thread.ref("bound-command");
       const withCommands = Story.make({
         name: "provider-switch-grouped-commands",
+        persistentAgent: {
+          homeThreadId: agent,
+          name: "Engineering",
+          instructions: "",
+          memory: "Release checklist",
+          allowDelegation: false,
+        },
         defaultModel: codexModel,
         providers: {
           codex: { driver: "opencode", commands: ["git/hello"] },
@@ -1330,6 +1338,20 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
           ...turn(thread, codex, { text: "/git/hello WORLD", attachments: [] }),
         ] as const;
       return withCommands(
+        Story.when(Thread.create(agent)),
+        Story.when(Thread.send(agent, "/git/hello WORLD")),
+        ...turn(agent, codex, { text: "/git/hello WORLD" }),
+        Story.when(Thread.send(agent, "/git/uncached args")),
+        ...turn(agent, codex, { text: "/git/uncached args" }),
+        Story.when(Thread.send(agent, "/git/hello FILE", { attachments: [recording] })),
+        ...turn(agent, codex, { text: "/git/hello FILE", attachments: ["recording.wav"] }),
+        Story.when(Thread.send(agent, "Check /etc/hosts")),
+        ...turn(agent, codex, { text: /^Check \/etc\/hosts[\s\S]*Release checklist/ }),
+        ...switchToClaude(agent, "/git/hello WORLD", { steer: "check files" }),
+        ...turn(agent, claude, { text: /\/git\/hello WORLD\s+check files$/ }),
+        Story.when(Thread.send(agent, "review")),
+        ...turn(agent, claude, { text: /review[\s\S]*Release checklist/ }),
+
         ...reviewed(command),
         ...switchToClaude(command, "/git/hello WORLD"),
         ...turn(command, claude, { text: "/git/hello WORLD" }),

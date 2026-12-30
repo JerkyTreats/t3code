@@ -181,7 +181,7 @@ export function useVisibleThreadShells(enabled = true): ReadonlyArray<Environmen
   );
 }
 
-// Only the scheduled task destination picker reads this, so it reseeds from live rows on each open.
+// Destination pickers subscribe while open so the list reseeds from live rows on each open.
 const destinationThreadShellsAtom = quietThreadShellList(
   environmentThreadShells.visibleThreadShellsAtom,
 );

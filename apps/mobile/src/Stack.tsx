@@ -172,6 +172,7 @@ import {
 } from "./features/settings/SettingsOpenSourceLicensesRouteScreen";
 import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
+import { SettingsAgentsRouteScreen } from "./features/settings/SettingsAgentsRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
@@ -243,6 +244,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsOrganization: msg("General"),
   SettingsLanguage: msg("Language"),
   SettingsProjectOverview: msg("Projects"),
+  SettingsAgents: msg("Agents"),
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   SettingsVoiceAdvanced: msg("Advanced"),
@@ -469,6 +471,11 @@ const SETTINGS_SCREENS = {
   SettingsProjectOverview: createNativeStackScreen({
     screen: SettingsProjectOverviewRouteScreen,
     linking: "settings/project",
+    options: settingsPage(),
+  }),
+  SettingsAgents: createNativeStackScreen({
+    screen: SettingsAgentsRouteScreen,
+    linking: "settings/agents",
     options: settingsPage(),
   }),
   SettingsKeyboard: createNativeStackScreen({

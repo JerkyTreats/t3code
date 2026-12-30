@@ -36,6 +36,7 @@ import { threadHandoffEnvironment, useCanMoveThreads } from "../../state/threadH
 import { useAtomCommand } from "../../state/use-atom-command";
 import { threadHasQueuedMessages, useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { useHandoffProject } from "./useHandoffProject";
+import { AgentMoveWarning } from "./AgentMoveWarning";
 import { LINK_ACCESS_CHOICES } from "./LinkRequestCard";
 
 const TITLE = msg("Move this thread");
@@ -226,6 +227,7 @@ function PendingHandoffRequest(props: {
           <T>Only someone who can run agents on this machine can move it or decline.</T>
         </Text>
       ) : null}
+      {canMove && targets.data?.scratch === false ? <AgentMoveWarning /> : null}
       {options.length > 0 || linkable.length > 0 ? (
         <SettingsSection title={gt`Machine`}>
           {options.map((option, index) => (

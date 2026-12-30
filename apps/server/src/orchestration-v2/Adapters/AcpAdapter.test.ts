@@ -51,6 +51,7 @@ import {
   normalizeDevinSessionUpdate,
   normalizeDevinToolCall,
   registerMistralVibeAcpExtensions,
+  rewriteDevinSkillMentions,
 } from "@t3tools/provider-acp-registry/testing";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
@@ -89,6 +90,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import { makeTurnInput } from "./AcpAdapter.testkit.ts";
+import { agentPrompt, renderAgentContext } from "../../persistentAgents/agentContext.ts";
 import {
   antigravityApprovalPresentation,
   normalizeAntigravityToolCall,
@@ -1113,6 +1115,43 @@ describe("AcpAdapter", () => {
     assert.include(text, `<user_request>\n${request}\n</user_request>`);
     assert.include(blocks[1]?.text ?? "", "<runtime_info>");
   };
+
+  it.effect.each([
+    { request: "$review src/foo", history: "", native: true },
+    { request: "$PATH is missing", history: "", native: false },
+    { request: "$review src/foo", history: "Pending history\n\nUser message:\n", native: false },
+  ])(
+    "keeps Devin skill dispatch intact with a profile ($request, native=$native)",
+    ({ request, history, native }) =>
+      Effect.gen(function* () {
+        const skills = new Set(["review"]);
+        const acp = yield* openAcpHarness({
+          flavor: {
+            rewriteUserText: (text) => Effect.succeed(rewriteDevinSkillMentions(text, skills)),
+          },
+        });
+        const input = yield* acp.turnInputFor(
+          acp.thread.currentProviderThread(),
+          history + request,
+        );
+        const snapshot = renderAgentContext({
+          name: "Review",
+          instructions: "",
+          memory: "Use fixtures.",
+        });
+        yield* acp.harness.session.startTurn(
+          agentPrompt({ ...input, inlineContextLength: history.length }, snapshot),
+        );
+        yield* acp.harness.awaitEventOf("turn.terminal");
+        const prompt = promptText(acp.controller().prompts().at(-1));
+        if (native) {
+          assert.equal(prompt, "/review src/foo");
+        } else {
+          assert.include(prompt, "Use fixtures.");
+          assert.include(prompt, history + (history ? "/review src/foo" : request));
+        }
+      }).pipe(Effect.provide(layerTest)),
+  );
 
   it.effect.each(["cancelled", "error"] as const)(
     "reinjects ACP instructions after protocol compaction, during reinjection, prompt preparation, or while idle (%s)",

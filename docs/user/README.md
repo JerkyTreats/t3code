@@ -26,6 +26,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [Messages, attachments, activity log and rewind](./composer.md)
 - [Permission modes](./permission-modes.md)
 - [Git, diffs, pull requests and issues](./source-control.md)
+- [Persistent agents](./persistent-agents.md)
 - [Subagents and delegation](./subagents.md)
 - [Terminal](./terminal.md)
 

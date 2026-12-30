@@ -4,6 +4,9 @@ import { makeBinaryPathSetting, makeProviderSettingsSchema } from "@t3tools/cont
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+/** No custom agent is selected. Workspaces without custom agents omit the descriptor. */
+export const COPILOT_DEFAULT_AGENT = "default";
+
 export const CopilotSettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(

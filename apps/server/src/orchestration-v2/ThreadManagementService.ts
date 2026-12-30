@@ -149,6 +149,10 @@ export function withCreationProvenance(
   command: OrchestrationV2Command,
   provenance: ThreadManagementProvenance,
 ): OrchestrationV2Command {
+  if ("persistentAgent" in command) {
+    const { persistentAgent: _untrustedAgent, ...rest } = command;
+    command = rest;
+  }
   switch (command.type) {
     case "thread.create": {
       // Only the server can supply these fields when launching a thread.

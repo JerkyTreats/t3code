@@ -17,6 +17,13 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
+const persistentAgentScopes = {
+  [WS_METHODS.persistentAgentList]: AuthSettingsWriteScope,
+  [WS_METHODS.persistentAgentRead]: AuthSettingsWriteScope,
+  [WS_METHODS.persistentAgentSave]: AuthSettingsWriteScope,
+  [WS_METHODS.persistentAgentDelete]: AuthSettingsWriteScope,
+} as const;
+
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadCanvasSave]: AuthOrchestrationOperateScope,
@@ -126,6 +133,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.globalAgentInstructionsUpsertRule]: AuthSettingsWriteScope,
   [WS_METHODS.globalAgentInstructionsDeleteRule]: AuthSettingsWriteScope,
   [WS_METHODS.globalAgentInstructionsSetRuleEnabled]: AuthSettingsWriteScope,
+  ...persistentAgentScopes,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
@@ -165,7 +173,8 @@ export function clientRpcRequiredScopes(
   if (
     method === WS_METHODS.globalAgentInstructionsUpsertRule ||
     method === WS_METHODS.globalAgentInstructionsDeleteRule ||
-    method === WS_METHODS.globalAgentInstructionsSetRuleEnabled
+    method === WS_METHODS.globalAgentInstructionsSetRuleEnabled ||
+    Object.hasOwn(persistentAgentScopes, method)
   ) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }

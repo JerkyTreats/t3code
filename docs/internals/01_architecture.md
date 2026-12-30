@@ -15,6 +15,13 @@ connected hosts once. Client preferences stay local.
   [Step retention](../../apps/server/src/orchestration-v2/StepRetention.ts) can remove steps and
   execution nodes silently. Persist lasting output in messages, attachments or `inline_work_output`.
 
+## Persistent agents
+
+The [agent catalog](../../fork/F36-persistent-agents.md) binds a profile to an existing project thread.
+The runtime shares one catalog between profile edits and turn starts. A delegated child stores only
+the chosen profile ID in its creation event. The server renders the current profile at the provider
+boundary, so saved notes stay out of shell subscriptions and the durable user message.
+
 ## Turn completion and checkpoints
 
 Provider duration and activity end with the provider turn. Until its checkpoint commits,
