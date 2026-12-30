@@ -13,6 +13,7 @@ const WEB_PATH = /^((?:\/[^/]+)*?)\/(projects|users)\/([^/]+)\/repos\/([^/]+)(\/
 const HTTP_CLONE_PATH = /^((?:\/[^/]+)*?)\/scm\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/iu;
 const TWO_SEGMENTS = /^\/?([^/]+)\/([^/]+?)(?:\.git)?\/?$/u;
 const PROJECT_KEY = /^~?[\w.-]+$/u;
+const DOT_SEGMENT = /^\.+$/u;
 const REPOSITORY_SLUG = /^[\w.-]+$/u;
 
 function address(
@@ -23,7 +24,8 @@ function address(
   try {
     const key = decodeURIComponent(project ?? "");
     const name = decodeURIComponent(slug ?? "");
-    return PROJECT_KEY.test(key) && REPOSITORY_SLUG.test(name) && !/^\.+$/u.test(name)
+    if (DOT_SEGMENT.test(key) || DOT_SEGMENT.test(name)) return null;
+    return PROJECT_KEY.test(key) && REPOSITORY_SLUG.test(name)
       ? // Bitbucket writes project keys in upper case, but clone URLs in lower case.
         { mount, project: key.startsWith("~") ? key : key.toUpperCase(), slug: name }
       : null;

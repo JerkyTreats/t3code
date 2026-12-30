@@ -43,13 +43,18 @@ describe("origin Git policy independently of the driver host", () => {
       )!,
       "push URL differs",
     );
-    assert.include(
-      originUrlConfigurationError(
-        "ssh://git@bitbucket.example.test:7999/web/shop.git",
-        "ssh://git@bitbucket.example.test:7999/web//shop.git",
-      )!,
-      "push URL differs",
-    );
+    const ssh = "ssh://git@bitbucket.example.test:7999/web";
+    assert.isNull(originUrlConfigurationError(`${ssh}/shop.git`, `${ssh}%2Fshop.git`));
+    for (const key of [".", "..", "%2e%2e"]) {
+      const invalid = `ssh://git@bitbucket.example.test:7999/${key}%2Fshop.git`;
+      assert.include(originUrlConfigurationError(invalid, invalid)!, "unambiguous");
+    }
+    for (const separator of ["//", "/%2F", "%2f/", "%2F%2f"]) {
+      assert.include(
+        originUrlConfigurationError(`${ssh}/shop.git`, `${ssh}${separator}shop.git`)!,
+        "push URL differs",
+      );
+    }
     assert.include(
       originUrlConfigurationError(
         "https://acme.test:8443/Bitbucket/scm/web/shop.git",

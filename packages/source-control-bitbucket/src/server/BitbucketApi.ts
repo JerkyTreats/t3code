@@ -758,7 +758,8 @@ export const make = Effect.gen(function* () {
     // `git@bitbucket.org:workspace`. An address on a host this API does not serve is refused.
     const locator = !SCP_ADDRESS.test(address)
       ? parseBitbucketRepositorySlug(address)
-      : SCP_REPOSITORY.test(address) && servesProvider(recognizeRemoteWith(definition, address))
+      : SCP_REPOSITORY.test(address) &&
+          servesProvider(recognizeRemoteWith(BitbucketClient.definition, address))
         ? parseBitbucketRemoteUrl(address.replace(/\/$/u, ""))
         : null;
     return locator
