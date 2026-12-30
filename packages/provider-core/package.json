@@ -14,6 +14,7 @@
     "./server/driver": "./src/server/driver.ts",
     "./server/errors": "./src/server/errors.ts",
     "./server/failure": "./src/server/failure.ts",
+    "./server/globalAgentInstructions": "./src/server/globalAgentInstructions.ts",
     "./server/handoffBudget": "./src/server/handoffBudget.ts",
     "./server/IdAllocator": "./src/server/IdAllocator.ts",
     "./server/instanceEnvironment": "./src/server/instanceEnvironment.ts",

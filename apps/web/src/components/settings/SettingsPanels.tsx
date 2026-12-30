@@ -70,6 +70,7 @@ import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeConte
 import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
+import { GlobalAgentInstructionsSettings } from "../../fork/GlobalAgentInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
@@ -2499,6 +2500,7 @@ export function ThreadsSettingsPanel() {
           />
         </AdvancedSettings>
       </SettingsSection>
+      <GlobalAgentInstructionsSettings />
     </SettingsPageContainer>
   );
 }

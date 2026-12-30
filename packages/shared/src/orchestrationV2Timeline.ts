@@ -10,16 +10,24 @@ export function withPreviousProviderTurnUsage(
   turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
   next: OrchestrationV2ProviderTurn,
 ): OrchestrationV2ProviderTurn {
-  if (next.tokenUsage !== undefined) return next;
-  // OpenCode's final step report omits the context size if the session compacted after that step.
-  if (
-    next.nativeTurnRef?.driver === "opencode" &&
-    next.completedAt !== null &&
-    next.turnTokenUsage !== undefined
-  )
-    return next;
-  const tokenUsage = turns.find((turn) => turn.id === next.id)?.tokenUsage;
-  return tokenUsage === undefined ? next : { ...next, tokenUsage };
+  const previous = turns.find((turn) => turn.id === next.id);
+  if (previous === undefined) return next;
+  const keepTokenUsage =
+    next.tokenUsage === undefined &&
+    !(
+      next.nativeTurnRef?.driver === "opencode" &&
+      next.completedAt !== null &&
+      next.turnTokenUsage !== undefined
+    ) &&
+    previous.tokenUsage !== undefined;
+  const keepProvenance =
+    next.globalRuleProvenance === undefined && previous.globalRuleProvenance !== undefined;
+  if (!keepTokenUsage && !keepProvenance) return next;
+  return {
+    ...next,
+    ...(keepTokenUsage ? { tokenUsage: previous.tokenUsage } : {}),
+    ...(keepProvenance ? { globalRuleProvenance: previous.globalRuleProvenance } : {}),
+  };
 }
 
 type TimelineRun = Pick<OrchestrationV2Run, "id" | "status"> & {

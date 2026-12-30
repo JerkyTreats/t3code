@@ -160,6 +160,7 @@ import {
   flattenSelectChoices,
 } from "./sessionConfig.ts";
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
+import type { OrchestrationV2GlobalRuleProvenance } from "@t3tools/contracts/globalAgentInstructions";
 import {
   mayContainT3PromptInstructions,
   stripT3PromptInstructions,
@@ -1370,9 +1371,12 @@ interface AcpDeliveredInstructions {
 const instructionDigest = (text: string) =>
   NodeCrypto.createHash("sha256").update(text).digest("base64url");
 
-// Few states exist, so each block is built and hashed once per process instead of on every send.
+// Few base states exist without global rules; bypass cache when custom global rules are present.
 const instructionStateDigests = new Map<string, string>();
 const instructionStateDigest = (state: T3AcpInstructionState) => {
+  if (state.globalRules !== undefined && state.globalRules.length > 0) {
+    return instructionDigest(t3AcpInstructions(state));
+  }
   const key = JSON.stringify(state);
   let digest = instructionStateDigests.get(key);
   if (digest === undefined) {
@@ -2095,6 +2099,8 @@ interface ActiveAcpTurn {
   readonly completed: Deferred.Deferred<void, never>;
   readonly itemOrdinals: Map<string, number>;
   readonly contextDeferred?: true;
+  globalRuleProvenance?: OrchestrationV2GlobalRuleProvenance | undefined;
+  finalizedProviderTurn?: OrchestrationV2ProviderTurn | undefined;
   readonly outgoingPrompt?: ReadonlyArray<EffectAcpSchema.ContentBlock> | undefined;
   appContextOffered?: ReadonlyMap<string, string> | undefined;
   readonly appContextCommittedSequence: Map<string, number>;
@@ -3310,6 +3316,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"] | null
         >(null);
         const deliveredInstructions = yield* Ref.make(new Map<string, AcpDeliveredInstructions>());
+        const deliveredGlobalRulesBySession = new Map<string, string>();
         // Sessions whose persisted record was read. After that only this adapter's own record counts.
         const restoredInstructionSessions = new Set<string>();
         // Compactions before the first prompt have no published thread to update.
@@ -3392,6 +3399,42 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             if (delivery === undefined) continue;
             stored ||= delivery.landed && current?.[block] === delivery;
             delivery.landed = false;
+          }
+          // Optima R5: if opening instructions did not land, downgrade turn provenance to not_landed.
+          if (
+            sent.instructions !== undefined &&
+            context.globalRuleProvenance?.delivery === "injected"
+          ) {
+            if (
+              deliveredGlobalRulesBySession.get(context.nativeThreadId) ===
+              context.globalRuleProvenance.bundleDigest
+            ) {
+              deliveredGlobalRulesBySession.delete(context.nativeThreadId);
+            }
+            context.globalRuleProvenance = {
+              ...context.globalRuleProvenance,
+              delivery: "not_landed",
+            };
+            if (context.finalized) {
+              const updatedTurn: OrchestrationV2ProviderTurn =
+                context.finalizedProviderTurn !== undefined
+                  ? {
+                      ...context.finalizedProviderTurn,
+                      globalRuleProvenance: context.globalRuleProvenance,
+                    }
+                  : providerTurnPayload(
+                      context,
+                      context.finalizedStatus ?? "completed",
+                      yield* DateTime.now,
+                    );
+              context.finalizedProviderTurn = updatedTurn;
+              yield* emitProviderEvent({
+                type: "provider_turn.updated",
+                driver,
+                threadId: context.input.threadId,
+                providerTurn: updatedTurn,
+              });
+            }
           }
           // The settled turn already stored the delivery. An open turn stores this when it closes.
           if (stored && context.finalized && (yield* Ref.get(activeTurn))?.finalized !== false) {
@@ -10923,6 +10966,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           startedAt: context.startedAt,
           completedAt,
           ...(context.contextDeferred === true ? { contextDeferred: true } : {}),
+          ...(context.globalRuleProvenance === undefined
+            ? {}
+            : { globalRuleProvenance: context.globalRuleProvenance }),
           ...(status === "running" || status === "pending"
             ? {}
             : {
@@ -11283,6 +11329,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                         turnTokenUsage: { ...settledTurn.turnTokenUsage, models: [executedModel] },
                       }),
                 };
+          context.finalizedProviderTurn = turn;
           yield* emitProviderEvent({
             type: "provider_turn.updated",
             driver,
@@ -12075,12 +12122,14 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ? []
               : McpProviderSession.getMcpProviderServerAttachments(session);
           const toolExposure = mcpToolExposureMode(flavor.deferMcpTools);
+          const globalRulesRendered = turnInput.globalAgentInstructions?.rendered;
           const instructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
             hasT3Mcp: attachments.some((server) => server.name === "t3-code"),
             hasDeviceTools: attachments.some((server) => server.name === "t3-code-device"),
             hasBrowserTools: attachments.some((server) => server.name === "t3-code-preview"),
             ...(toolExposure === undefined ? {} : { toolExposure }),
+            ...(globalRulesRendered ? { globalRules: globalRulesRendered } : {}),
           } satisfies T3AcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined
@@ -12190,11 +12239,23 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           yield* Ref.update(deliveredInstructions, (current) =>
             new Map(current).set(sessionId, { ...current.get(sessionId), ...sentInstructions }),
           );
+          const globalRuleProvenance: OrchestrationV2GlobalRuleProvenance | undefined =
+            turnInput.globalAgentInstructions === undefined
+              ? undefined
+              : {
+                  bundleDigest: turnInput.globalAgentInstructions.bundleDigest,
+                  delivery: isNativeSlashCommand
+                    ? "skipped_command"
+                    : text !== messageText
+                      ? "injected"
+                      : "inherited_session",
+                };
           return {
             prompt,
             sentInstructions,
             appContextEntries,
             compactionMarker,
+            globalRuleProvenance,
           };
         });
 
@@ -12579,15 +12640,20 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 settle.generation,
                 Effect.gen(function* () {
                   rollbackOfferedAppContext();
-                  if (context.finalized || superseded()) return;
                   const error = Cause.findError(cause);
                   // Native close rejects prompts cancelled before insertion with -32800.
+                  // Run rejection even if ACP v2 already finalized via idle notification (R2-5).
+                  const cancelledBeforeInsertion =
+                    Result.isSuccess(error) &&
+                    error.success._tag === "AcpRequestError" &&
+                    error.success.code === -32800;
+                  if (cancelledBeforeInsertion) {
+                    yield* rejectOpeningInstructions(context);
+                  }
+                  if (context.finalized || superseded()) return;
                   const interrupted =
                     context.interrupted ||
-                    (pendingStopCloseTurn === context &&
-                      Result.isSuccess(error) &&
-                      error.success._tag === "AcpRequestError" &&
-                      error.success.code === -32800);
+                    (pendingStopCloseTurn === context && cancelledBeforeInsertion);
                   const failure = Cause.squash(cause);
                   // A resumed prompt stands in for an outcome failure.
                   if (
@@ -12865,6 +12931,15 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               resolvedProviderThread === turnInput.providerThread
                 ? turnInput
                 : { ...turnInput, providerThread: resolvedProviderThread };
+            if (promptParts?.globalRuleProvenance !== undefined) {
+              deliveredGlobalRulesBySession.set(
+                requestedSessionId,
+                promptParts.globalRuleProvenance.bundleDigest,
+              );
+            }
+            const continuationGlobalRulesDigest = isContinuationTurn
+              ? deliveredGlobalRulesBySession.get(requestedSessionId)
+              : undefined;
             const context: ActiveAcpTurn = {
               input: resolvedTurnInput,
               providerTurnId,
@@ -12874,6 +12949,17 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               completed,
               itemOrdinals: new Map(),
               ...(runsBareCommand ? { contextDeferred: true as const } : {}),
+              ...(promptParts?.globalRuleProvenance !== undefined
+                ? { globalRuleProvenance: promptParts.globalRuleProvenance }
+                : continuationGlobalRulesDigest !== undefined &&
+                    turnInput.globalAgentInstructions !== undefined
+                  ? {
+                      globalRuleProvenance: {
+                        bundleDigest: continuationGlobalRulesDigest,
+                        delivery: "inherited_session" as const,
+                      },
+                    }
+                  : {}),
               outgoingPrompt:
                 (yield* Ref.get(activeSessionSetup))?.initializeResult.protocolVersion === 2
                   ? promptParts?.prompt

@@ -1025,6 +1025,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     readonly models?: ReadonlyArray<ServerProviderModel>;
     readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
+    readonly globalAgentInstructions?: ProviderAdapter.ProviderAdapterTurnInput["globalAgentInstructions"];
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
     readonly homeWidgetsAvailable?: boolean;
@@ -1083,13 +1084,25 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    // Fork: stable per-rule entries outside the `hasT3Mcp` gate, each <= 4,000 UTF-8 bytes.
+    const globalRulesEntries = input.globalAgentInstructions?.codexEntries ?? [];
+    const globalRulesContext =
+      globalRulesEntries.length === 0
+        ? undefined
+        : Object.fromEntries(
+            globalRulesEntries.map(([key, value]) => [
+              key,
+              { kind: "application" as const, value: value.toWellFormed() },
+            ]),
+          );
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
+      globalRulesContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
         : // Fork: T3's own entries win over MCP-written app context of the same key.
-          { ...appContext, ...t3Context, ...workspaceContext };
+          { ...appContext, ...t3Context, ...workspaceContext, ...globalRulesContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -3593,6 +3606,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           readonly nativeTurnId: string;
           readonly startedAt: DateTime.Utc;
           readonly waitForNativeStart?: boolean;
+          readonly globalRuleDelivery?: "injected" | "inherited_session";
         }) {
           const existing = (yield* Ref.get(activeTurns)).get(input.nativeTurnId);
           if (existing !== undefined) {
@@ -3697,6 +3711,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               status: "running",
               startedAt: input.startedAt,
               completedAt: null,
+              ...(input.turnInput.globalAgentInstructions === undefined
+                ? {}
+                : {
+                    globalRuleProvenance: {
+                      bundleDigest: input.turnInput.globalAgentInstructions.bundleDigest,
+                      delivery: input.globalRuleDelivery ?? ("injected" as const),
+                    },
+                  }),
             },
           });
           if (continuation !== undefined) {
@@ -6732,6 +6754,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 },
                 nativeTurnId: payload.turn.id,
                 startedAt: codexTimestamp(payload.turn.startedAt),
+                globalRuleDelivery: "inherited_session",
               });
               const lateInterrupt = goalHold.context.turnRetryAttempts?.lateInterrupt;
               if (lateInterrupt !== undefined) next.turnRetryAttempts = { lateInterrupt };
@@ -9311,6 +9334,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             status: "running",
             startedAt: now,
             completedAt: null,
+            ...(turnInput.globalAgentInstructions === undefined
+              ? {}
+              : {
+                  globalRuleProvenance: {
+                    bundleDigest: turnInput.globalAgentInstructions.bundleDigest,
+                    delivery: "skipped_command" as const,
+                  },
+                }),
           } satisfies OrchestrationV2ProviderTurn;
           yield* emitProviderEvent({
             type: "provider_turn.updated",
@@ -9640,6 +9671,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   (server) => server.name === "t3-code",
                 ),
               agentFeedback: turnInput.agentFeedback ?? "off",
+              ...(turnInput.globalAgentInstructions === undefined
+                ? {}
+                : { globalAgentInstructions: turnInput.globalAgentInstructions }),
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               homeWidgetsAvailable: Option.exists(

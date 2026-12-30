@@ -81,6 +81,11 @@ import {
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import { forkAgentFeedbackMode } from "../feedback/ForkAgentFeedbackPolicy.ts";
+import {
+  compileGlobalAgentInstructions,
+  type CompiledGlobalAgentInstructions,
+} from "@t3tools/provider-core/server/globalAgentInstructions";
+import * as GlobalRuleSnapshotStore from "../globalAgentInstructions/GlobalRuleSnapshotStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -572,7 +577,56 @@ export const layerWithOptions = (
       const agentPullRequestEnds = yield* AgentPullRequestEnds.AgentPullRequestEnds;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const globalRuleSnapshots = yield* Effect.serviceOption(
+        GlobalRuleSnapshotStore.GlobalRuleSnapshotStore,
+      );
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
+      const prepareGlobalAgentInstructions = Effect.fn(
+        "ProviderSessionManagerV2.prepareGlobalAgentInstructions",
+      )(function* (
+        appThread: OrchestrationV2AppThread,
+      ): Effect.fn.Return<CompiledGlobalAgentInstructions | undefined> {
+        if (Option.isNone(serverSettings)) {
+          return undefined;
+        }
+        const parseFailed = yield* serverSettings.value.hasParseFailure ?? Effect.succeed(false);
+        if (parseFailed) {
+          yield* Effect.logWarning(
+            "Skipping global agent instruction provenance because settings.json failed to parse.",
+            { threadId: appThread.id },
+          );
+          return undefined;
+        }
+        const settingsExit = yield* Effect.exit(serverSettings.value.getSettings);
+        if (Exit.isFailure(settingsExit)) {
+          yield* Effect.logWarning(
+            "Skipping global agent instruction provenance because settings could not be read.",
+            { threadId: appThread.id, cause: Cause.pretty(settingsExit.cause) },
+          );
+          return undefined;
+        }
+        const compiled = compileGlobalAgentInstructions(
+          settingsExit.value.globalAgentInstructions,
+          appThread,
+        );
+        if (Option.isSome(globalRuleSnapshots)) {
+          const snapshotExit = yield* Effect.exit(
+            globalRuleSnapshots.value.ensureBundleSnapshot(compiled),
+          );
+          if (Exit.isFailure(snapshotExit)) {
+            yield* Effect.logWarning(
+              "Skipping global agent instruction provenance because bundle snapshot write failed.",
+              {
+                threadId: appThread.id,
+                bundleDigest: compiled.bundleDigest,
+                cause: Cause.pretty(snapshotExit.cause),
+              },
+            );
+            return undefined;
+          }
+        }
+        return compiled;
+      });
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
@@ -3240,7 +3294,17 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
-              Effect.andThen(runtime.ensureThread(input)),
+              Effect.andThen(() =>
+                input.globalAgentInstructions !== undefined || input.appThread === undefined
+                  ? Effect.succeed(input.globalAgentInstructions)
+                  : prepareGlobalAgentInstructions(input.appThread),
+              ),
+              Effect.flatMap((globalAgentInstructions) =>
+                runtime.ensureThread({
+                  ...input,
+                  ...(globalAgentInstructions === undefined ? {} : { globalAgentInstructions }),
+                }),
+              ),
               Effect.tap((providerThread) =>
                 markProviderThreadLoaded({
                   providerSessionId,
@@ -3350,7 +3414,16 @@ export const layerWithOptions = (
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
                 Effect.andThen(() =>
-                  runtime.startTurn({ ...input, agentFeedback: forkAgentFeedbackMode() }),
+                  input.globalAgentInstructions !== undefined
+                    ? Effect.succeed(input.globalAgentInstructions)
+                    : prepareGlobalAgentInstructions(input.appThread),
+                ),
+                Effect.flatMap((globalAgentInstructions) =>
+                  runtime.startTurn({
+                    ...input,
+                    agentFeedback: forkAgentFeedbackMode(),
+                    ...(globalAgentInstructions === undefined ? {} : { globalAgentInstructions }),
+                  }),
                 ),
                 turnMetrics("send", input.modelSelection.model),
               ),
@@ -3360,7 +3433,19 @@ export const layerWithOptions = (
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterResumeTurnInput) =>
                   busyTurn(input, () =>
-                    runtime.resumeTurn!({ ...input, agentFeedback: forkAgentFeedbackMode() }).pipe(
+                    (input.globalAgentInstructions !== undefined
+                      ? Effect.succeed(input.globalAgentInstructions)
+                      : prepareGlobalAgentInstructions(input.appThread)
+                    ).pipe(
+                      Effect.flatMap((globalAgentInstructions) =>
+                        runtime.resumeTurn!({
+                          ...input,
+                          agentFeedback: forkAgentFeedbackMode(),
+                          ...(globalAgentInstructions === undefined
+                            ? {}
+                            : { globalAgentInstructions }),
+                        }),
+                      ),
                       turnMetrics("resume", input.modelSelection.model),
                     ),
                   ),
@@ -3370,10 +3455,21 @@ export const layerWithOptions = (
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterTurnInput) =>
                   busyTurn(input, () =>
-                    runtime.compactThread!({
-                      ...input,
-                      agentFeedback: forkAgentFeedbackMode(),
-                    }).pipe(turnMetrics("compact", input.modelSelection.model)),
+                    (input.globalAgentInstructions !== undefined
+                      ? Effect.succeed(input.globalAgentInstructions)
+                      : prepareGlobalAgentInstructions(input.appThread)
+                    ).pipe(
+                      Effect.flatMap((globalAgentInstructions) =>
+                        runtime.compactThread!({
+                          ...input,
+                          agentFeedback: forkAgentFeedbackMode(),
+                          ...(globalAgentInstructions === undefined
+                            ? {}
+                            : { globalAgentInstructions }),
+                        }),
+                      ),
+                      turnMetrics("compact", input.modelSelection.model),
+                    ),
                   ),
               }),
           ...(prepareCompaction === undefined

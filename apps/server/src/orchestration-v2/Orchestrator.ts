@@ -246,6 +246,8 @@ import {
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
+import { EMPTY_GLOBAL_RULE_BUNDLE_DIGEST } from "@t3tools/contracts/globalAgentInstructions";
+import { isGlobalRuleRootEligible } from "@t3tools/provider-core/server/globalAgentInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import {
@@ -11312,6 +11314,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const sourceSessionLostForkHistory =
       !forkCapabilities.checkpointing.providerCanRollbackConversation &&
       sourceRunsAfterFork.some((run) => run.status === "rolled_back");
+    // Never natively fork a root-eligible session that received non-empty global rules into a
+    // non-root-eligible thread (e.g. agent MCP fork or side chat) so parent prompt history
+    // cannot leak root-only global rules.
+    const sourceDeliveredGlobalRules =
+      sourceProjection?.providerTurns.some(
+        (turn) =>
+          turn.globalRuleProvenance !== undefined &&
+          turn.globalRuleProvenance.bundleDigest !== EMPTY_GLOBAL_RULE_BUNDLE_DIGEST &&
+          turn.globalRuleProvenance.delivery !== "not_landed" &&
+          turn.globalRuleProvenance.delivery !== "skipped_command",
+      ) ?? false;
+    const forkDowngradesGlobalRuleScope =
+      sourceProjection !== null &&
+      sourceDeliveredGlobalRules &&
+      isGlobalRuleRootEligible(sourceProjection.thread) &&
+      !isGlobalRuleRootEligible(projection.thread);
     const forkExecution =
       pendingForkTransfer === undefined || sourceRun === null
         ? null
@@ -11325,7 +11343,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
               hasStrongNativeSource:
                 sourceProviderThread?.nativeThreadRef?.strength === "strong" &&
-                !sourceSessionLostForkHistory,
+                !sourceSessionLostForkHistory &&
+                !forkDowngradesGlobalRuleScope,
               hasNativeTurnBoundary: sourceProviderTurn?.nativeTurnRef != null,
               sourceRunStatus: sourceRun.status,
               fromSpecificTurn: forkFromSpecificTurn,

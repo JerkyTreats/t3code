@@ -4161,7 +4161,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             }
             case "provider-turn.updated": {
               const existingRows =
-                event.payload.tokenUsage === undefined
+                event.payload.tokenUsage === undefined ||
+                event.payload.globalRuleProvenance === undefined
                   ? yield* readProjectionRow(
                       writes,
                       sql<PayloadRow>`
@@ -4180,7 +4181,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       [yield* decodeProviderTurnPayload(existing.payload_json)],
                       event.payload,
                     );
-              const payloadJson = encoded ?? (yield* encodeProviderTurnPayload(providerTurn));
+              const useRawEncoded = encoded !== undefined && providerTurn === event.payload;
+              const payloadJson = useRawEncoded
+                ? encoded
+                : yield* encodeProviderTurnPayload(providerTurn);
               const payload = parseEncodedPayload(payloadJson);
               writes.push(sql`
               INSERT INTO orchestration_v2_projection_provider_turns (
@@ -4205,7 +4209,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ${providerTurn.status},
                 ${nullableStringField(payload, "startedAt")},
                 ${nullableStringField(payload, "completedAt")},
-                ${encoded === undefined ? payloadJson : insertedPayload}
+                ${useRawEncoded ? insertedPayload : payloadJson}
               )
               ON CONFLICT(provider_turn_id)
               DO UPDATE SET

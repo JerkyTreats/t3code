@@ -79,6 +79,7 @@ import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import { isServerFault } from "../requestFailure.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { OrchestrationV2GlobalRuleProvenance } from "@t3tools/contracts/globalAgentInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
@@ -329,6 +330,7 @@ interface ThreadState {
   goalFresh: boolean;
   goalRefreshing: boolean;
   active: ActiveTurn | undefined;
+  lastGlobalRuleProvenance?: OrchestrationV2GlobalRuleProvenance | undefined;
   model: ModelRef | undefined;
   /** Locally ended but possibly live; consume its next execution end without settling a new turn. */
   unsettled: boolean;
@@ -6160,12 +6162,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           ? 'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.'
           : undefined,
       ];
-      const withGuidance = (runtimeInstructions: string) =>
-        [runtimeInstructions, ...guidance]
+      const activeGlobalRules = turnInput.globalAgentInstructions?.rendered ?? "";
+      const allScopeGlobalRules = turnInput.globalAgentInstructions?.allScopeRendered ?? "";
+      const withGuidance = (runtimeInstructions: string, globalRules: string) =>
+        [runtimeInstructions, ...guidance, globalRules]
           .filter((part) => part !== undefined && part.length > 0)
           .join("\n\n");
-      // A subagent can run another model or variant than its thread, so its copy names neither.
-      const forSubagents = withGuidance(buildRuntimeInstructions(runtime));
+      // A subagent can run another model or variant than its thread, so its copy names neither,
+      // and receives only `scope: "all"` global rules (never `root-only`).
+      const forSubagents = withGuidance(buildRuntimeInstructions(runtime), allScopeGlobalRules);
       if (forSubagents !== state.subagentInstructions?.value) {
         state.subagentInstructions = { value: forSubagents, sessions: new Set() };
       }
@@ -6175,8 +6180,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           model: turnInput.modelSelection.model,
           reasoningEffort: variant,
         }),
+        activeGlobalRules,
       );
-      if (instructions !== state.instructions) {
+      const updatedInstructions = instructions !== state.instructions;
+      if (updatedInstructions) {
         yield* client.session.instructions.entry.put({
           sessionID: Session.ID.make(sessionId),
           key: INSTRUCTIONS_KEY,
@@ -6184,6 +6191,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         });
         state.instructions = instructions;
       }
+      state.lastGlobalRuleProvenance =
+        turnInput.globalAgentInstructions === undefined
+          ? undefined
+          : {
+              bundleDigest: turnInput.globalAgentInstructions.bundleDigest,
+              delivery: updatedInstructions ? "injected" : "inherited_session",
+            };
     });
 
     const beginTurn = Effect.fn("OpenCode2Adapter.beginTurn")(function* (
@@ -6194,6 +6208,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     ) {
       const startedAt = yield* DateTime.now;
       const nativeTurnId = `${state.sessionId}:attempt:${turnInput.attemptId}`;
+      const continuationTurn = isContinuation(turnInput);
       const providerTurn: OrchestrationV2ProviderTurn = {
         id: idAllocator.derive.providerTurn({ driver, nativeTurnId }),
         providerThreadId: turnInput.providerThread.id,
@@ -6204,6 +6219,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         status: "running",
         startedAt,
         completedAt: null,
+        ...(state.lastGlobalRuleProvenance === undefined
+          ? {}
+          : {
+              globalRuleProvenance: continuationTurn
+                ? {
+                    bundleDigest: state.lastGlobalRuleProvenance.bundleDigest,
+                    delivery: "inherited_session" as const,
+                  }
+                : state.lastGlobalRuleProvenance,
+            }),
       };
       const turn = makeTurn(turnInput, providerTurn, { scope: "", awaitingStart });
       if (!isContinuation(turnInput)) {

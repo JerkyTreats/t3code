@@ -2311,6 +2311,30 @@ export function createServerEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
     }),
+    upsertGlobalAgentInstructionRule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:global-agent-instructions:upsert",
+      tag: WS_METHODS.globalAgentInstructionsUpsertRule,
+    }),
+    deleteGlobalAgentInstructionRule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:global-agent-instructions:delete",
+      tag: WS_METHODS.globalAgentInstructionsDeleteRule,
+    }),
+    setGlobalAgentInstructionRuleEnabled: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:global-agent-instructions:set-enabled",
+      tag: WS_METHODS.globalAgentInstructionsSetRuleEnabled,
+    }),
+    globalAgentInstructionAnalytics: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:global-agent-instructions:analytics",
+      tag: WS_METHODS.globalAgentInstructionsGetAnalytics,
+      staleTimeMs: 15_000,
+      idleTtlMs: 30_000,
+    }),
+    globalAgentInstructionNativeOverlap: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:global-agent-instructions:native-overlap",
+      tag: WS_METHODS.globalAgentInstructionsCheckNativeOverlap,
+      staleTimeMs: 30_000,
+      idleTtlMs: 60_000,
+    }),
     /**
      * Runs one manual Refresh of a Usage query. Its reads wait until `run` calls `ready`, then
      * skip provisional and reused scans when `ready(true)` until `run` ends. A Refresh of a held

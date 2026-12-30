@@ -82,6 +82,10 @@ import {
   McpServerProjectOverrides,
   McpServers,
 } from "./agentTools.ts";
+import {
+  DEFAULT_GLOBAL_AGENT_INSTRUCTIONS_SETTINGS,
+  GlobalAgentInstructionsSettings,
+} from "./globalAgentInstructions.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
@@ -1838,6 +1842,10 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Fork: versioned cross-provider behavioral rules injected into agent sessions. */
+  globalAgentInstructions: GlobalAgentInstructionsSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLOBAL_AGENT_INSTRUCTIONS_SETTINGS)),
+  ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2569,6 +2577,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({ projectId: ProjectId, name: McpServerName, server: McpServerProjectOverride }),
   ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  globalAgentInstructions: Schema.optionalKey(GlobalAgentInstructionsSettings),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2587,6 +2596,7 @@ export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
     "defaultAppearanceSetAt",
     "defaultSidebarRowLayout",
     "defaultSidebarRowLayoutSetAt",
+    "globalAgentInstructions",
   ]),
 );
 
@@ -2622,6 +2632,10 @@ export function requiredScopesForServerSettingsPatch(
       // A server is a command T3 runs for every agent, like a provider binary.
       key === "mcpServers"
     ) {
+      changesProviders = true;
+    } else if (key === "globalAgentInstructions") {
+      // Global agent instructions steer every provider session on this host.
+      changesSettings = true;
       changesProviders = true;
     } else {
       changesSettings = true;

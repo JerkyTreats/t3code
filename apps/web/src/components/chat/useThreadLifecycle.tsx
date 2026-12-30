@@ -77,6 +77,7 @@ import {
   SnoozedThreadStatusLine,
   ThreadStatusLine,
 } from "./ThreadStatusLine";
+import { GlobalRulesPendingReloadLine } from "../../fork/GlobalRulesPendingReloadLine";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -744,7 +745,14 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       actionLabel={gt`Dismiss`}
       onAction={acknowledgeActiveThreadWokeStable}
     />
-  ) : null;
+  ) : (
+    <GlobalRulesPendingReloadLine
+      threadRef={threadDetailRef}
+      onOpenSettings={() => {
+        void navigate({ to: "/settings/threads" });
+      }}
+    />
+  );
   const toastThreadActionFailure =
     (title: string) => (result: AtomCommandResult<unknown, unknown>) => {
       if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;

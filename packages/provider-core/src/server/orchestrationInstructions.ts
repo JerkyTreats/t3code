@@ -132,6 +132,8 @@ export interface T3AcpInstructionState {
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
+  /** Fork: compiled global agent instructions block, delivered even without T3 MCP. */
+  readonly globalRules?: string | undefined;
 }
 
 export function t3AcpInstructions(state: T3AcpInstructionState): string {
@@ -139,6 +141,7 @@ export function t3AcpInstructions(state: T3AcpInstructionState): string {
     state.interactionMode === "plan"
       ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
       : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
+    ...(state.globalRules ? [state.globalRules] : []),
     ...(state.hasT3Mcp
       ? [
           ...(state.hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
@@ -178,7 +181,8 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
-    input.previousState.toolExposure === input.state.toolExposure
+    input.previousState.toolExposure === input.state.toolExposure &&
+    (input.previousState.globalRules ?? "") === (input.state.globalRules ?? "")
   ) {
     return input.prompt;
   }

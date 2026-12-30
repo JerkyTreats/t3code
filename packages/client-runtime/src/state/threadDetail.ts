@@ -3,6 +3,7 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -1164,6 +1165,48 @@ export function createEnvironmentThreadDetailAtoms<E>(
     errorAtom: (ref: ScopedThreadRef) => errorAtomFamily(threadKey(ref)),
     historyAtom: (ref: ScopedThreadRef) => historyAtomFamily(threadKey(ref)),
   };
+}
+
+/**
+ * True when the thread's latest recorded provider turn deferred reloading edited global rules
+ * to preserve live background work, scheduled wakeups, crons, or listening servers (Optima R11).
+ */
+export function selectGlobalRulesPendingReload(structure: ThreadStructure | null): boolean {
+  if (structure === null) return false;
+  const turns = structure.providerTurns;
+  const attemptRunOrdinal = new Map<string, number>();
+  const runOrdinalById = new Map(structure.runs.map((run) => [run.id, run.ordinal]));
+  for (const attempt of structure.attempts) {
+    const runOrdinal = runOrdinalById.get(attempt.runId);
+    if (runOrdinal !== undefined) {
+      attemptRunOrdinal.set(attempt.id, runOrdinal);
+    }
+  }
+  const sortKey = (turn: (typeof turns)[number]) => {
+    const runOrd =
+      turn.runAttemptId !== null ? (attemptRunOrdinal.get(turn.runAttemptId) ?? -1) : -1;
+    const rawTs = turn.startedAt ?? turn.completedAt;
+    const tsMs = rawTs == null ? -1 : DateTime.toEpochMillis(rawTs);
+    return { runOrd, tsMs, ordinal: turn.ordinal };
+  };
+  let latest: (typeof turns)[number] | undefined;
+  let latestKey: ReturnType<typeof sortKey> | undefined;
+  for (const turn of turns) {
+    if (turn.globalRuleProvenance === undefined) continue;
+    const key = sortKey(turn);
+    if (
+      latestKey === undefined ||
+      key.runOrd > latestKey.runOrd ||
+      (key.runOrd === latestKey.runOrd && key.tsMs > latestKey.tsMs) ||
+      (key.runOrd === latestKey.runOrd &&
+        key.tsMs === latestKey.tsMs &&
+        key.ordinal > latestKey.ordinal)
+    ) {
+      latest = turn;
+      latestKey = key;
+    }
+  }
+  return latest?.globalRuleProvenance?.delivery === "deferred_reload";
 }
 
 export async function resolveLatestForkTarget(

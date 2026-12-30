@@ -70,6 +70,7 @@ import {
   rewriteCursorSkillMentions,
 } from "./skills.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
+import type { OrchestrationV2GlobalRuleProvenance } from "@t3tools/contracts/globalAgentInstructions";
 import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -1004,6 +1005,9 @@ interface ActiveCursorTurn {
   readonly prompt: string | undefined;
   readonly message: string | SDKUserMessage;
   readonly runtimeInstructions: string | undefined;
+  readonly globalRuleProvenance?: OrchestrationV2GlobalRuleProvenance | undefined;
+  readonly previousGlobalRulesDigest?: string | undefined;
+  readonly sentGlobalRulesDigest?: string | undefined;
   compacted: boolean;
   interrupted: boolean;
   finalized: boolean;
@@ -1160,6 +1164,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           readonly browser: boolean;
           readonly backgroundWait: boolean;
           readonly runtime: string | undefined;
+          readonly globalRulesDigest: string | undefined;
         } | null>(null);
         // Servers the team MCP policy rejected, left out of later turns so they skip the failed start.
         const blockedMcpServers = yield* Ref.make<ReadonlySet<string>>(new Set());
@@ -1170,6 +1175,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           readonly text: string;
           readonly message: string | SDKUserMessage;
           readonly runtimeInstructions: string | undefined;
+          readonly globalRulesDigest: string | undefined;
         } | null>(null);
         // A native resume's own run may stop before it checkpoints; the request is still in history.
         const resumedAgent = yield* Ref.make<string | null>(null);
@@ -2690,6 +2696,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                   browser: false,
                   backgroundWait: false,
                   runtime: undefined,
+                  globalRulesDigest: undefined,
                 });
                 yield* Ref.update(interruptedPrompt, (current) =>
                   current?.agent === context.run.agentId
@@ -2761,6 +2768,9 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           completedAt: input.completedAt,
           ...(input.tokenUsage === undefined ? {} : { tokenUsage: input.tokenUsage }),
           ...(input.promptDropped === true ? { promptDropped: true as const } : {}),
+          ...(input.context.globalRuleProvenance === undefined
+            ? {}
+            : { globalRuleProvenance: input.context.globalRuleProvenance }),
           ...(input.completedAt === null || input.context.usage === undefined
             ? {}
             : {
@@ -2904,6 +2914,19 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 : current,
             );
           }
+          if (input.context.sentGlobalRulesDigest !== undefined) {
+            // Never restore a pre-compaction digest after compaction cleared `told` (R2-7).
+            const deliveredGlobalRules = input.context.compacted
+              ? undefined
+              : input.status === "completed"
+                ? input.context.sentGlobalRulesDigest
+                : input.context.previousGlobalRulesDigest;
+            yield* Ref.update(told, (current) =>
+              current?.agent === input.context.run.agentId
+                ? { ...current, globalRulesDigest: deliveredGlobalRules }
+                : current,
+            );
+          }
           if (input.status === "interrupted" && input.context.prompt !== undefined) {
             yield* Ref.set(interruptedPrompt, {
               agent: input.context.run.agentId,
@@ -2913,6 +2936,10 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               runtimeInstructions: input.context.compacted
                 ? undefined
                 : input.context.runtimeInstructions,
+              globalRulesDigest: input.context.compacted
+                ? undefined
+                : (input.context.globalRuleProvenance?.bundleDigest ??
+                  input.context.sentGlobalRulesDigest),
             });
           }
           yield* Ref.update(activeTurn, (current) =>
@@ -3114,12 +3141,26 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             readonly browser: boolean;
             readonly backgroundWait: boolean;
             readonly runtime: string | undefined;
+            readonly globalRulesDigest: string | undefined;
           },
           interrupted: string | undefined,
         ) {
           const rawText = turnInput.message.text;
+          const requestedGlobalRules = turnInput.globalAgentInstructions;
           if (rawText.trim() === "/compress" && turnInput.message.attachments.length === 0) {
-            return { message: "/compress", prompt: undefined, runtimeInstructions: undefined };
+            return {
+              message: "/compress",
+              prompt: undefined,
+              runtimeInstructions: undefined,
+              globalRuleProvenance:
+                requestedGlobalRules === undefined
+                  ? undefined
+                  : ({
+                      bundleDigest: requestedGlobalRules.bundleDigest,
+                      delivery: "skipped_command",
+                    } satisfies OrchestrationV2GlobalRuleProvenance),
+              deliveredGlobalRulesDigest: delivered.globalRulesDigest,
+            };
           }
           const newText = t3OrchestrationPrompt({
             prompt: yield* providerMessageTextWithAttachmentPaths({
@@ -3193,15 +3234,39 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           });
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
           const sendRuntimeInstructions = delivered.runtime !== runtimeInstructions;
-          const text = sendRuntimeInstructions
-            ? userText.length === 0
-              ? runtimeInstructions
-              : `${userText}\n\n${runtimeInstructions}`
-            : userText;
+          // Fork: inject global rules outside the `hasT3Mcp` gate, tracked by bundleDigest.
+          const sendGlobalRules =
+            requestedGlobalRules !== undefined &&
+            requestedGlobalRules.rendered.length > 0 &&
+            delivered.globalRulesDigest !== requestedGlobalRules.bundleDigest;
+          const trailingBlocks = [
+            ...(sendGlobalRules && requestedGlobalRules !== undefined
+              ? [requestedGlobalRules.rendered]
+              : []),
+            ...(sendRuntimeInstructions ? [runtimeInstructions] : []),
+          ];
+          const text =
+            trailingBlocks.length > 0
+              ? userText.length === 0
+                ? trailingBlocks.join("\n\n")
+                : `${userText}\n\n${trailingBlocks.join("\n\n")}`
+              : userText;
+          const globalRuleProvenance: OrchestrationV2GlobalRuleProvenance | undefined =
+            requestedGlobalRules === undefined
+              ? undefined
+              : {
+                  bundleDigest: requestedGlobalRules.bundleDigest,
+                  delivery: sendGlobalRules ? "injected" : "inherited_session",
+                };
           return {
             message: images.length === 0 ? text : ({ text, images } satisfies SDKUserMessage),
             prompt: userText,
             runtimeInstructions: sendRuntimeInstructions ? runtimeInstructions : undefined,
+            globalRuleProvenance,
+            deliveredGlobalRulesDigest:
+              requestedGlobalRules !== undefined
+                ? requestedGlobalRules.bundleDigest
+                : delivered.globalRulesDigest,
           };
         });
 
@@ -3246,6 +3311,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                     browser: false,
                     backgroundWait: false,
                     runtime: undefined,
+                    globalRulesDigest: undefined,
                   };
             const interrupted = yield* Ref.get(interruptedPrompt);
             const runCheckpointed = (runId?: string) =>
@@ -3286,22 +3352,56 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               const hasBrowserTools =
                 mcpServers?.["t3-code-preview"] !== undefined && !blocked.has("t3-code-preview");
               // A replay resends the stopped request as written, T3 instructions included.
-              const { message, prompt, runtimeInstructions } =
+              const {
+                message,
+                prompt,
+                runtimeInstructions,
+                globalRuleProvenance,
+                deliveredGlobalRulesDigest,
+              } =
                 resume === "native"
-                  ? {
-                      message: "",
-                      prompt: undefined,
-                      runtimeInstructions:
-                        interrupted?.agent === agent.nativeThreadId
-                          ? interrupted.runtimeInstructions
-                          : undefined,
-                    }
+                  ? (() => {
+                      const nativeResumeDigest =
+                        (interrupted?.agent === agent.nativeThreadId
+                          ? interrupted.globalRulesDigest
+                          : undefined) ?? delivered.globalRulesDigest;
+                      return {
+                        message: "",
+                        prompt: undefined,
+                        runtimeInstructions:
+                          interrupted?.agent === agent.nativeThreadId
+                            ? interrupted.runtimeInstructions
+                            : undefined,
+                        globalRuleProvenance:
+                          turnInput.globalAgentInstructions === undefined ||
+                          nativeResumeDigest === undefined
+                            ? undefined
+                            : ({
+                                bundleDigest: nativeResumeDigest,
+                                delivery: "inherited_session",
+                              } satisfies OrchestrationV2GlobalRuleProvenance),
+                        deliveredGlobalRulesDigest: nativeResumeDigest,
+                      };
+                    })()
                   : resume === "replay"
-                    ? {
-                        message: dropped!.message,
-                        prompt: dropped!.text,
-                        runtimeInstructions: dropped!.runtimeInstructions,
-                      }
+                    ? (() => {
+                        const replayDigest =
+                          dropped!.globalRulesDigest ?? delivered.globalRulesDigest;
+                        return {
+                          message: dropped!.message,
+                          prompt: dropped!.text,
+                          runtimeInstructions: dropped!.runtimeInstructions,
+                          globalRuleProvenance:
+                            turnInput.globalAgentInstructions === undefined ||
+                            replayDigest === undefined
+                              ? undefined
+                              : ({
+                                  bundleDigest: replayDigest,
+                                  delivery: "inherited_session",
+                                } satisfies OrchestrationV2GlobalRuleProvenance),
+                          deliveredGlobalRulesDigest: replayDigest,
+                        };
+                      })()
                     : yield* resolveUserMessage(
                         turnInput,
                         mcpServers,
@@ -3357,6 +3457,8 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 message,
                 prompt,
                 runtimeInstructions,
+                globalRuleProvenance,
+                deliveredGlobalRulesDigest,
                 compacted,
               };
             });
@@ -3371,6 +3473,8 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               message,
               prompt,
               runtimeInstructions,
+              globalRuleProvenance,
+              deliveredGlobalRulesDigest,
               compacted,
             } = yield* sendWithout(skipped).pipe(
               Effect.catch((error) => {
@@ -3412,7 +3516,14 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 backgroundWait:
                   !compacted && (delivered.backgroundWait || mcpServers?.["t3-code"] !== undefined),
                 runtime: compacted ? undefined : delivered.runtime,
+                globalRulesDigest: compacted ? undefined : deliveredGlobalRulesDigest,
               });
+            } else if (resume === "replay" && deliveredGlobalRulesDigest !== undefined) {
+              yield* Ref.update(told, (current) =>
+                current?.agent === agent.nativeThreadId
+                  ? { ...current, globalRulesDigest: deliveredGlobalRulesDigest }
+                  : current,
+              );
             }
             if (!compacted && resume !== "native") {
               yield* Ref.set(interruptedPrompt, null);
@@ -3447,6 +3558,12 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               prompt,
               message,
               runtimeInstructions,
+              ...(globalRuleProvenance === undefined ? {} : { globalRuleProvenance }),
+              previousGlobalRulesDigest: delivered.globalRulesDigest,
+              sentGlobalRulesDigest:
+                globalRuleProvenance?.delivery === "injected"
+                  ? deliveredGlobalRulesDigest
+                  : undefined,
               compacted,
               interrupted: false,
               finalized: false,
@@ -3977,6 +4094,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                     browser: false,
                     backgroundWait: false,
                     runtime: undefined,
+                    globalRulesDigest: undefined,
                   }),
                   Ref.set(interruptedPrompt, null),
                   Ref.set(resumedAgent, null),

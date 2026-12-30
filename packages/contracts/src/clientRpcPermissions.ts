@@ -122,6 +122,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  // Global agent rules steer every provider session on this environment: settings + provider authority.
+  [WS_METHODS.globalAgentInstructionsUpsertRule]: AuthSettingsWriteScope,
+  [WS_METHODS.globalAgentInstructionsDeleteRule]: AuthSettingsWriteScope,
+  [WS_METHODS.globalAgentInstructionsSetRuleEnabled]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
@@ -156,6 +160,13 @@ export function clientRpcRequiredScopes(
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {
+    return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
+  if (
+    method === WS_METHODS.globalAgentInstructionsUpsertRule ||
+    method === WS_METHODS.globalAgentInstructionsDeleteRule ||
+    method === WS_METHODS.globalAgentInstructionsSetRuleEnabled
+  ) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)

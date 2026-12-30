@@ -518,6 +518,22 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         (yield* sessionHeaderNamesCwd(input.initialNativeThreadId))
           ? input.initialNativeThreadId
           : undefined;
+      const globalInstructionsDir = yield* fileSystem
+        .makeTempDirectoryScoped({
+          prefix: "t3-pi-global-rules-",
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapter.ProviderAdapterOpenSessionError({
+                driver: PI_PROVIDER,
+                providerSessionId: input.providerSessionId,
+                cause,
+              }),
+          ),
+        );
+      const globalInstructionsPath = path.join(globalInstructionsDir, "instructions.txt");
+      let lastGlobalInstructionsDigest: string | undefined;
       const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
         const connectionScope = yield* Scope.fork(scope, "sequential");
         return yield* Effect.gen(function* () {
@@ -533,6 +549,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             extensionPath,
             sessionPath,
             runtimeMode: input.runtimePolicy.runtimeMode,
+            globalInstructionsPath,
           });
           const scopedLaunch = yield* agentScope.wrap({
             command: options.settings.binaryPath || "pi",
@@ -4421,6 +4438,46 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                     );
             const startedAt = yield* DateTime.now;
             const syntheticNativeTurnId = `${state.providerThread.id}:attempt:${turnInput.attemptId}`;
+            const requestedGlobalRules = turnInput.globalAgentInstructions;
+            let globalRulesUpdated = false;
+            let globalRulesWriteFailed = false;
+            if (requestedGlobalRules !== undefined && compactCommand === null) {
+              if (lastGlobalInstructionsDigest !== requestedGlobalRules.bundleDigest) {
+                const writeExit = yield* Effect.exit(
+                  fileSystem.writeFileString(globalInstructionsPath, requestedGlobalRules.rendered),
+                );
+                if (Exit.isSuccess(writeExit)) {
+                  lastGlobalInstructionsDigest = requestedGlobalRules.bundleDigest;
+                  globalRulesUpdated = true;
+                } else {
+                  globalRulesWriteFailed = true;
+                  // Remove any stale instructions file so the extension cannot inject outdated rules (R2-4).
+                  yield* fileSystem
+                    .remove(globalInstructionsPath, { force: true })
+                    .pipe(Effect.ignore);
+                  lastGlobalInstructionsDigest = undefined;
+                  yield* Effect.logWarning("orchestration-v2.pi-global-instructions-write-failed", {
+                    threadId: turnInput.threadId,
+                    bundleDigest: requestedGlobalRules.bundleDigest,
+                    cause: Cause.pretty(writeExit.cause),
+                  });
+                }
+              }
+            }
+            const globalRuleProvenance =
+              requestedGlobalRules === undefined
+                ? undefined
+                : {
+                    bundleDigest: requestedGlobalRules.bundleDigest,
+                    delivery:
+                      compactCommand !== null
+                        ? ("skipped_command" as const)
+                        : globalRulesWriteFailed
+                          ? ("not_landed" as const)
+                          : globalRulesUpdated
+                            ? ("injected" as const)
+                            : ("inherited_session" as const),
+                  };
             const providerTurn: OrchestrationV2ProviderTurn = {
               id: idAllocator.derive.providerTurn({
                 driver: PI_PROVIDER,
@@ -4438,6 +4495,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               startedAt,
               completedAt: null,
               ...(runsBareCommand ? { contextDeferred: true as const } : {}),
+              ...(globalRuleProvenance === undefined ? {} : { globalRuleProvenance }),
             };
             const activeTurn: ActivePiTurn = {
               turnInput,

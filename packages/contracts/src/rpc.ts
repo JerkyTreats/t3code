@@ -532,6 +532,16 @@ import {
 } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
+  GlobalAgentInstructionsDeleteRuleInput,
+  GlobalAgentInstructionsError,
+  GlobalAgentInstructionsSettings,
+  GlobalAgentInstructionsSetRuleEnabledInput,
+  GlobalAgentInstructionsUpsertRuleInput,
+  GlobalAgentRuleAnalyticsQuery,
+  GlobalAgentRuleAnalyticsReport,
+  NativeInstructionOverlapReport,
+} from "./globalAgentInstructions.ts";
+import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -759,6 +769,11 @@ export const WS_METHODS = {
   secretsAnswerRequest: "secrets.answerRequest",
   secretsStorePasted: "secrets.storePasted",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
+  globalAgentInstructionsUpsertRule: "globalAgentInstructions.upsertRule",
+  globalAgentInstructionsDeleteRule: "globalAgentInstructions.deleteRule",
+  globalAgentInstructionsSetRuleEnabled: "globalAgentInstructions.setRuleEnabled",
+  globalAgentInstructionsGetAnalytics: "globalAgentInstructions.getAnalytics",
+  globalAgentInstructionsCheckNativeOverlap: "globalAgentInstructions.checkNativeOverlap",
   guestShareCreate: "guestShare.create",
   guestShareList: "guestShare.list",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
@@ -2832,6 +2847,51 @@ const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerR
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsGlobalAgentInstructionsUpsertRuleRpc = Rpc.make(
+  WS_METHODS.globalAgentInstructionsUpsertRule,
+  {
+    payload: GlobalAgentInstructionsUpsertRuleInput,
+    success: GlobalAgentInstructionsSettings,
+    error: Schema.Union([GlobalAgentInstructionsError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsGlobalAgentInstructionsDeleteRuleRpc = Rpc.make(
+  WS_METHODS.globalAgentInstructionsDeleteRule,
+  {
+    payload: GlobalAgentInstructionsDeleteRuleInput,
+    success: GlobalAgentInstructionsSettings,
+    error: Schema.Union([GlobalAgentInstructionsError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsGlobalAgentInstructionsSetRuleEnabledRpc = Rpc.make(
+  WS_METHODS.globalAgentInstructionsSetRuleEnabled,
+  {
+    payload: GlobalAgentInstructionsSetRuleEnabledInput,
+    success: GlobalAgentInstructionsSettings,
+    error: Schema.Union([GlobalAgentInstructionsError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsGlobalAgentInstructionsGetAnalyticsRpc = Rpc.make(
+  WS_METHODS.globalAgentInstructionsGetAnalytics,
+  {
+    payload: GlobalAgentRuleAnalyticsQuery,
+    success: GlobalAgentRuleAnalyticsReport,
+    error: Schema.Union([GlobalAgentInstructionsError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsGlobalAgentInstructionsCheckNativeOverlapRpc = Rpc.make(
+  WS_METHODS.globalAgentInstructionsCheckNativeOverlap,
+  {
+    payload: Schema.Struct({}),
+    success: NativeInstructionOverlapReport,
+    error: Schema.Union([GlobalAgentInstructionsError, EnvironmentAuthorizationError]),
+  },
+);
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -3153,4 +3213,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsGlobalAgentInstructionsUpsertRuleRpc,
+  WsGlobalAgentInstructionsDeleteRuleRpc,
+  WsGlobalAgentInstructionsSetRuleEnabledRpc,
+  WsGlobalAgentInstructionsGetAnalyticsRpc,
+  WsGlobalAgentInstructionsCheckNativeOverlapRpc,
 ).middleware(RpcScopeAuthorization);

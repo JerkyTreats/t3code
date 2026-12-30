@@ -1,5 +1,10 @@
 import type { McpServerName, McpServerProjectOverride } from "@t3tools/contracts/agentTools";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
+  GLOBAL_AGENT_MAX_RULES,
+  GlobalAgentInstructionRule,
+  type GlobalAgentInstructionsSettings,
+} from "@t3tools/contracts/globalAgentInstructions";
 import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -180,6 +185,8 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /** True when the session holds settings:write + providers:manage to view owner-only rule signals. */
+  readonly includeGlobalRuleSignals?: boolean;
 }
 
 export function redactServerSettingsForClient(
@@ -197,8 +204,16 @@ export function redactServerSettingsForClient(
     : mapSettingsSecretValues(redacted, (value) =>
         isSecretReference(value) ? SECRET_REDACTED : value,
       );
+  const globalAgentInstructions =
+    client.includeGlobalRuleSignals === true
+      ? shaped.globalAgentInstructions
+      : {
+          ...shaped.globalAgentInstructions,
+          rules: shaped.globalAgentInstructions.rules.map(({ signal: _signal, ...rest }) => rest),
+        };
   return redactMcpServerSecrets({
     ...shaped,
+    globalAgentInstructions,
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
@@ -408,6 +423,9 @@ export class ServerSettingsService extends Context.Service<
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /** True when `settings.json` failed to parse and `getSettings` is serving defaults. */
+    readonly hasParseFailure?: Effect.Effect<boolean>;
+
     readonly updateSettings: (
       patch: ServerSettingsPatch,
       guard?: (current: ServerSettings) => boolean,
@@ -431,6 +449,13 @@ export class ServerSettingsService extends Context.Service<
       update: (current: ProjectSettingsOverrides | undefined) => ProjectSettingsOverrides,
       patch?: ProjectSettingsOverrides,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
+    /** Updates global agent instructions on the latest on-disk settings under the write lock. */
+    readonly updateGlobalAgentInstructions: <E>(
+      update: (
+        current: GlobalAgentInstructionsSettings,
+      ) => Effect.Effect<GlobalAgentInstructionsSettings, E>,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError | E>;
 
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
@@ -511,6 +536,25 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     updateProjectSettingsOverrides: (projectId, update) =>
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyProjectSettingsOverridesUpdate(currentSettings, projectId, update)),
+      ),
+    updateGlobalAgentInstructions: <E>(
+      update: (
+        current: GlobalAgentInstructionsSettings,
+      ) => Effect.Effect<GlobalAgentInstructionsSettings, E>,
+    ): Effect.Effect<ServerSettings, ServerSettingsError | E> =>
+      writeSemaphore.withPermits(1)(
+        Effect.gen(function* () {
+          const currentSettings = yield* Ref.get(currentSettingsRef);
+          const nextRules = yield* update(currentSettings.globalAgentInstructions);
+          const nextSettings = yield* normalizeServerSettings({
+            ...currentSettings,
+            globalAgentInstructions: nextRules,
+          });
+          yield* Ref.set(currentSettingsRef, nextSettings);
+          const resolved = resolveTextGenerationProvider(nextSettings);
+          yield* PubSub.publish(changesPubSub, resolved);
+          return resolved;
+        }),
       ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
@@ -726,6 +770,152 @@ const EMPTY_SKIPPED_PROVIDER_INSTANCES: SkippedProviderInstances = {
   projectProviderInstances: [],
 };
 
+const decodeGlobalAgentInstructionRuleExit = Schema.decodeUnknownExit(GlobalAgentInstructionRule);
+
+interface SkippedGlobalInstructionRules {
+  readonly malformed: ReadonlyArray<unknown>;
+  readonly duplicates: ReadonlyArray<{ readonly id: string; readonly raw: unknown }>;
+  readonly overflow: ReadonlyArray<unknown>;
+  readonly hadInvalidContainer: boolean;
+}
+const EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES: SkippedGlobalInstructionRules = {
+  malformed: [],
+  duplicates: [],
+  overflow: [],
+  hadInvalidContainer: false,
+};
+
+function skippedGlobalInstructionRuleCount(skipped: SkippedGlobalInstructionRules): number {
+  return (
+    skipped.malformed.length +
+    skipped.duplicates.length +
+    skipped.overflow.length +
+    (skipped.hadInvalidContainer ? 1 : 0)
+  );
+}
+
+/**
+ * Drops individual malformed, duplicate, or overflow `globalAgentInstructions.rules` entries
+ * (and invalid containers) so one bad hand-edit never discards the rest of `settings.json`.
+ */
+function skipInvalidGlobalAgentInstructionRules(file: unknown): {
+  readonly file: unknown;
+  readonly skipped: SkippedGlobalInstructionRules;
+} {
+  if (!isPlainRecord(file) || !Object.hasOwn(file, "globalAgentInstructions")) {
+    return { file, skipped: EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES };
+  }
+  const rawBlock = file.globalAgentInstructions;
+  if (rawBlock === undefined) {
+    return { file, skipped: EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES };
+  }
+  if (!isPlainRecord(rawBlock)) {
+    return {
+      file: { ...file, globalAgentInstructions: { rules: [] } },
+      skipped: { ...EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES, hadInvalidContainer: true },
+    };
+  }
+  if (!Object.hasOwn(rawBlock, "rules") || rawBlock.rules === undefined) {
+    return { file, skipped: EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES };
+  }
+  const rawRules = rawBlock.rules;
+  if (!Array.isArray(rawRules)) {
+    return {
+      file: { ...file, globalAgentInstructions: { ...rawBlock, rules: [] } },
+      skipped: { ...EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES, hadInvalidContainer: true },
+    };
+  }
+  const kept: Array<unknown> = [];
+  const malformed: Array<unknown> = [];
+  const duplicates: Array<{ readonly id: string; readonly raw: unknown }> = [];
+  const overflow: Array<unknown> = [];
+  const seenIds = new Set<string>();
+  for (const entry of rawRules) {
+    const decoded = decodeGlobalAgentInstructionRuleExit(entry);
+    if (Exit.isFailure(decoded)) {
+      malformed.push(entry);
+      continue;
+    }
+    if (seenIds.has(decoded.value.id)) {
+      duplicates.push({ id: decoded.value.id, raw: entry });
+      continue;
+    }
+    if (kept.length >= GLOBAL_AGENT_MAX_RULES) {
+      overflow.push(entry);
+      continue;
+    }
+    seenIds.add(decoded.value.id);
+    kept.push(entry);
+  }
+  const skipped: SkippedGlobalInstructionRules = {
+    malformed,
+    duplicates,
+    overflow,
+    hadInvalidContainer: false,
+  };
+  if (skippedGlobalInstructionRuleCount(skipped) === 0) {
+    return { file, skipped: EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES };
+  }
+  return {
+    file: {
+      ...file,
+      globalAgentInstructions: {
+        ...rawBlock,
+        rules: kept,
+      },
+    },
+    skipped,
+  };
+}
+
+/**
+ * Re-attaches skipped raw global instruction rules on unrelated saves without allowing
+ * deletes to resurrect skipped duplicates or promote overflow rules into active entries.
+ */
+function restoreSkippedGlobalAgentInstructionRules(
+  encoded: unknown,
+  skipped: SkippedGlobalInstructionRules,
+): unknown {
+  if (
+    (skipped.malformed.length === 0 &&
+      skipped.duplicates.length === 0 &&
+      skipped.overflow.length === 0) ||
+    !isPlainRecord(encoded)
+  ) {
+    return encoded;
+  }
+  const currentBlock = isPlainRecord(encoded.globalAgentInstructions)
+    ? encoded.globalAgentInstructions
+    : {};
+  const existingRules = Array.isArray(currentBlock.rules) ? currentBlock.rules : [];
+  const existingIds = new Set(
+    existingRules.flatMap((entry) =>
+      isPlainRecord(entry) && typeof entry.id === "string" ? [entry.id] : [],
+    ),
+  );
+  // Malformed entries survive unrelated saves until replaced by a valid rule with the same id.
+  const restoredMalformed = skipped.malformed.filter(
+    (entry) => !(isPlainRecord(entry) && typeof entry.id === "string" && existingIds.has(entry.id)),
+  );
+  // Duplicate valid entries survive only while their primary id still exists (never resurrected on delete).
+  const restoredDuplicates = skipped.duplicates
+    .filter((entry) => existingIds.has(entry.id))
+    .map((entry) => entry.raw);
+  // Overflow valid entries survive saves without dropping user rules (unless their id is re-saved).
+  const restoredOverflow = skipped.overflow.filter(
+    (entry) => !(isPlainRecord(entry) && typeof entry.id === "string" && existingIds.has(entry.id)),
+  );
+  const restored = [...restoredMalformed, ...restoredDuplicates, ...restoredOverflow];
+  if (restored.length === 0) return encoded;
+  return {
+    ...encoded,
+    globalAgentInstructions: {
+      ...currentBlock,
+      rules: [...existingRules, ...restored],
+    },
+  };
+}
+
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   Predicate.isObject(value) && !Array.isArray(value);
 
@@ -871,9 +1061,15 @@ function decodeSettingsFile(
   managed: ManagedPolicy.ManagedPolicy["Service"]["settings"],
 ) {
   const parsed = decodeSettingsFileJsonExit(raw);
-  const sanitized = Exit.isFailure(parsed)
+  const sanitizedProviders = Exit.isFailure(parsed)
     ? parsed
     : Exit.succeed(skipInvalidProviderInstances(parsed.value));
+  const sanitized = Exit.isFailure(sanitizedProviders)
+    ? sanitizedProviders
+    : Exit.succeed({
+        ...skipInvalidGlobalAgentInstructionRules(sanitizedProviders.value.file),
+        skippedProviders: sanitizedProviders.value.skipped,
+      });
   const decoded = Exit.isFailure(sanitized)
     ? sanitized
     : decodePersistedServerSettingsExit(
@@ -893,8 +1089,12 @@ function decodeSettingsFile(
     failure,
     skippedProviderInstances:
       failure === undefined && Exit.isSuccess(sanitized)
-        ? sanitized.value.skipped
+        ? sanitized.value.skippedProviders
         : EMPTY_SKIPPED_PROVIDER_INSTANCES,
+    skippedGlobalInstructionRules:
+      failure === undefined && Exit.isSuccess(sanitized)
+        ? sanitized.value.skipped
+        : EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES,
   };
 }
 
@@ -1238,6 +1438,7 @@ const make = Effect.gen(function* () {
     function* (
       settings: ServerSettings,
       skippedProviderInstances: SkippedProviderInstances = EMPTY_SKIPPED_PROVIDER_INSTANCES,
+      skippedGlobalInstructionRules: SkippedGlobalInstructionRules = EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES,
     ) {
       const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
       const sparseSettings =
@@ -1247,12 +1448,16 @@ const make = Effect.gen(function* () {
               ATOMIC_SETTINGS_KEYS.has(key),
             );
       const sparseSettingsJson =
-        skippedProviderInstances.ids.length === 0
+        skippedProviderInstances.ids.length === 0 &&
+        skippedGlobalInstructionRuleCount(skippedGlobalInstructionRules) === 0
           ? yield* encodeServerSettingsJson(sparseSettings)
           : yield* encodeUnknownJson(
-              restoreSkippedProviderInstances(
-                yield* encodeSparseServerSettings(sparseSettings),
-                skippedProviderInstances,
+              restoreSkippedGlobalAgentInstructionRules(
+                restoreSkippedProviderInstances(
+                  yield* encodeSparseServerSettings(sparseSettings),
+                  skippedProviderInstances,
+                ),
+                skippedGlobalInstructionRules,
               ),
             );
 
@@ -1327,6 +1532,7 @@ const make = Effect.gen(function* () {
     let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
     let parseFailure = Option.none<unknown>();
     let skippedProviderInstances = EMPTY_SKIPPED_PROVIDER_INSTANCES;
+    let skippedGlobalInstructionRules = EMPTY_SKIPPED_GLOBAL_INSTRUCTION_RULES;
 
     if (yield* readConfigExists) {
       const file = decodeSettingsFile(yield* readRawConfig, managed);
@@ -1336,6 +1542,7 @@ const make = Effect.gen(function* () {
       }
       settings = file.settings;
       skippedProviderInstances = file.skippedProviderInstances;
+      skippedGlobalInstructionRules = file.skippedGlobalInstructionRules;
       if (file.failure !== undefined) {
         parseFailure = Option.some(Cause.squash(file.failure));
         yield* Effect.logWarning("failed to parse settings.json, using defaults", {
@@ -1343,14 +1550,25 @@ const make = Effect.gen(function* () {
           issues: Cause.pretty(file.failure),
           cause: file.failure,
         });
-      } else if (skippedProviderInstances.ids.length > 0) {
-        yield* Effect.logWarning("skipped invalid provider instance keys in settings.json", {
-          path: settingsPath,
-          skippedCount: skippedProviderInstances.ids.length,
-          instanceIds: skippedProviderInstances.ids
-            .slice(0, 20)
-            .map((id) => (id.length > 128 ? `${id.slice(0, 125)}...` : id)),
-        });
+      } else {
+        if (skippedProviderInstances.ids.length > 0) {
+          yield* Effect.logWarning("skipped invalid provider instance keys in settings.json", {
+            path: settingsPath,
+            skippedCount: skippedProviderInstances.ids.length,
+            instanceIds: skippedProviderInstances.ids
+              .slice(0, 20)
+              .map((id) => (id.length > 128 ? `${id.slice(0, 125)}...` : id)),
+          });
+        }
+        if (skippedGlobalInstructionRuleCount(skippedGlobalInstructionRules) > 0) {
+          yield* Effect.logWarning(
+            "skipped invalid global agent instruction rules in settings.json",
+            {
+              path: settingsPath,
+              skippedCount: skippedGlobalInstructionRuleCount(skippedGlobalInstructionRules),
+            },
+          );
+        }
       }
     }
     // Settings saved by a server that kept the mode in `compactIdleThreads` move
@@ -1454,12 +1672,21 @@ const make = Effect.gen(function* () {
       (settingsFileTrusted && legacyProviders !== undefined) ||
       hasLegacySourceControl
     ) {
-      yield* writeSettingsAtomically(migrated, skippedProviderInstances);
+      yield* writeSettingsAtomically(
+        migrated,
+        skippedProviderInstances,
+        skippedGlobalInstructionRules,
+      );
       for (const move of sourceControlMigration.secretMoves) {
         yield* secretStore.remove(move.from).pipe(Effect.ignore);
       }
     }
-    return { settings: migrated, parseFailure, skippedProviderInstances };
+    return {
+      settings: migrated,
+      parseFailure,
+      skippedProviderInstances,
+      skippedGlobalInstructionRules,
+    };
   });
 
   const settingsCache = yield* Cache.makeWith((_key: typeof cacheKey) => loadSettingsFromDisk, {
@@ -1769,7 +1996,12 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
-        const { settings: current, parseFailure, skippedProviderInstances } = yield* reloadSettings;
+        const {
+          settings: current,
+          parseFailure,
+          skippedProviderInstances,
+          skippedGlobalInstructionRules,
+        } = yield* reloadSettings;
         if (Option.isSome(parseFailure)) {
           return yield* new ServerSettingsError({
             settingsPath,
@@ -1835,7 +2067,11 @@ const make = Effect.gen(function* () {
               return yield* Effect.failCause(materializedExit.cause);
             }
             const writeExit = yield* Effect.exit(
-              writeSettingsAtomically(next, skippedProviderInstances),
+              writeSettingsAtomically(
+                next,
+                skippedProviderInstances,
+                skippedGlobalInstructionRules,
+              ),
             );
             if (Exit.isFailure(writeExit)) {
               yield* rollbackSecretChanges;
@@ -1845,6 +2081,7 @@ const make = Effect.gen(function* () {
               settings: next,
               parseFailure: Option.none(),
               skippedProviderInstances,
+              skippedGlobalInstructionRules,
             });
             materialized = { source: next, value: toEffective(materializedExit.value) };
             return materialized.value;
@@ -2007,11 +2244,51 @@ const make = Effect.gen(function* () {
     yield* Deferred.succeed(startedDeferred, undefined).pipe(Effect.orDie);
   });
 
+  const updateGlobalAgentInstructions = Effect.fn("ServerSettings.updateGlobalAgentInstructions")(
+    function* <E>(
+      update: (
+        current: GlobalAgentInstructionsSettings,
+      ) => Effect.Effect<GlobalAgentInstructionsSettings, E>,
+    ): Effect.fn.Return<ServerSettings, ServerSettingsError | E> {
+      let domainError: E | undefined;
+      return yield* updateAndPersistSettings(
+        { globalAgentInstructions: { rules: [] } },
+        (current) =>
+          update(current.globalAgentInstructions).pipe(
+            Effect.map((globalAgentInstructions) => ({
+              ...current,
+              globalAgentInstructions,
+            })),
+            Effect.catch((err) => {
+              domainError = err;
+              return Effect.fail(
+                new ServerSettingsError({
+                  settingsPath,
+                  operation: "normalize",
+                  cause: err,
+                }),
+              );
+            }),
+          ),
+      ).pipe(
+        Effect.catch((err) =>
+          domainError !== undefined
+            ? Effect.fail<E | ServerSettingsError>(domainError)
+            : Effect.fail(err),
+        ),
+      );
+    },
+  );
+
   return {
     managedPolicy,
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
+    hasParseFailure: Cache.get(settingsCache, cacheKey).pipe(
+      Effect.map((loaded) => Option.isSome(loaded.parseFailure)),
+      Effect.orElseSucceed(() => true),
+    ),
     updateSettings: (patch, guard) =>
       updateAndPersistSettings(
         patch,
@@ -2040,6 +2317,7 @@ const make = Effect.gen(function* () {
         (current) =>
           Effect.succeed(applyProjectSettingsOverridesUpdate(current, projectId, update)),
       ),
+    updateGlobalAgentInstructions,
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

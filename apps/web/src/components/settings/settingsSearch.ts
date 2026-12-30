@@ -1188,6 +1188,17 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("generated thread titles prompt custom style naming rename regenerate")],
   },
   {
+    id: "global-agent-instructions",
+    title: msg("Global agent instructions"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "global agent instructions rules cross provider optima mode 1 root only prompt analytics provenance",
+      ),
+    ],
+  },
+  {
     id: "app-version",
     title: msg("Version"),
     to: "/settings/about",

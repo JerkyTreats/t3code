@@ -13,6 +13,7 @@ import {
   AgentFeedbackRequestStatus,
   AgentFeedbackTrace,
 } from "./agentFeedback.ts";
+import { OrchestrationV2GlobalRuleProvenance } from "./globalAgentInstructions.ts";
 import {
   GitRefName,
   CheckpointId,
@@ -1629,6 +1630,8 @@ export const OrchestrationV2ProviderTurn = Schema.Struct({
   promptDropped: Schema.optional(Schema.Literal(true)),
   /** True when the provider ran a command in place of the prompt, so pending history and files are still owed. */
   contextDeferred: Schema.optional(Schema.Literal(true)),
+  /** Fork: compact content-addressed reference to the global agent instruction bundle active for this turn. */
+  globalRuleProvenance: Schema.optional(OrchestrationV2GlobalRuleProvenance),
 });
 export type OrchestrationV2ProviderTurn = typeof OrchestrationV2ProviderTurn.Type;
 

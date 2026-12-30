@@ -55,6 +55,7 @@ import type {
   ProviderSelectionTransitionInput,
   ProviderSelectionTransitionPlan,
 } from "./selectionTransition.ts";
+import type { CompiledGlobalAgentInstructions } from "./globalAgentInstructions.ts";
 
 /** The folders of a multi-folder thread besides `cwd`. Single-folder threads omit it. */
 export const ProviderAdapterRuntimeWorkspace = Schema.Struct({
@@ -678,10 +679,16 @@ export interface ProviderAdapterEnsureThreadInput {
   readonly providerSessionId?: ProviderSessionId;
   readonly existingProviderThread?: OrchestrationV2ProviderThread;
   readonly forceNewNativeThread?: boolean;
+  /** Fork: app thread for compiling session-open global instructions (e.g. Copilot). */
+  readonly appThread?: OrchestrationV2AppThread;
+  /** Fork: compiled global agent instructions for session-opening adapters (e.g. Copilot). */
+  readonly globalAgentInstructions?: CompiledGlobalAgentInstructions;
 }
 
 export interface ProviderAdapterTurnInput {
   readonly agentFeedback?: AgentFeedbackMode;
+  /** Fork: compiled global agent instructions for this thread/turn. */
+  readonly globalAgentInstructions?: CompiledGlobalAgentInstructions;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;
   readonly runId: RunId;

@@ -100,6 +100,8 @@ import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import { forkAgentFeedbackMode } from "../feedback/ForkAgentFeedbackPolicy.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
+import * as GlobalAgentInstructionsHandlers from "./toolkits/globalAgentInstructions/handlers.ts";
+import { GlobalAgentInstructionsToolkit } from "./toolkits/globalAgentInstructions/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
@@ -1763,6 +1765,11 @@ const layerEnvironmentToolkit = servedToolkitRegistration(
   EnvironmentHandlers.layer,
 ).pipe(Layer.provide(ThreadCommandExecutor.layer));
 
+const layerGlobalAgentInstructionsToolkit = servedToolkitRegistration(
+  GlobalAgentInstructionsToolkit,
+  GlobalAgentInstructionsHandlers.layer,
+);
+
 const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
   Layer.provide(ThreadCommandExecutor.layer),
 );
@@ -1871,6 +1878,7 @@ const layerOrchestratorTools = Layer.mergeAll(
   layerProjectRegistration,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
+  layerGlobalAgentInstructionsToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerWorktreeToolkitRegistration,

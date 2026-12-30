@@ -21,6 +21,11 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import type { OrchestrationV2GlobalRuleProvenance } from "@t3tools/contracts/globalAgentInstructions";
+import {
+  EMPTY_COMPILED_GLOBAL_AGENT_INSTRUCTIONS,
+  type CompiledGlobalAgentInstructions,
+} from "@t3tools/provider-core/server/globalAgentInstructions";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -213,6 +218,7 @@ interface ActiveTurn {
   };
   readonly startedAt: DateTime.Utc;
   readonly completed: Deferred.Deferred<void>;
+  readonly globalRuleProvenance?: OrchestrationV2GlobalRuleProvenance | undefined;
   /** Done once Copilot reads the prompt; earlier output belongs to work it had already begun. */
   prompted: boolean;
   readonly compacting: boolean;
@@ -272,6 +278,7 @@ interface ThreadState {
   session: CopilotSessionHandle | null;
   sessionKey: symbol;
   configKey: string;
+  activeGlobalRules?: CompiledGlobalAgentInstructions | undefined;
   rules: CopilotUserSettings["rules"];
   companyModel: CompanyModelSettings | undefined;
   /** The session's Auto tier is the user's choice, which Copilot keeps until told otherwise. */
@@ -776,6 +783,9 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             status,
             startedAt: turn.startedAt,
             completedAt: settled ? now : null,
+            ...(turn.globalRuleProvenance === undefined
+              ? {}
+              : { globalRuleProvenance: turn.globalRuleProvenance }),
             ...(state.context === undefined
               ? {}
               : { tokenUsage: { ...state.context, updatedAt: DateTime.formatIso(now) } }),
@@ -2292,6 +2302,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         state: ThreadState,
         selection: ModelSelection,
         policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+        globalRules: CompiledGlobalAgentInstructions | undefined = state.activeGlobalRules,
       ) {
         state.policy = policy;
         const threadCwd = policy.cwd ?? cwd;
@@ -2303,6 +2314,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           Effect.map((settings) => settings.agentFeedback.mode),
           Effect.orElseSucceed(() => "off" as const),
         );
+        const effectiveGlobalRules = globalRules ?? EMPTY_COMPILED_GLOBAL_AGENT_INSTRUCTIONS;
         const config: SessionConfig = {
           cwd: threadCwd,
           trusted: policy.runtimeMode === "full-access",
@@ -2323,6 +2335,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               agentFeedback: mcp === undefined ? "off" : agentFeedback,
               runtimePolicy: policy,
             }),
+            effectiveGlobalRules.rendered.length > 0 ? effectiveGlobalRules.rendered : undefined,
           ]
             .filter((part) => part !== undefined)
             .join("\n\n"),
@@ -2414,6 +2427,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           );
         }
         state.session = session;
+        state.activeGlobalRules = effectiveGlobalRules;
         state.choseTier ||= copilotAutoTier(selection) !== undefined;
         state.configKey = configKey;
         state.applied = {
@@ -2667,7 +2681,30 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             reason: "init_suppress_attachments",
           });
         }
-        const session = yield* load(state, turnInput.modelSelection, turnInput.runtimePolicy);
+        const previousSession = state.session;
+        const session = yield* load(
+          state,
+          turnInput.modelSelection,
+          turnInput.runtimePolicy,
+          turnInput.globalAgentInstructions,
+        );
+        const activeGlobalRules =
+          state.activeGlobalRules ?? EMPTY_COMPILED_GLOBAL_AGENT_INSTRUCTIONS;
+        const requestedGlobalRules = turnInput.globalAgentInstructions;
+        const globalRuleProvenance: OrchestrationV2GlobalRuleProvenance | undefined =
+          requestedGlobalRules === undefined
+            ? undefined
+            : {
+                bundleDigest: activeGlobalRules.bundleDigest,
+                delivery:
+                  compacting || suppressInit
+                    ? "skipped_command"
+                    : activeGlobalRules.bundleDigest !== requestedGlobalRules.bundleDigest
+                      ? "deferred_reload"
+                      : session === previousSession
+                        ? "inherited_session"
+                        : "injected",
+              };
         yield* applySettings(state, session, turnInput.modelSelection, turnInput.runtimePolicy);
         const prompt =
           adopts || compacting || suppressInit
@@ -2708,6 +2745,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           },
           startedAt: yield* DateTime.now,
           completed: yield* Deferred.make<void>(),
+          ...(globalRuleProvenance === undefined ? {} : { globalRuleProvenance }),
           prompted: false,
           compacting,
           unreadSteers: new Set(),
@@ -2924,7 +2962,12 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             ) {
               const state = yield* register(existingProviderThread, threadInput.threadId, true);
               yield* permit.withPermit(
-                load(state, threadInput.modelSelection, threadInput.runtimePolicy),
+                load(
+                  state,
+                  threadInput.modelSelection,
+                  threadInput.runtimePolicy,
+                  threadInput.globalAgentInstructions,
+                ),
               );
               return yield* opened(state);
             }

@@ -346,6 +346,8 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
+import * as GlobalAgentInstructionsService from "./globalAgentInstructions/GlobalAgentInstructionsService.ts";
+import * as GlobalAgentRuleAnalyticsService from "./globalAgentInstructions/GlobalAgentRuleAnalyticsService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -2316,6 +2318,11 @@ export const layerServerConfigWsRpc = (options: {
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const canManageProviders = currentSession.scopes.includes(AuthProvidersManageScope);
+      const effectiveSettingsClient: ServerSettings.SettingsClient = {
+        ...settingsClient,
+        includeGlobalRuleSignals:
+          canManageProviders && currentSession.scopes.includes(AuthSettingsWriteScope),
+      };
       const withMcpFailures = (
         providers: ReadonlyArray<ServerProvider>,
         failures: Effect.Success<typeof mcpSessions.startupFailures>,
@@ -2382,7 +2389,7 @@ export const layerServerConfigWsRpc = (options: {
           : commandProviders;
         const settings = ServerSettings.redactServerSettingsForClient(
           currentSettings,
-          settingsClient,
+          effectiveSettingsClient,
         );
         const discovery = yield* resolveOpenDiscoveryForConfig({
           editors: loadOptions.deferOpenDiscovery
@@ -2494,7 +2501,7 @@ export const layerServerConfigWsRpc = (options: {
           }),
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>
-            ServerSettings.redactServerSettingsForClient(settings, settingsClient),
+            ServerSettings.redactServerSettingsForClient(settings, effectiveSettingsClient),
           ),
         [WS_METHODS.serverSetTelemetryTier]: (input) => analytics.setTier(input),
         [WS_METHODS.serverUpdateSettings]:
@@ -2514,7 +2521,10 @@ export const layerServerConfigWsRpc = (options: {
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-            const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
+            const redacted = ServerSettings.redactServerSettingsForClient(
+              settings,
+              effectiveSettingsClient,
+            );
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
               ? { ...redacted, sparseWire: true as const }
@@ -2829,7 +2839,7 @@ export const layerServerConfigWsRpc = (options: {
                   payload: {
                     settings: ServerSettings.redactServerSettingsForClient(
                       settings,
-                      settingsClient,
+                      effectiveSettingsClient,
                     ),
                     ...extra,
                   },
@@ -3516,6 +3526,10 @@ const layerWsRpc = (
               );
         const usage = yield* UsageService.UsageService;
         const wrapped = yield* WrappedService.WrappedService;
+        const globalAgentInstructions =
+          yield* GlobalAgentInstructionsService.GlobalAgentInstructionsService;
+        const globalAgentRuleAnalytics =
+          yield* GlobalAgentRuleAnalyticsService.GlobalAgentRuleAnalyticsService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -4139,6 +4153,16 @@ const layerWsRpc = (
               Effect.map((file) => ({ file })),
             ),
           [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+          [WS_METHODS.globalAgentInstructionsUpsertRule]: (input) =>
+            globalAgentInstructions.upsertRule(input),
+          [WS_METHODS.globalAgentInstructionsDeleteRule]: (input) =>
+            globalAgentInstructions.deleteRule(input),
+          [WS_METHODS.globalAgentInstructionsSetRuleEnabled]: (input) =>
+            globalAgentInstructions.setRuleEnabled(input),
+          [WS_METHODS.globalAgentInstructionsGetAnalytics]: (input) =>
+            globalAgentRuleAnalytics.query(input),
+          [WS_METHODS.globalAgentInstructionsCheckNativeOverlap]: () =>
+            globalAgentInstructions.checkNativeOverlap,
           [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),

@@ -440,6 +440,14 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Read", "Reading", "Read", "environment preferences"],
     "environment-read",
   ),
+  t3_global_instructions_read: tool(
+    ["Read", "Reading", "Read", "global agent instructions"],
+    "environment-read",
+  ),
+  t3_global_instructions_analytics: tool(
+    ["Read", "Reading", "Read", "global rule analytics"],
+    "environment-read",
+  ),
   t3_thread_handoff: tool(
     ["Ask", "Asking", "Asked", "to move this thread to another environment"],
     "thread-update",

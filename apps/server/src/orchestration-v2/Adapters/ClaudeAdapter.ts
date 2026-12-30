@@ -285,6 +285,11 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  EMPTY_COMPILED_GLOBAL_AGENT_INSTRUCTIONS,
+  type CompiledGlobalAgentInstructions,
+} from "@t3tools/provider-core/server/globalAgentInstructions";
+import type { OrchestrationV2GlobalRuleProvenance } from "@t3tools/contracts/globalAgentInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   extractStreamedToolField,
@@ -3129,6 +3134,7 @@ export function makeClaudeQueryOptions(input: {
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly agentFeedback?: AgentFeedbackMode;
+  readonly globalAgentInstructions?: CompiledGlobalAgentInstructions;
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
   /** The thread's T3 MCP session holds the `device` capability. */
@@ -3249,6 +3255,10 @@ export function makeClaudeQueryOptions(input: {
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const allScopeGlobalRules = input.globalAgentInstructions?.allScopeRendered ?? "";
+  const activeGlobalRules = input.globalAgentInstructions?.rendered ?? "";
+  const hasSubagentStartInstructions =
+    deviceInstructions || browserInstructions || allScopeGlobalRules.length > 0;
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
@@ -3319,13 +3329,14 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
+        ...(activeGlobalRules.length > 0 ? [activeGlobalRules] : []),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || browserInstructions || input.onStop !== undefined
+    ...(hasSubagentStartInstructions || input.onStop !== undefined
       ? {
           hooks: {
-            ...(deviceInstructions || browserInstructions
+            ...(hasSubagentStartInstructions
               ? {
                   SubagentStart: [
                     {
@@ -3336,6 +3347,7 @@ export function makeClaudeQueryOptions(input: {
                             ...(deviceInstructions
                               ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH]
                               : []),
+                            ...(allScopeGlobalRules.length > 0 ? [allScopeGlobalRules] : []),
                           ].join("\n\n"),
                         ),
                       ],
@@ -3419,6 +3431,8 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_thread_search",
   "mcp__t3-code-preview__t3_preview_list",
   "mcp__t3-code__t3_environment_read",
+  "mcp__t3-code__t3_global_instructions_read",
+  "mcp__t3-code__t3_global_instructions_analytics",
   "mcp__t3-code__t3_environment_links",
   "mcp__t3-code__t3_mcp_servers_read",
   "mcp__t3-code__t3_theme_read",
@@ -4802,9 +4816,12 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
+  /** Fork: bundle digest baked into this query's systemPrompt + SubagentStart hook. */
+  globalRulesDigest?: string,
 ): string {
   return JSON.stringify({
     workspace,
+    ...(globalRulesDigest === undefined ? {} : { globalRulesDigest }),
     environment: mcpOverrides.environmentKey ?? "[]",
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
@@ -6502,6 +6519,7 @@ interface ActiveClaudeTurnContext {
   // A background subagent reported and no request has carried that yet. Claude wakes up for it.
   owesSubagentWake?: boolean;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
+  globalRuleProvenance?: OrchestrationV2GlobalRuleProvenance;
   input: ProviderAdapter.ProviderAdapterTurnInput;
   // Loaded at turn start; a catalog refresh applies from the next turn.
   readonly modelCatalog: ClaudeModelCatalog;
@@ -6707,8 +6725,9 @@ interface ClaudeLiveQueryContext {
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
-  /** Leaves out what may change without ending background work: folders and renewed tokens. */
+  /** Leaves out what may change without ending background work: folders, renewed tokens, and global rule edits. */
   readonly backgroundWorkPolicyKey: string;
+  readonly activeGlobalRules: CompiledGlobalAgentInstructions;
   readonly mcpToolsFingerprint: string | undefined;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
@@ -9471,6 +9490,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ...(input.context.executedModel === undefined
             ? {}
             : { model: input.context.executedModel }),
+          ...(input.context.globalRuleProvenance === undefined
+            ? {}
+            : { globalRuleProvenance: input.context.globalRuleProvenance }),
         });
 
         const buildToolCallArtifacts = (input: {
@@ -17155,10 +17177,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
             turnInput.runtimePolicy,
           );
+          const requestedGlobalRules =
+            turnInput.globalAgentInstructions ?? EMPTY_COMPILED_GLOBAL_AGENT_INSTRUCTIONS;
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
+            `${requestedGlobalRules.bundleDigest}:${requestedGlobalRules.allScopeBundleDigest}`,
           );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
             ...mcpOverrides,
@@ -17192,8 +17217,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return existing;
           }
-          // A changed folder list or a renewed token alone must not end background work, including a
-          // finished task whose notification has not arrived yet; a later process picks them up.
+          // A changed folder list, renewed token, or edited global rule must not end background
+          // work, scheduled wakeups, session crons, active goals, or listening servers.
           const queryPolicyKey =
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
@@ -17202,7 +17227,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             existing.backgroundWorkPolicyKey === backgroundWorkPolicyKey &&
             ((yield* liveProcessRunsBackgroundWork(existing)) ||
               openAppToolCalls.size > 0 ||
-              (yield* owedWakeTasksForNativeThread(nativeThreadId)).length > 0)
+              (yield* holdsScheduledWork(nativeThreadId)) ||
+              (yield* existing.query.hasListeningServer) ||
+              goalsByNativeThread.get(nativeThreadId)?.status === "active")
               ? existing.queryPolicyKey
               : openedQueryPolicyKey;
           const promptSuggestionsSetting = yield* promptSuggestionsEnabled;
@@ -17222,6 +17249,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               (yield* liveProcessRunsBackgroundWork(existing)) ||
               openAppToolCalls.size > 0 ||
               scheduledWakeupsByNativeThread.has(nativeThreadId) ||
+              (yield* holdsScheduledWork(nativeThreadId)) ||
+              (yield* existing.query.hasListeningServer) ||
+              goalsByNativeThread.get(nativeThreadId)?.status === "active" ||
               (yield* holdsBufferedWake(
                 nativeThreadId,
                 (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [],
@@ -17437,6 +17467,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           );
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
+            globalAgentInstructions: requestedGlobalRules,
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,
@@ -17587,6 +17618,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             backgroundWorkPolicyKey,
+            activeGlobalRules: requestedGlobalRules,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
             selection: compiledSelection,
             pendingSelection: undefined,
@@ -18026,6 +18058,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
                       Effect.provideService(Path.Path, path),
                     );
+            const previousQuerySession = yield* Ref.get(queryContext);
             const [querySession] = yield* Effect.all(
               [
                 openQuery(turnInput, nativeThreadId, queryPolicy),
@@ -18033,6 +18066,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ],
               { concurrency: "unbounded" },
             );
+            const requestedGlobalRules = turnInput.globalAgentInstructions;
+            const globalRuleProvenance: OrchestrationV2GlobalRuleProvenance | undefined =
+              requestedGlobalRules === undefined
+                ? undefined
+                : {
+                    bundleDigest: querySession.activeGlobalRules.bundleDigest,
+                    delivery:
+                      querySession.activeGlobalRules.bundleDigest !==
+                      requestedGlobalRules.bundleDigest
+                        ? "deferred_reload"
+                        : querySession === previousQuerySession
+                          ? "inherited_session"
+                          : "injected",
+                  };
             yield* applySessionTitle(
               querySession.query,
               querySession.nativeThreadId,
@@ -18058,6 +18105,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               autoCompactWindow,
               canPrepareCompaction: yield* Deferred.make<boolean>(),
               queryPolicy: querySession.queryPolicy,
+              ...(globalRuleProvenance === undefined ? {} : { globalRuleProvenance }),
               nativeThreadId: querySession.nativeThreadId,
               nativeTurnId,
               nativeMessageCursor: null,

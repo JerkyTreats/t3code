@@ -7,6 +7,7 @@ import {
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -711,8 +712,28 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
 
+  const readGlobalInstructions = (): string => {
+    const globalInstructionsPath = env(piMcpConfig.GLOBAL_INSTRUCTIONS_PATH_ENV);
+    if (!globalInstructionsPath) return "";
+    try {
+      return NodeFS.readFileSync(globalInstructionsPath, "utf8").trim();
+    } catch {
+      return "";
+    }
+  };
+
   const servers = mcpServers();
-  if (servers.length === 0) return;
+  if (servers.length === 0) {
+    // Fork: global agent instructions still apply when no MCP servers are configured.
+    pi.on("before_agent_start", (event) => {
+      const globalInstructions = readGlobalInstructions();
+      if (globalInstructions.length === 0) return;
+      return {
+        systemPrompt: event.systemPrompt + "\n\n" + globalInstructions,
+      };
+    });
+    return;
+  }
 
   // Tool exposure arrived with registerMcpServer in Pi 0.99. Keep the HTTP
   // bridge as the credential owner: mcp.json overrides native registrations.
@@ -949,15 +970,28 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
-    if (!servers.some((server) => server.name === "t3-code")) return undefined;
-    const orchestration = pi.getActiveTools().includes("subagent")
-      ? piMcpConfig.ORCHESTRATION_INSTRUCTIONS
-      : piMcpConfig.DELEGATE_ONLY_INSTRUCTIONS;
-    const instructions =
-      orchestration +
-      "\n\n" +
-      piMcpConfig.PULL_REQUEST_LINKING_INSTRUCTIONS +
-      (env(piMcpConfig.BROWSER_TOOLS_ENV) === "1" ? "\n\n" + piMcpConfig.BROWSER_INSTRUCTIONS : "");
+    // Fork: global agent instructions apply even when the `t3-code` MCP server is absent.
+    const globalInstructionsPath = env(piMcpConfig.GLOBAL_INSTRUCTIONS_PATH_ENV);
+    let globalInstructions = "";
+    if (globalInstructionsPath) {
+      try {
+        globalInstructions = NodeFS.readFileSync(globalInstructionsPath, "utf8").trim();
+      } catch {
+        globalInstructions = "";
+      }
+    }
+    const hasT3Server = servers.some((server) => server.name === "t3-code");
+    const instructions = hasT3Server
+      ? (pi.getActiveTools().includes("subagent")
+          ? piMcpConfig.ORCHESTRATION_INSTRUCTIONS
+          : piMcpConfig.DELEGATE_ONLY_INSTRUCTIONS) +
+        "\n\n" +
+        piMcpConfig.PULL_REQUEST_LINKING_INSTRUCTIONS +
+        (env(piMcpConfig.BROWSER_TOOLS_ENV) === "1"
+          ? "\n\n" + piMcpConfig.BROWSER_INSTRUCTIONS
+          : "")
+      : "";
+    if (!instructions && !globalInstructions) return undefined;
     const sections = event.systemPromptOptions?.sections;
     if (
       sections &&
@@ -965,9 +999,11 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       event.systemPromptOptions?.forceSystemPrompt === undefined
     ) {
       // A full prompt override bypasses Pi's later section rendering.
-      sections.t3_code_orchestration = instructions;
+      if (instructions) sections.t3_code_orchestration = instructions;
+      if (globalInstructions) sections.t3_code_global_instructions = globalInstructions;
       return undefined;
     }
-    return { systemPrompt: event.systemPrompt + "\n\n" + instructions };
+    const combined = [instructions, globalInstructions].filter(Boolean).join("\n\n");
+    return { systemPrompt: event.systemPrompt + "\n\n" + combined };
   });
 }

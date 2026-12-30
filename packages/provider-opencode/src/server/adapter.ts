@@ -453,6 +453,7 @@ interface ActiveOpenCodeTurn {
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   readonly agentFeedback: AgentFeedbackMode;
+  readonly globalAgentInstructions?: ProviderAdapter.ProviderAdapterTurnInput["globalAgentInstructions"];
   readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
   readonly providerThreadId: OrchestrationV2ProviderTurn["providerThreadId"];
   readonly runOrdinal: number;
@@ -581,6 +582,7 @@ interface OpenCodeWake {
 interface OpenCodeThreadState {
   readonly nativeSessionId: string;
   compactionModel?: string;
+  lastDeliveredGlobalRulesDigest?: string;
   providerThread: OrchestrationV2ProviderThread;
   appThread: OrchestrationV2AppThread | null;
   activeTurn: ActiveOpenCodeTurn | null;
@@ -3036,6 +3038,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             modelSelection: state.appThread.modelSelection,
             runtimePolicy: state.parentSubagent.parentTurn.runtimePolicy,
             agentFeedback: state.parentSubagent.parentTurn.agentFeedback,
+            ...(state.parentSubagent.parentTurn.globalAgentInstructions === undefined
+              ? {}
+              : {
+                  globalAgentInstructions: state.parentSubagent.parentTurn.globalAgentInstructions,
+                }),
             providerTurnId,
             providerThreadId: providerTurn.providerThreadId,
             runOrdinal: state.parentSubagent.parentTurn.runOrdinal,
@@ -4102,6 +4109,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
               runtimePolicy: turn.runtimePolicy,
             }),
+            turn.isRoot
+              ? turn.globalAgentInstructions?.rendered
+              : turn.globalAgentInstructions?.allScopeRendered,
           ]
             .filter(Boolean)
             .join("\n\n");
@@ -4120,7 +4130,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           {
             onPromptOffer = Effect.void,
             bareCommand,
-          }: Pick<ProviderAdapter.ProviderAdapterTurnInput, "onPromptOffer" | "bareCommand"> = {},
+            isSteer = false,
+          }: Pick<ProviderAdapter.ProviderAdapterTurnInput, "onPromptOffer" | "bareCommand"> & {
+            readonly isSteer?: boolean;
+          } = {},
         ) {
           const sendIfLive =
             <A>(send: (signal: AbortSignal) => Promise<A>) =>
@@ -4181,9 +4194,35 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           }
           if (bareCommand === undefined) {
             yield* onPromptOffer;
+            // Only downgrade opening commands; steering commands must not erase opening injection (R2-10).
+            if (
+              !isSteer &&
+              turnIsLive(state, turn) &&
+              turn.providerTurn.globalRuleProvenance !== undefined
+            ) {
+              turn.providerTurn = {
+                ...turn.providerTurn,
+                globalRuleProvenance: {
+                  ...turn.providerTurn.globalRuleProvenance,
+                  delivery: "skipped_command",
+                },
+              };
+              yield* emitProviderTurn(state, turn, "running", null);
+            }
           } else {
             if (!turnIsLive(state, turn)) return;
-            turn.providerTurn = { ...turn.providerTurn, contextDeferred: true };
+            turn.providerTurn = {
+              ...turn.providerTurn,
+              contextDeferred: true,
+              ...(!isSteer && turn.providerTurn.globalRuleProvenance !== undefined
+                ? {
+                    globalRuleProvenance: {
+                      ...turn.providerTurn.globalRuleProvenance,
+                      delivery: "skipped_command",
+                    },
+                  }
+                : {}),
+            };
             yield* emitProviderTurn(state, turn, "running", null);
             yield* bareCommand.onSend;
           }
@@ -5039,6 +5078,35 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 driver: OPENCODE_PROVIDER,
                 nativeTurnId: syntheticNativeTurnId,
               });
+              // Track delivered digest on opening non-compaction/non-continuation turns;
+              // continuations inherit only the previously delivered digest (R2-6).
+              if (
+                !isCompaction &&
+                !continuation &&
+                turnInput.globalAgentInstructions !== undefined
+              ) {
+                state.lastDeliveredGlobalRulesDigest =
+                  turnInput.globalAgentInstructions.bundleDigest;
+              }
+              const openCodeProvenance =
+                turnInput.globalAgentInstructions === undefined
+                  ? undefined
+                  : isCompaction
+                    ? {
+                        bundleDigest: turnInput.globalAgentInstructions.bundleDigest,
+                        delivery: "skipped_command" as const,
+                      }
+                    : continuation
+                      ? state.lastDeliveredGlobalRulesDigest === undefined
+                        ? undefined
+                        : {
+                            bundleDigest: state.lastDeliveredGlobalRulesDigest,
+                            delivery: "inherited_session" as const,
+                          }
+                      : {
+                          bundleDigest: turnInput.globalAgentInstructions.bundleDigest,
+                          delivery: "injected" as const,
+                        };
               const providerTurn: OrchestrationV2ProviderTurn = {
                 id: providerTurnId,
                 providerThreadId: turnInput.providerThread.id,
@@ -5049,6 +5117,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 status: "running",
                 startedAt,
                 completedAt: null,
+                ...(openCodeProvenance === undefined
+                  ? {}
+                  : { globalRuleProvenance: openCodeProvenance }),
               };
               const admissionMessageId = continuation
                 ? null
@@ -5062,6 +5133,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 modelSelection: turnInput.modelSelection,
                 runtimePolicy: turnInput.runtimePolicy,
                 agentFeedback: turnInput.agentFeedback ?? "off",
+                ...(turnInput.globalAgentInstructions === undefined
+                  ? {}
+                  : { globalAgentInstructions: turnInput.globalAgentInstructions }),
                 providerTurnId,
                 providerThreadId: turnInput.providerThread.id,
                 runOrdinal: turnInput.runOrdinal,
@@ -5391,6 +5465,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 admissionAbortController!,
                 steerInput.message.text,
                 steerInput.appContext,
+                { isSteer: true },
               ).pipe(
                 Effect.tapError((error) => {
                   if (!promptAdmissionIsCurrent(state, turn, generation)) return Effect.void;

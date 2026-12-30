@@ -269,6 +269,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
       let thread: OrchestrationV2ProviderThread | undefined;
       let hasT3Mcp = false;
       let hasBrowserTools = false;
+      let deliveredGlobalRulesDigest: string | undefined;
       let active: ActiveTurn | undefined;
       let lastProviderTurn: OrchestrationV2ProviderTurn | undefined;
       let latestSubscriptionUsage: MuseSubscriptionUsage | undefined;
@@ -1454,9 +1455,14 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
             turn.dirty.delete(item.itemId);
             yield* publishItem(turn, item);
             if (turn.compact && item.kind === "compaction" && item.status !== "inProgress") {
+              const compactionSucceeded =
+                item.status === "completed" && (!item.outcome || item.outcome === "compacted");
+              if (compactionSucceeded) {
+                deliveredGlobalRulesDigest = undefined;
+              }
               yield* finish(
                 turn,
-                item.status === "completed" && (!item.outcome || item.outcome === "compacted")
+                compactionSucceeded
                   ? "completed"
                   : item.status === "cancelled"
                     ? "cancelled"
@@ -2110,6 +2116,28 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         }
         const nativeId = adopted?.nativeId ?? host.connection.mintCommandId();
         const startedAt = yield* DateTime.now;
+        const requestedGlobalRules = turnInput.globalAgentInstructions;
+        const sendGlobalRules =
+          !compact &&
+          !continuation &&
+          requestedGlobalRules !== undefined &&
+          requestedGlobalRules.rendered.length > 0 &&
+          deliveredGlobalRulesDigest !== requestedGlobalRules.bundleDigest;
+        // Never attribute newly edited rules to a continuation whose prior delivered digest was cleared (R2-9).
+        const globalRuleProvenance =
+          requestedGlobalRules === undefined ||
+          (continuation && deliveredGlobalRulesDigest === undefined)
+            ? undefined
+            : {
+                bundleDigest: continuation
+                  ? deliveredGlobalRulesDigest!
+                  : requestedGlobalRules.bundleDigest,
+                delivery: compact
+                  ? ("skipped_command" as const)
+                  : sendGlobalRules
+                    ? ("injected" as const)
+                    : ("inherited_session" as const),
+              };
         const providerTurn: OrchestrationV2ProviderTurn = {
           id: idAllocator.derive.providerTurn({
             driver: MUSE_PROVIDER,
@@ -2128,6 +2156,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
           ...(session.model && session.model !== MUSE_DEFAULT_MODEL
             ? { model: session.model }
             : {}),
+          ...(globalRuleProvenance === undefined ? {} : { globalRuleProvenance }),
         };
         const turn: ActiveTurn = {
           input: turnInput,
@@ -2207,7 +2236,10 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                         reasoningEffort: effort,
                         runtimePolicy: turnInput.runtimePolicy,
                       }) +
-                      (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : ""),
+                      (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
+                      (sendGlobalRules && requestedGlobalRules !== undefined
+                        ? `\n\n${requestedGlobalRules.rendered}`
+                        : ""),
                   },
                   ...parts,
                 ],
@@ -2226,6 +2258,12 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                 failHost(new Error("Muse admitted an unowned turn")),
               );
               return yield* protocolError("Muse admitted the turn under an unexpected identity");
+            }
+            if (
+              requestedGlobalRules !== undefined &&
+              (sendGlobalRules || requestedGlobalRules.rendered.length === 0)
+            ) {
+              deliveredGlobalRulesDigest = requestedGlobalRules.bundleDigest;
             }
           }
         }).pipe(
