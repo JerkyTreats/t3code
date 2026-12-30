@@ -218,6 +218,14 @@ upstream substrate. They do not select portal authority. Legacy access HTTP inve
 and pairing-change streams remain absent. Private operator CLI listing and internal session
 revocation events remain generic auth substrate.
 
+When an operator revokes a Connect session, [EnvironmentAuth](../apps/server/src/auth/EnvironmentAuth.ts)
+serializes revocation with renewal in that server process. [AuthSessions](../apps/server/src/persistence/AuthSessions.ts)
+revokes the device's other Connect approvals for that proof key in the same statement, including
+expired tokens eligible for outage renewal. Renewal rechecks the approval and client in the
+transaction that issues the session, so revocation from a separate process also takes effect.
+[Operator tests](../apps/server/src/auth/EnvironmentAuth.test.ts)
+verify that separate pairings, other keys and later sign-ins keep their own authority.
+
 [MCP endpoint admission](../apps/server/src/mcp/McpEndpointAdmission.ts) checks the credential
 source and capability on every request, including DELETE. Each endpoint owns its session
 registry. The ordinary endpoint serves orchestration, workflow, canvas and page state tools.

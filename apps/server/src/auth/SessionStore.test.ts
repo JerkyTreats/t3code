@@ -99,6 +99,7 @@ const repositoryFailure = new PersistenceSqlError({
 
 const layerFailingSessionLookupRepository = Layer.succeed(AuthSessions.AuthSessionRepository, {
   create: () => Effect.void,
+  createFromConnectApproval: () => Effect.fail(repositoryFailure),
   createReplacingActive: () => Effect.succeed([]),
   createIfAbsent: () => Effect.void,
   getById: () => Effect.fail(repositoryFailure),

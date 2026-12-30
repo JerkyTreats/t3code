@@ -90,6 +90,7 @@ export type ListActiveAuthSessionsInput = typeof ListActiveAuthSessionsInput.Typ
 export const RevokeAuthSessionInput = Schema.Struct({
   sessionId: AuthSessionId,
   revokedAt: Schema.DateTimeUtcFromString,
+  connectSubject: Schema.optionalKey(Schema.String),
 });
 export type RevokeAuthSessionInput = typeof RevokeAuthSessionInput.Type;
 
@@ -126,6 +127,10 @@ export class AuthSessionRepository extends Context.Service<
     readonly create: (
       input: CreateAuthSessionInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
+    readonly createFromConnectApproval: (
+      input: CreateAuthSessionInput,
+      previousSessionId: AuthSessionId,
+    ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
     readonly createReplacingActive: (
       input: CreateReplacingActiveAuthSessionInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
@@ -140,7 +145,7 @@ export class AuthSessionRepository extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<AuthSessionRecord>, AuthSessionRepositoryError>;
     readonly revoke: (
       input: RevokeAuthSessionInput,
-    ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
+    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
     /** Moves a live session's expiry; false when it is revoked, expired, missing or past `onlyIfExpiresBy`. */
     readonly extend: (
       input: ExtendAuthSessionInput,
@@ -402,12 +407,26 @@ export const make = Effect.gen(function* () {
   const revokeSessionRows = SqlSchema.findAll({
     Request: RevokeAuthSessionInput,
     Result: Schema.Struct({ sessionId: AuthSessionId }),
-    execute: ({ sessionId, revokedAt }) =>
+    // Only an unrevoked target can revoke its siblings. Retrying after a fresh sign-in is safe.
+    execute: ({ sessionId, revokedAt, connectSubject }) =>
       sql`
         UPDATE auth_sessions
         SET revoked_at = ${revokedAt}
-        WHERE session_id = ${sessionId}
-          AND revoked_at IS NULL
+        WHERE revoked_at IS NULL AND session_id IN (
+          SELECT ${sessionId}
+          UNION ALL
+          SELECT sibling.session_id
+          FROM auth_sessions AS target
+          JOIN auth_sessions AS sibling
+            ON sibling.proof_key_thumbprint = target.proof_key_thumbprint
+           AND sibling.subject = target.subject
+           AND sibling.method = target.method
+          WHERE target.session_id = ${sessionId}
+            AND target.revoked_at IS NULL
+            AND target.subject = ${connectSubject ?? null}
+            AND target.method = 'dpop-access-token'
+            AND sibling.revoked_at IS NULL
+        )
         RETURNING session_id AS "sessionId"
       `,
   });
@@ -475,6 +494,41 @@ export const make = Effect.gen(function* () {
         ),
       ),
     );
+
+  const createFromConnectApproval: AuthSessionRepository["Service"]["createFromConnectApproval"] = (
+    input,
+    previousSessionId,
+  ) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          // The operator can revoke from another process. Check on the writer before either
+          // insert, including when the approved token has expired during a relay outage.
+          const rows = yield* sql`
+            SELECT 1 FROM auth_sessions
+            INNER JOIN auth_clients USING (client_id)
+            WHERE session_id = ${previousSessionId}
+              AND subject = ${input.subject}
+              AND method = 'dpop-access-token'
+              AND proof_key_thumbprint = ${input.proofKeyThumbprint ?? null}
+              AND revoked_at IS NULL
+              AND disabled_at IS NULL
+              AND deleted_at IS NULL
+          `;
+          if (rows.length === 0) return false;
+          yield* createSessionRow(input);
+          return true;
+        }),
+      )
+      .pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthSessionRepository.createFromConnectApproval:query",
+            "AuthSessionRepository.createFromConnectApproval:encodeRequest",
+            { sessionId: previousSessionId },
+          ),
+        ),
+      );
 
   const createReplacingActive: AuthSessionRepository["Service"]["createReplacingActive"] = (
     input,
@@ -572,7 +626,7 @@ export const make = Effect.gen(function* () {
           { sessionId: input.sessionId },
         ),
       ),
-      Effect.map((rows) => rows.length > 0),
+      Effect.map((rows) => rows.map((row) => row.sessionId)),
     );
 
   const extend: AuthSessionRepository["Service"]["extend"] = (input) =>
@@ -638,6 +692,7 @@ export const make = Effect.gen(function* () {
 
   return {
     create,
+    createFromConnectApproval,
     createReplacingActive,
     createIfAbsent,
     getById,

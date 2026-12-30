@@ -362,6 +362,8 @@ export interface ConnectApproval {
   readonly approvedAt: number;
   /** The account sign-in on that device. */
   readonly signInId: string;
+  /** Present only when renewing from a signed session during a relay outage. */
+  readonly previousSessionId?: AuthSessionId;
 }
 
 export class SessionStore extends Context.Service<
@@ -385,7 +387,10 @@ export class SessionStore extends Context.Service<
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
       readonly renewalWindow?: Duration.Duration;
       readonly connectApproval?: ConnectApproval;
-    }) => Effect.Effect<IssuedSession, SessionCredentialInternalError>;
+    }) => Effect.Effect<
+      IssuedSession,
+      SessionCredentialInternalError | SessionTokenNotRenewableError
+    >;
     readonly assertClientAdmission: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<void, SessionCredentialError>;
@@ -459,6 +464,8 @@ export class SessionStore extends Context.Service<
     ) => Effect.Effect<void, SessionCredentialVerificationError>;
     readonly revoke: (
       sessionId: AuthSessionId,
+      /** Include expired and live Connect sessions for the target's key on operator revocation. */
+      options?: { readonly connectSubject: string },
     ) => Effect.Effect<boolean, SessionCredentialInternalError>;
     readonly revokeAllExcept: (
       sessionId: AuthSessionId,
@@ -789,17 +796,31 @@ export const make = Effect.gen(function* () {
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
-      const replacedSessionIds = yield* (
-        input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
-          ? authSessions.createReplacingActive({
-              session: sessionRecord,
-              revokedAt: issuedAt,
-              ...(input.replaceSessionId !== undefined
-                ? { replaceSessionId: input.replaceSessionId }
-                : {}),
-            })
-          : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
-      ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
+      const mapIssueError = Effect.mapError(
+        (cause: unknown) => new SessionCredentialIssueError({ sessionId, cause }),
+      );
+      const previousSessionId = input?.connectApproval?.previousSessionId;
+      let replacedSessionIds: ReadonlyArray<AuthSessionId> = [];
+      if (previousSessionId !== undefined) {
+        const created = yield* authSessions
+          .createFromConnectApproval(sessionRecord, previousSessionId)
+          .pipe(mapIssueError);
+        if (!created) {
+          return yield* new SessionTokenNotRenewableError({ sessionId: previousSessionId });
+        }
+      } else if (input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod) {
+        replacedSessionIds = yield* authSessions
+          .createReplacingActive({
+            session: sessionRecord,
+            revokedAt: issuedAt,
+            ...(input.replaceSessionId !== undefined
+              ? { replaceSessionId: input.replaceSessionId }
+              : {}),
+          })
+          .pipe(mapIssueError);
+      } else {
+        yield* authSessions.create(sessionRecord).pipe(mapIssueError);
+      }
       if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
       if (replacedSessionIds.length > 0) {
         yield* Ref.update(connectedSessionsRef, (current) => {
@@ -1009,7 +1030,7 @@ export const make = Effect.gen(function* () {
       claims,
       Option.getOrUndefined(row),
     );
-    return { approvedAt: cap.at, signInId: cap.sid, scopes: state.scopes };
+    return { approvedAt: cap.at, signInId: cap.sid, scopes: state.scopes, previousSessionId: sid };
   });
 
   const renew: SessionStore["Service"]["renew"] = Effect.fn("SessionStore.renew")(
@@ -1239,24 +1260,24 @@ export const make = Effect.gen(function* () {
     Effect.mapError((cause) => new ActiveSessionsListError({ cause })),
   );
 
+  const publishRevocations = Effect.fnUntraced(function* (ids: ReadonlyArray<AuthSessionId>) {
+    if (ids.length === 0) return;
+    yield* Ref.update(connectedSessionsRef, (current) => {
+      const next = new Map(current);
+      for (const sessionId of ids) next.delete(sessionId);
+      return next;
+    });
+    yield* Effect.forEach(ids, emitRemoved, { discard: true });
+  });
+
   const revoke: SessionStore["Service"]["revoke"] = Effect.fn("SessionStore.revoke")(
-    function* (sessionId) {
+    function* (sessionId, options) {
       const revokedAt = yield* DateTime.now;
-      const revoked = yield* authSessions
-        .revoke({
-          sessionId,
-          revokedAt,
-        })
+      const revokedSessionIds = yield* authSessions
+        .revoke({ ...options, sessionId, revokedAt })
         .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
-      if (revoked) {
-        yield* Ref.update(connectedSessionsRef, (current) => {
-          const next = new Map(current);
-          next.delete(sessionId);
-          return next;
-        });
-        yield* emitRemoved(sessionId);
-      }
-      return revoked;
+      yield* publishRevocations(revokedSessionIds);
+      return revokedSessionIds.length > 0;
     },
   );
 
@@ -1272,12 +1293,7 @@ export const make = Effect.gen(function* () {
     const revokedSessionIds = yield* authSessions
       .revokeByProofKey({ proofKeyThumbprint, revokedAt })
       .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })));
-    yield* Ref.update(connectedSessionsRef, (current) => {
-      const next = new Map(current);
-      for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
-      return next;
-    });
-    yield* Effect.forEach(revokedSessionIds, emitRemoved, { discard: true });
+    yield* publishRevocations(revokedSessionIds);
     return revokedSessionIds.length;
   });
 

@@ -18,6 +18,8 @@ Offline holding is opt-in and ordered per link.
   relay approval. The host must independently confirm relay failure, a connected tunnel,
   the last unrevoked device session with its proof key and a live Clerk token from the same
   sign-in. Send the plain Clerk token only through the HTTPS tunnel, never via LAN.
+- Revoking a Connect session also revokes the other Connect approvals for that proof key.
+  A separate pairing on the same key keeps its own session.
 - Direct pairing from Connect binds the code to the session key. Remove these routes on
   sign-out or account change. Keep the primary listener loopback. The [private listener](../../apps/server/src/environment/PrivateNetworkListener.ts)
   restricts Linux VMs to tailnet because private networks can include other tenants.

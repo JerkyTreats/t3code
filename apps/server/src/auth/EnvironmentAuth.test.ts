@@ -223,6 +223,107 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect("revoking a Connect session also blocks outage renewal from an older approval", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const key = makeDpopKey().thumbprint;
+        const otherKey = makeDpopKey().thumbprint;
+        const connect = (proofKeyThumbprint: string, previousToken?: string) =>
+          Effect.gen(function* () {
+            const { credential } = yield* auth.issueConnectCredential({
+              proofKeyThumbprint,
+              requireApproval: false,
+            });
+            return yield* auth.exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              requestMetadata,
+              {
+                proofKeyThumbprint,
+                readConnectApproval: previousToken
+                  ? sessions
+                      .readConnectApproval(previousToken, proofKeyThumbprint)
+                      .pipe(Effect.mapError(EnvironmentAuth.toSessionVerificationError))
+                  : Effect.succeed({
+                      approvedAt: (yield* DateTime.now).epochMilliseconds,
+                      signInId: "test-sign-in",
+                    }),
+              },
+            );
+          });
+
+        const first = yield* connect(key);
+        yield* TestClock.adjust("2 hours");
+        const renewed = yield* connect(key, first.access_token);
+        const { sessionId } = yield* sessions.verify(renewed.access_token);
+        const other = yield* connect(otherKey);
+        const pairing = yield* auth.issuePairingCredential({}, key);
+        const paired = yield* auth.exchangeBootstrapCredentialForAccessToken(
+          pairing.credential,
+          undefined,
+          requestMetadata,
+          { proofKeyThumbprint: key },
+        );
+
+        expect(yield* auth.revokeSession(sessionId)).toBe(true);
+        expect(yield* connect(key, first.access_token).pipe(Effect.flip)).toMatchObject({
+          _tag: "ServerAuthInvalidCredentialError",
+          credentialFailureReason: "session_revoked",
+        });
+        expect((yield* sessions.verify(renewed.access_token).pipe(Effect.flip))._tag).toBe(
+          "SessionTokenRevokedError",
+        );
+        yield* connect(otherKey, other.access_token);
+        yield* auth.renewAccessToken(paired.access_token, key, Effect.void);
+
+        const fresh = yield* connect(key);
+        expect(yield* auth.revokeSession(sessionId)).toBe(false);
+        yield* sessions.verify(fresh.access_token);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("rejects renewal when another runtime revokes after the approval read", () =>
+      Effect.gen(function* () {
+        const operator = yield* EnvironmentAuth.EnvironmentAuth;
+        yield* Effect.gen(function* () {
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const proofKeyThumbprint = makeDpopKey().thumbprint;
+          const first = yield* sessions.issue({
+            subject: EnvironmentAuth.CLOUD_CONNECT_SUBJECT,
+            method: "dpop-access-token",
+            proofKeyThumbprint,
+            connectApproval: {
+              approvedAt: (yield* DateTime.now).epochMilliseconds,
+              signInId: "test-sign-in",
+            },
+          });
+          const { credential } = yield* auth.issueConnectCredential({
+            proofKeyThumbprint,
+            requireApproval: false,
+          });
+          const readConnectApproval = Effect.gen(function* () {
+            const approval = yield* sessions
+              .readConnectApproval(first.token, proofKeyThumbprint)
+              .pipe(Effect.mapError(EnvironmentAuth.toSessionVerificationError));
+            expect(yield* operator.revokeSession(first.sessionId)).toBe(true);
+            return approval;
+          });
+          const result = yield* auth
+            .exchangeBootstrapCredentialForAccessToken(credential, undefined, requestMetadata, {
+              proofKeyThumbprint,
+              readConnectApproval,
+            })
+            .pipe(Effect.flip);
+          expect(result._tag).toBe("ServerAuthInvalidCredentialError");
+          expect(yield* auth.listSessions()).toEqual([]);
+        }).pipe(Effect.provide(Layer.fresh(EnvironmentAuth.layerRuntime)));
+      }).pipe(
+        Effect.provide(EnvironmentAuth.layerRuntime.pipe(Layer.provideMerge(layerServerConfig()))),
+      ),
+    );
+
     it.effect("lists each T3 Connect client under the name it sent", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -365,6 +466,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 
         // Inside the renewed window, so only the revocation can refuse it.
         expect(yield* serverAuth.revokeSession(sessionId)).toBe(true);
+        yield* sessions.verify(connected.access_token);
         const links = yield* serverAuth.listPairingLinks();
         expect(
           yield* serverAuth.issuePairingCredential({}, undefined, sessionId).pipe(Effect.flip),

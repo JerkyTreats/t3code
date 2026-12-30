@@ -1247,8 +1247,10 @@ export const make = Effect.gen(function* () {
                   },
                 })
                 .pipe(
-                  Effect.mapError(
-                    (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+                  Effect.mapError((cause) =>
+                    cause._tag === "SessionTokenNotRenewableError"
+                      ? toSessionVerificationError(cause)
+                      : new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
                   ),
                 );
               // A proof-key exchange holds the lock from before it spends its credential.
@@ -1407,7 +1409,7 @@ export const make = Effect.gen(function* () {
     );
 
   const revokeSession: EnvironmentAuth["Service"]["revokeSession"] = (sessionId) =>
-    sessions.revoke(sessionId).pipe(
+    sessions.revoke(sessionId, { connectSubject: CLOUD_CONNECT_SUBJECT }).pipe(
       connectTrustLock.withPermits(1),
       Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
       Effect.withSpan("EnvironmentAuth.revokeSession"),
