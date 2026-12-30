@@ -4,14 +4,14 @@ Change a tarball in this directory through its fork, never with a pnpm patch: `.
 
 ## Changing a fork
 
-The `Fork archives` check in CI accepts an archive only when the fork's own `T3 archive` workflow built and signed it from the fork's T3 branch, so the fork change is reviewed and merged first:
+The [archive verifier](../../../.github/scripts/fork-archives.cjs) checks signatures from the fork's `T3 archive` workflow on its T3 branch. Run it manually with `node .github/scripts/fork-archives.cjs` from the repository root after step 4.
 
 1. Open a pull request on the fork against its T3 branch (named below). Bump the version when the change is one you want to tell apart in the app. Its `T3 archive` check builds an unsigned archive to test with: `gh run download <run id> -R <fork>`.
-2. Open the T3 Code pull request with that archive and link the fork's pull request. Only `Fork archives` fails; that is expected until step 4.
+2. Open the T3 Code pull request with that archive and link the fork's pull request.
 3. Merge the fork's pull request with a merge commit, not a squash.
 4. The branch's `T3 archive` run publishes a signed archive in a `t3-build-<commit>` release. Replace the one from step 1 with it (`gh release download t3-build-<commit> -R <fork>`), keep its file name, and run `vp i`.
 
-A maintainer does steps 3 and 4. To let CI accept another fork, add it to `.github/scripts/fork-archives.cjs`.
+A maintainer does steps 3 and 4. To let the verifier accept another fork, add it to `.github/scripts/fork-archives.cjs`.
 
 ## `react-native-screens`
 

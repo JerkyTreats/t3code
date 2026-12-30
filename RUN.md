@@ -10,8 +10,8 @@ Installation and launch are separate decisions. Installing dependencies does not
 
 ## Requirements
 
-- Node.js `24.13.1`
-- repository-declared pnpm `11.10.0`
+- Node.js `26.15.1`
+- repository-declared pnpm `12.26.0`
 - at least one supported provider installed and authenticated for actual agent use
 
 ## Install Dependencies

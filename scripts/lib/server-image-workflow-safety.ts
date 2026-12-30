@@ -33,7 +33,7 @@ test "$("$pnpm_bin/pnpm" --version)" = "${PNPM_VERSION}"
 const REGISTRY_LAUNCHER_PATTERN = /\b(?:npx|pnpx|bunx)\b|\b(?:pnpm|npm|yarn)\s+(?:dlx|exec)\b/u;
 
 const NODE_BASE =
-  "node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c";
+  "node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214";
 const EXPECTED_JOB_GUARD = [
   "github.repository == 'JerkyTreats/t3code'",
   "github.ref == 'refs/heads/main'",
@@ -55,6 +55,7 @@ const REQUIRED_PUSH_PATHS = [
   "scripts/**",
   "tsconfig.base.json",
   "vite.config.ts",
+  "vite.package.config.ts",
 ] as const;
 
 const REQUIRED_DOCKERIGNORE_ENTRIES = [

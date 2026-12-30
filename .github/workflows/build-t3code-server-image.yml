@@ -20,6 +20,7 @@ on:
       - "scripts/**"
       - "tsconfig.base.json"
       - "vite.config.ts"
+      - "vite.package.config.ts"
 
 permissions:
   contents: read

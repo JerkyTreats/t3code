@@ -79,6 +79,7 @@ it("rejects weakened repository or main-ref authority", () => {
 });
 
 it("rejects alternate triggers and manual publication inputs", () => {
+  assertWorkflowMutationRejected('      - "vite.package.config.ts"\n', "");
   assertWorkflowMutationRejected(
     "on:\n  workflow_dispatch:\n",
     "on:\n  workflow_dispatch:\n  schedule:\n    - cron: '0 0 * * *'\n",
@@ -213,8 +214,8 @@ it("parses Dockerfile instructions so comments cannot satisfy the contract", () 
     replaceFixtureSource(
       fixtureRoot,
       SERVER_IMAGE_DOCKERFILE_PATH,
-      "FROM node:26.14.0-bookworm-slim@sha256:",
-      "# FROM node:26.14.0-bookworm-slim@sha256:",
+      "FROM node:26.15.1-bookworm-slim@sha256:",
+      "# FROM node:26.15.1-bookworm-slim@sha256:",
     );
     assert.throws(
       () => assertServerImagePublicationSafety(fixtureRoot),
@@ -228,8 +229,8 @@ it("rejects mutable base images and unpinned package inputs", () => {
     replaceFixtureSource(
       fixtureRoot,
       SERVER_IMAGE_DOCKERFILE_PATH,
-      "node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c",
-      "node:26.14.0-bookworm-slim",
+      "node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214",
+      "node:26.15.1-bookworm-slim",
     );
     assert.throws(() => assertServerImagePublicationSafety(fixtureRoot));
   });

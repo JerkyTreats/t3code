@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS build
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 
 ARG T3CODE_BUILD_COMMIT
 
@@ -34,7 +34,7 @@ RUN test -n "$T3CODE_BUILD_COMMIT" && pnpm exec vp run --filter t3 build
 RUN pnpm deploy --filter t3 --prod --legacy /out \
   && cp -R apps/server/dist /out/dist
 
-FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS runtime
 
 ENV NODE_ENV=production
 ENV T3CODE_HOST=0.0.0.0

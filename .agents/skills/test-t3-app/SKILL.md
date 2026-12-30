@@ -59,5 +59,5 @@ the server, state, and panel available while the user inspects or iterates.
 An assistant turn ending is not teardown. Stop only processes you started,
 using retained terminal sessions or captured PIDs.
 
-For sharing, follow [Working locally](../../../AGENTS.md#working-locally).
+For sharing, follow [Dev servers](../../../AGENTS.md#dev-servers).
 Keep other credentials out of screenshots, commits, and replies.

@@ -11,7 +11,7 @@ Build and verify a standalone non-root server image, then permit publication onl
 
 - The production image contains the current server, bundled web client, and the pinned Codex 0.159.0 provider runtime required by current upstream protocol compatibility.
 - Frozen dependency installation selects the lockfile's platform packages. The image does not globally force native dependencies to compile against unprovided system libraries.
-- The build and runtime stages use the digest-pinned Node.js 26.14.0 Debian Bookworm image that matches the repository engine pin, run as a non-root user, and expose explicit data and workspace volumes.
+- The build and runtime stages use the digest-pinned Node.js 26.15.1 Debian Bookworm image that matches the repository engine pin, run as a non-root user, and expose explicit data and workspace volumes.
 - Node 26 ships no Corepack. The build stage installs the pnpm 12.26.0 native Linux executable from a checksum-pinned package tarball and verifies its version before installing dependencies. The image workflow bootstraps scanner dependencies with the same checksum-pinned executable, verified before it runs, and the policy scanner rejects registry launchers such as `npx` in the package-write job.
 - The server starts in headless mode as a non-root user and remains compatible with a read-only root filesystem when private temporary, data, and workspace mounts are supplied.
 - Build context recursively excludes repository metadata, private configuration, environment files, package manager configuration, agent directories, runtime state, local plans, ledgers, skills, vendored references, build outputs, and dependency trees at any depth.
@@ -72,10 +72,11 @@ Reconnect presentation uses that same owner: only idle desktop-managed runtimes 
 ## Verification
 
 - Workflow tests prove exact repository, ref, namespace, permissions, immutable action revisions, tag, provenance, SBOM, dependency bootstrap, and verification order.
-- Dockerfile tests parse the executable instruction contract, including the exact Node.js 26.14.0 base digest and checksum-pinned pnpm executable, and reject unsafe extra build or runtime instructions.
+- Dockerfile tests parse the executable instruction contract, including the exact Node.js 26.15.1 base digest and checksum-pinned pnpm executable, and reject unsafe extra build or runtime instructions.
 - Context tests use the bounded Docker pattern forms accepted by the safety scanner to prove nested environment files, package manager configuration, agent directories, and local T3 state are excluded while representative build inputs remain included, including root `package.json` and `pnpm-workspace.yaml`. They also reject server userdata inclusion, unsupported pattern forms, and every negation rule.
 - Runtime smoke proves HTTP readiness, non-root execution, default provider availability, state creation, writable volumes, read-only root compatibility, and residue-free cleanup.
 - Signal tests prove bounded cleanup after interruption.
+- Image rebuilds cover both root Vite configuration files. The fork retains its credential-free CI checkout and pinned change detector. Archive signature verification and Ghostty binary comparisons remain manual checks.
 - Release scanning rejects every unapproved write permission, trigger, reusable workflow, action, command surface, credential, and upstream target.
 - Runtime update tests prove the desktop-managed-or-null policy and reject direct headless update and commit paths.
 - Invocation tests prove public package-runner caches are reused only through the quoted current executable and entry.
@@ -84,9 +85,9 @@ Reconnect presentation uses that same owner: only idle desktop-managed runtimes 
 
 Source tests cover the exact Dockerfile instruction contract, Docker-compatible recursive protected-context matching, required build-input inclusion, exact-origin workflow authority, immutable actions, build-once promotion order, provenance, SBOM, cleanup, mocked runtime command orchestration, desktop-managed-or-null update policy, direct headless update rejection, and non-registry CLI guidance.
 
-The exact-source local image passes actual build, HTTP startup, non-root identity, pinned provider availability, read-only root operation, writable mounts, signal handling and owned cleanup. The intake evidence binds OCI identity, provenance and commands to the tested source and distinguishes reused-byte cleanup probes. No image has been published or deployed. The Node.js 26.14.0 and pnpm 12.26.0 base has source contract evidence only; the actual image build and runtime smoke must pass on that base before any publication (user decision, 2026-10-23).
+The [image verification workflow](../.github/workflows/build-t3code-server-image.yml) must build and smoke-test the Node.js 26.15.1 image before publication. Smoke coverage includes HTTP startup, non-root identity, provider availability, a read-only root filesystem, writable mounts, signal handling and cleanup.
 
-Upstream intake 2026-10-27 made a service-launcher-managed web server listen on private networks by default. The fork has no service launcher, so `t3 serve` keeps its unset default bind address unless an explicit host is configured, and the dependent test setup no longer reads launcher variables.
+`t3 serve` keeps its default bind address unset unless the operator configures a host. The fork excludes the upstream service launcher.
 
 ## Reconciliation Rule
 

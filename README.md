@@ -46,8 +46,8 @@ For the complete active inventory and retired features, see [patch.md](patch.md)
 
 Requirements:
 
-- Node.js `24.13.1`
-- pnpm `11.10.0`
+- Node.js `26.15.1`
+- pnpm `12.26.0`
 - At least one supported coding-agent provider installed and authenticated
 
 Install dependencies and launch development surfaces from a checkout:
