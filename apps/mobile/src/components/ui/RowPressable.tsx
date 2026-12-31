@@ -14,11 +14,14 @@ function HoverableRowPressable({
   className,
   interactionClassName = "bg-row-hover",
   interactionOpacity = 1,
+  interactionColor,
   ...props
 }: Omit<ComponentProps<typeof Pressable>, "children"> & {
   readonly children: ReactNode;
   readonly interactionClassName?: string;
   readonly interactionOpacity?: number;
+  /** Paints the interaction instead of `interactionClassName`. */
+  readonly interactionColor?: string | undefined;
 }) {
   const { hovered, hoverGesture } = useHoverGesture(props.disabled ?? false);
   return (
@@ -29,7 +32,10 @@ function HoverableRowPressable({
             <View
               pointerEvents="none"
               className={cn("absolute inset-0", interactionClassName)}
-              style={{ opacity: props.disabled || !hovered ? 0 : interactionOpacity }}
+              style={[
+                { opacity: props.disabled || !hovered ? 0 : interactionOpacity },
+                interactionColor !== undefined && { backgroundColor: interactionColor },
+              ]}
             />
             {children}
           </>
@@ -44,11 +50,14 @@ export function RowPressable({
   className,
   interactionClassName = "bg-row-hover",
   interactionOpacity = 1,
+  interactionColor,
   ...props
 }: Omit<ComponentProps<typeof Pressable>, "children"> & {
   readonly children: ReactNode;
   readonly interactionClassName?: string;
   readonly interactionOpacity?: number;
+  /** Paints the interaction instead of `interactionClassName`. */
+  readonly interactionColor?: string | undefined;
 }) {
   if (!SUPPORTS_POINTER_HOVER) {
     return (
@@ -63,6 +72,7 @@ export function RowPressable({
       className={className}
       interactionClassName={interactionClassName}
       interactionOpacity={interactionOpacity}
+      interactionColor={interactionColor}
     >
       {children}
     </HoverableRowPressable>

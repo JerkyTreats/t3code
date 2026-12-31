@@ -2,6 +2,7 @@ import { RunId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { agentPreviewOf } from "./agentFace.ts";
 import { agentPreview, type AgentPreviewThread } from "./agentPreview.ts";
 
 const time = (minute: number) => `2026-01-01T00:0${minute}:00.000Z`;
@@ -48,6 +49,15 @@ describe("agentPreview", () => {
         }),
       ),
     ).toEqual({ kind: "question", text: "Delete the old logs?" });
+  });
+
+  it("tells the face whether the agent spoke up by itself", () => {
+    const told = { text: "The disk is full.", at: time(2) };
+    expect(agentPreviewOf(agent(time(1)))).toEqual({ ...told, unprompted: false });
+    expect(agentPreviewOf(agent(time(1), { agentMessage: { ...told, unprompted: true } }))).toEqual(
+      { ...told, unprompted: true },
+    );
+    expect(agentPreviewOf(agent(time(4)))).toBeUndefined();
   });
 
   it("is empty on a thread in a project", () => {

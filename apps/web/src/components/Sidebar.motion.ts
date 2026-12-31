@@ -154,6 +154,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
   const cancel = (node: HTMLElement) => {
     running.get(node)?.animation.cancel();
     running.delete(node);
+    delete node.dataset.rising;
   };
   const suspend = () => {
     for (const node of running.keys()) cancel(node);
@@ -171,10 +172,13 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       motionTiming,
     );
     running.set(node, { animation, offset });
+    if (offset > 0) node.dataset.rising = "";
     animation.addEventListener(
       "finish",
       () => {
-        if (running.get(node)?.animation === animation) running.delete(node);
+        if (running.get(node)?.animation !== animation) return;
+        running.delete(node);
+        delete node.dataset.rising;
       },
       { once: true },
     );

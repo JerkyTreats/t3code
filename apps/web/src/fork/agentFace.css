@@ -1,0 +1,50 @@
+/* An agent's row keeps the strengths every row uses and leans 45% toward its face's colour. The lean
+   is a share of what the state adds, 8%, 11% and 7%, over how opaque the theme paints it, so a solid
+   light surface leans faintly too. */
+@supports (color: rgb(from red calc(r * 0.5) g b / alpha)) {
+  li:has(> [data-agent-row]) {
+    --agent-base-hover: var(--contrast-sidebar-row-hover);
+    --agent-base-active: var(--contrast-sidebar-row-active);
+    --agent-base-selected: var(--contrast-sidebar-row-selected);
+  }
+
+  [data-agent-row] {
+    --contrast-sidebar-row-hover: rgb(
+      from var(--agent-base-hover) calc(r + (var(--agent-r) - r) * min(1, 0.036 / alpha))
+        calc(g + (var(--agent-g) - g) * min(1, 0.036 / alpha))
+        calc(b + (var(--agent-b) - b) * min(1, 0.036 / alpha)) / alpha
+    );
+    --contrast-sidebar-row-active: rgb(
+      from var(--agent-base-active) calc(r + (var(--agent-r) - r) * min(1, 0.0495 / alpha))
+        calc(g + (var(--agent-g) - g) * min(1, 0.0495 / alpha))
+        calc(b + (var(--agent-b) - b) * min(1, 0.0495 / alpha)) / alpha
+    );
+    --contrast-sidebar-row-selected: rgb(
+      from var(--agent-base-selected) calc(r + (var(--agent-r) - r) * min(1, 0.0315 / alpha))
+        calc(g + (var(--agent-g) - g) * min(1, 0.0315 / alpha))
+        calc(b + (var(--agent-b) - b) * min(1, 0.0315 / alpha)) / alpha
+    );
+  }
+}
+
+/* A hop lifts the face a little past the top of its row, and of the header's breadcrumb. */
+li:has(> [data-agent-row]),
+[data-agent-row] {
+  overflow-clip-margin: 4px;
+}
+[data-agent-row] {
+  overflow: clip;
+}
+nav:has(> ol > li [data-agent-face]) {
+  overflow-clip-margin: 8px;
+}
+
+/* Without a background at rest, a rising agent would show the rows it passes over. */
+li[data-rising]:has(> [data-agent-row]) {
+  position: relative;
+  z-index: 20;
+  background: var(--sidebar);
+}
+li[data-rising] > [data-agent-row] {
+  background-color: var(--contrast-sidebar-row-active);
+}

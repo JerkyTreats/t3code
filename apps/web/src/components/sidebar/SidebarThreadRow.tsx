@@ -93,6 +93,7 @@ import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
+import { AgentFace, resolveAgentRow } from "~/fork/AgentFace";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
@@ -1169,6 +1170,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isSelected,
   });
   const isWokeStatus = topStatus?.icon === "woke";
+  const agent = resolveAgentRow(thread, props.project, lastVisitedAt);
+  const agentFace = (className: string) =>
+    agent && (
+      <AgentFace
+        threadRef={threadRef}
+        mood={agent.mood}
+        place={props.preview ? undefined : "list"}
+        className={className}
+      />
+    );
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1615,18 +1626,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = props.project ? (
+  const settledIconDim =
+    variantAction === "unsettle" && `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`;
+  const projectFavicon = agent ? (
+    agentFace(variant === "outline" ? cn("-mx-0.5 size-5", settledIconDim) : "-mx-0.5 -my-1 size-6")
+  ) : props.project ? (
     <ProjectFavicon
       project={props.project}
       fallbackProjects={projectIconFallbacks}
-      className={cn(
-        "size-4 shrink-0",
-        variant === "outline" &&
-          variantAction === "unsettle" &&
-          `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
-      )}
+      className={cn("size-4 shrink-0", variant === "outline" && settledIconDim)}
     />
   ) : null;
+  const nameLine = agent?.message ?? props.projectDisplayName;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
       <SharedTooltipTrigger
@@ -1718,15 +1729,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "projectIcon":
         return projectFavicon;
       case "projectName":
-        return props.projectDisplayName ? (
+        return nameLine ? (
           <span
             className={cn(
-              "truncate font-normal text-secondary-label text-xs",
+              "truncate font-normal text-xs",
+              agent?.message ? "text-sidebar-foreground/80" : "text-secondary-label",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
-            dir={textDirection(props.projectDisplayName)}
+            dir={textDirection(nameLine)}
           >
-            {props.projectDisplayName}
+            {nameLine}
           </span>
         ) : null;
       case "environment":
@@ -2021,6 +2033,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     : "sidebar-row-slim"
               }
               aria-busy={isRegeneratingTitle || undefined}
+              {...agent?.surface}
               className={cn(
                 rowSurfaceClassName,
                 outline && skipOffscreenClassName,
@@ -2044,6 +2057,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+            {/* In the room its folder's chevron and icon leave beside the title. */}
+            {inFolder && !outline && shows("projectIcon")
+              ? agentFace(cn("absolute start-2.5 top-2 size-5", settledIconDim))
+              : null}
             {inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
@@ -2052,13 +2069,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
-                {props.project ? (
-                  <ProjectFavicon
-                    project={props.project}
-                    fallbackProjects={projectIconFallbacks}
-                    className="size-4"
-                  />
-                ) : null}
+                {agentFace("-m-1 size-6") ??
+                  (props.project ? (
+                    <ProjectFavicon
+                      project={props.project}
+                      fallbackProjects={projectIconFallbacks}
+                      className="size-4"
+                    />
+                  ) : null)}
               </span>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
@@ -2259,6 +2277,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
+            {...agent?.surface}
             className={rowSurfaceClassName}
             onClick={handleClick}
             onFocusCapture={prepareSnooze}
@@ -2466,6 +2485,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     isActive: props.isRouteActive,
   });
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const agent = resolveAgentRow(thread, props.project, thread.lastVisitedAt);
   // Results only drag out as chat context; the row keeps its own listbox attributes.
   const { listeners: dragListeners, setNodeRef: setDragNodeRef } = useDraggable({
     id: scopedThreadKey(threadRef),
@@ -2529,6 +2549,11 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     },
     addFolders: () => {},
   });
+  const settledIconDim =
+    props.isSettled &&
+    !props.isRouteActive &&
+    !props.isHighlighted &&
+    "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
   return (
     <li
       ref={props.scrollIntoView ? scrollHighlightedResultIntoView : undefined}
@@ -2566,6 +2591,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             aria-current={accessibility.current}
             aria-describedby={`${props.resultId}-pr`}
             aria-label={accessibility.label}
+            {...agent?.surface}
             {...dragListeners}
             onMouseMove={() => props.onHighlight(props.resultIndex)}
             // Focus stays in the search box, as for Enter. A focused result would lose focus as
@@ -2599,17 +2625,17 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {props.project ? (
+        {agent ? (
+          <AgentFace
+            threadRef={threadRef}
+            mood={agent.mood}
+            className={cn("-m-1 size-6 transition-opacity", settledIconDim)}
+          />
+        ) : props.project ? (
           <ProjectFavicon
             project={props.project}
             fallbackProjects={projectIconFallbacks}
-            className={cn(
-              "size-4 shrink-0 transition-opacity",
-              props.isSettled &&
-                !props.isRouteActive &&
-                !props.isHighlighted &&
-                "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-            )}
+            className={cn("size-4 shrink-0 transition-opacity", settledIconDim)}
           />
         ) : null}
         <span className="flex min-w-0 flex-1 flex-col">

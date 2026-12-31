@@ -2,6 +2,8 @@
 
 An agent is a thread with its own folder in place of a project. [Start one](./thread-sidebar.md#start-an-agent) and tell it what you want. There is no form or profile. It sits in the same list as your project threads. Pin, rename, snooze or archive it like any other thread, and change its model or [permissions](./permission-modes.md) in the composer.
 
+Each agent has its own face in the thread list, the same on every device. The face moves once when the agent finishes, asks you something, gets stuck or hears from you, and its expression stays until you deal with it. It holds still when your system asks for reduced motion.
+
 ## What it remembers
 
 When an agent's folder holds a `MEMORY.md`, T3 Code sends the file with each message you, a [schedule](./project-settings.md#scheduled-tasks-and-webhooks) or another agent sends to it. It reaches every provider and survives a restart, `/clear` and a change of model.

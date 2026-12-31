@@ -91,6 +91,13 @@ import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ThreadGroupIcon } from "./ThreadGroupEditSheet";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
+import {
+  agentPreviewOf,
+  agentRowMessage,
+  resolveAgentMood,
+} from "@t3tools/client-runtime/state/agent-face";
+import { AgentFace } from "./AgentFace";
+import { agentRowTheme } from "./agentRowTheme";
 import { groupIconFallbacks, sameProjects } from "@t3tools/client-runtime/state/project-grouping";
 import type {
   ProjectFolderDot,
@@ -1611,8 +1618,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     if (pr) onOpenThreadPullRequests(thread, pr);
   }, [onOpenThreadPullRequests, pr, thread]);
 
-  const theme = useUniwindTheme();
+  const appTheme = useUniwindTheme();
+  const isAgent = props.project?.isScratch === true;
+  const theme = isAgent ? agentRowTheme(appTheme, thread.id) : appTheme;
   const sidebarPane = props.pane === "sidebar";
+  const interactionColor = isAgent
+    ? theme[sidebarPane ? "--color-thread-hover" : "--color-row-hover"]
+    : undefined;
   const selected = props.selected === true;
   const grouped = props.outline !== undefined;
   const rowAppearance = getThreadListRowAppearance(theme, sidebarPane, selected);
@@ -2377,12 +2389,27 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     : muteTitle
       ? rowAppearance.mutedForegroundClassName
       : rowAppearance.foregroundClassName;
+  const agentPreview = isAgent ? agentPreviewOf(thread) : undefined;
+  const agentMood = isAgent ? resolveAgentMood(thread, agentPreview) : null;
+  const agentMessage = agentMood && agentRowMessage(agentMood, agentPreview);
+  const agentFace = (size: number, grey = false) =>
+    agentMood && (
+      <AgentFace
+        threadRef={{ environmentId: thread.environmentId, threadId: thread.id }}
+        mood={agentMood}
+        size={size}
+        grey={grey}
+        still={props.preview === true}
+      />
+    );
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
     title: thread.title,
     // One weight in every state: a heavier selected or unread title can wrap and resize the row.
     titleClassName: cn("text-base", titleColor, isRegeneratingTitle && "opacity-55"),
     project: props.project,
+    agentFace: agentFace(metrics.projectIconSize),
+    agentMessage: agentMessage ? { text: agentMessage, className: titleColor } : null,
     projectDisplayName: props.projectDisplayName,
     projectIconFallbacks,
     branch: thread.branch,
@@ -2668,6 +2695,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         key={`${thread.environmentId}:${thread.id}`}
         interactionClassName={rowAppearance.interactionClassName}
         interactionOpacity={rowAppearance.interactionOpacity}
+        interactionColor={interactionColor}
         className={cn(
           rowBackgroundClassName,
           grouped && "min-h-[44px] justify-center android:min-h-[48px]",
@@ -2707,6 +2735,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         key={`${thread.environmentId}:${thread.id}`}
         interactionClassName={rowAppearance.interactionClassName}
         interactionOpacity={rowAppearance.interactionOpacity}
+        interactionColor={interactionColor}
         accessibilityHint={
           selectionMode ? selectionHint : props.preview ? undefined : gt`Opens the thread`
         }
@@ -2738,19 +2767,30 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           ) : (
             <>
               {selectionCheckbox}
+              {agentMood &&
+              inFolder &&
+              !selectionMode &&
+              !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
+                // In the room its folder's chevron and icon leave beside the title.
+                <View style={{ marginLeft: -Math.round(metrics.projectIconSize * 0.85) - 8 }}>
+                  {agentFace(Math.round(metrics.projectIconSize * 0.85))}
+                </View>
+              ) : null}
               {!inFolder &&
               props.project &&
               !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
                 <View className={selected && snoozedRow ? undefined : "opacity-40"}>
-                  <ProjectFavicon
-                    environmentId={thread.environmentId}
-                    faviconPath={props.project.faviconPath}
-                    projectIcon={props.project.projectIcon}
-                    size={metrics.projectIconSize}
-                    projectTitle={props.project.title}
-                    workspaceRoot={props.project.workspaceRoot}
-                    fallbackProjects={projectIconFallbacks}
-                  />
+                  {agentFace(metrics.projectIconSize, !(selected && snoozedRow)) ?? (
+                    <ProjectFavicon
+                      environmentId={thread.environmentId}
+                      faviconPath={props.project.faviconPath}
+                      projectIcon={props.project.projectIcon}
+                      size={metrics.projectIconSize}
+                      projectTitle={props.project.title}
+                      workspaceRoot={props.project.workspaceRoot}
+                      fallbackProjects={projectIconFallbacks}
+                    />
+                  )}
                 </View>
               ) : null}
             </>
@@ -2962,6 +3002,10 @@ export interface ThreadRowItemContent {
         readonly title: string;
       })
     | null;
+  /** An agent's face, in place of the project icon. */
+  readonly agentFace?: ReactNode;
+  /** What an agent last told or asked the user, in place of the project name. */
+  readonly agentMessage?: { readonly text: string; readonly className: string } | null;
   readonly projectDisplayName: string | null;
   readonly projectIconFallbacks?: ComponentProps<typeof ProjectFavicon>["fallbackProjects"];
   readonly branch: string | null;
@@ -3041,6 +3085,7 @@ export function threadRowItemNode(
         </Text>
       );
     case "projectIcon":
+      if (content.agentFace) return content.agentFace;
       return project ? (
         <ProjectFavicon
           environmentId={content.environmentId}
@@ -3053,6 +3098,13 @@ export function threadRowItemNode(
         />
       ) : null;
     case "projectName":
+      if (content.agentMessage) {
+        return (
+          <Text className={cn("text-xs", content.agentMessage.className)} numberOfLines={1}>
+            {content.agentMessage.text}
+          </Text>
+        );
+      }
       return content.projectDisplayName ? (
         <Text className={cn("text-xs", tone.text)} numberOfLines={1}>
           {content.projectDisplayName}
