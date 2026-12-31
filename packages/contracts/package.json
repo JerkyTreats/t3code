@@ -57,7 +57,6 @@
     "./orchestratorMcp": "./src/orchestratorMcp.ts",
     "./pageState": "./src/pageState.ts",
     "./peerLink": "./src/peerLink.ts",
-    "./persistentAgents": "./src/persistentAgents.ts",
     "./preview": "./src/preview.ts",
     "./previewAutomation": "./src/previewAutomation.ts",
     "./previewCapture": "./src/previewCapture.ts",

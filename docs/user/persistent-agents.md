@@ -1,29 +1,21 @@
 # Persistent agents
 
-Save a thread as a named agent when you want to return to the same model, instructions and project notes. For example, give a reviewer the instruction “Check every database change for a rollback path” and save the project's migration conventions in **Memory**.
+A persistent agent is a thread you keep. Start one with [**No project**](./thread-sidebar.md#start-without-a-project) and tell it what you want. There is no form, profile or separate list. Pin, rename, snooze or archive it like any other thread, and change its model or [permissions](./permission-modes.md) in the composer.
 
-## Save and open an agent
+## What it remembers
 
-1. Open **Agents** beside Projects on web or desktop. On mobile, open **Settings → Agents** and choose a project.
-2. Select the machine and project that own the conversation. Choose a thread you started there as the **Home thread**. For a blank home, start a regular project thread first.
-3. Enter a unique name for the project, add instructions and memory, then save. Open the agent by name to return to its home.
+Every No project thread has its own folder. When that folder holds a `MEMORY.md`, T3 Code sends the file with each message you, a [schedule](./project-settings.md#scheduled-tasks-and-webhooks) or another agent sends to the thread. It reaches every provider and survives a restart, `/clear` and a change of model.
 
-The home thread controls the model and [permissions](./permission-modes.md). Change the model there to use it on future turns and new delegations. [Schedules](./project-settings.md#scheduled-tasks-and-webhooks) stay with that thread. Each machine keeps its own agents.
+- Ask the agent to remember something, or edit the file yourself. An edit applies from the next message.
+- Write it any way you like. T3 Code never rewrites, summarizes or sorts it.
+- Up to 4,000 bytes are sent, including formatting. The agent is told when a longer file was cut and can read the rest.
+- The rest of the folder is the agent's to use for scripts, notes or a larger memory of its own.
+- Choose [Git actions](./source-control.md#show-git-actions) → **Initialize Git** to review or undo changes to the file.
 
-## Edit memory and start fresh
+Keep secrets out of `MEMORY.md`. An agent that reads email or web pages can save text from them there, so review the file when it handles outside content.
 
-Edit the profile yourself. The agent can suggest notes in chat. Save only what you want included in later requests. The name, instructions, memory and formatting must fit within 4,000 UTF-8 bytes. Keep secrets out of these fields.
+Messages that start with a slash skip the file so it stays out of command arguments. A message sent during a running turn uses the copy that turn started with. Deleting the file stops delivery, and earlier copies stay in the conversation until `/clear`.
 
-Changes apply on the next regular message. Messages that start with a slash skip the profile so it stays out of command arguments. This includes skills the provider converts to a leading slash command. Put a few words before an absolute path to include the profile. Sending a message during an active turn keeps that turn's original context. **Clear memory** followed by **Save** removes saved notes from future requests. Providers may still have earlier copies. Use `/clear` in the home thread to start a fresh conversation with the saved profile.
+## Where it applies
 
-If another device saved first, copy any edits you want to keep before reloading the profile.
-
-## Delegate by name
-
-Enable delegation to let agents in the same project on this machine discover the name and receive the saved instructions and memory. Ask an agent to delegate a task to the saved name. Each [delegation](./subagents.md) creates its own child thread under the parent's permissions. The child can quote the notes in its reply.
-
-Turning delegation off stops new delegations and future profile delivery to existing children while disabled. Deleting an agent detaches its home and children. Their histories remain available.
-
-## Recover an unavailable home
-
-You can clear memory or disable delegation while the home is unavailable. Unarchive the thread or edit the agent to choose another home in the original project. Moving a home to another project stops delivery there. Moving it back restores the association unless you relinked or deleted the agent. Old provider history may travel with a conversation you move or fork. Deleting a project removes its saved profiles.
+Threads in a project do not send `MEMORY.md`, because that folder belongs to the project. The exception is a project made with **Turn into project**. It keeps the same folder, so every thread that works directly in it receives the file. [Subagents](./subagents.md) and side chats do not receive their parent's file. Moving the thread to another project leaves the folder behind and stops delivery.

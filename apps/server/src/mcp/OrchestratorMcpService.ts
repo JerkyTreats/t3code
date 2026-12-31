@@ -94,12 +94,9 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValues,
 } from "@t3tools/contracts/settings";
-import { COPILOT_DEFAULT_AGENT } from "@t3tools/provider-copilot/settings";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
-  createModelSelection,
   getProviderOptionCurrentValue,
-  normalizeSelectionOptions,
   selectableProviderOptionChoices,
   serviceTierSpeed,
   withLegacyUltracodeEffort,
@@ -210,7 +207,6 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import * as PersistentAgentDelegation from "./persistentAgentDelegation.ts";
 import { openQuestionsText } from "../peer/remoteQuestion.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -787,31 +783,9 @@ export const validateModelOptions = (
   model: string,
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
   descriptorModel: ServerProviderModel | undefined = advertisedModel(provider, model),
-  source: "requested" | "stored" = "requested",
 ): Effect.Effect<ReadonlyArray<ProviderOptionSelection> | undefined, OrchestratorMcpFailure> => {
   const descriptors = descriptorModel?.capabilities?.optionDescriptors;
-  const normalized =
-    source === "stored"
-      ? normalizeSelectionOptions(
-          createModelSelection(provider.instanceId, model, options),
-          provider.driver,
-          descriptorModel?.capabilities,
-        ).options
-      : withLegacyUltracodeEffort(descriptors, options);
-  // Substituting the provider's default agent can change which tools the child may use.
-  if (
-    source === "stored" &&
-    options?.some(
-      ({ id, value }) =>
-        id === "agent" &&
-        (!descriptors?.some((descriptor) => descriptor.id === id) ||
-          !normalized?.some((pick) => pick.id === id && pick.value === value)),
-    )
-  ) {
-    return Effect.fail(
-      failure("invalid_request", "The saved provider agent is unavailable in this workspace."),
-    );
-  }
+  const normalized = withLegacyUltracodeEffort(descriptors, options);
   if (normalized === undefined) return Effect.undefined;
   const invalid = invalidOptionSelections(normalized, descriptors);
   return invalid.length > 0
@@ -1941,7 +1915,6 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
-  const agentDelegation = yield* PersistentAgentDelegation.make;
   const sql = yield* SqlClient.SqlClient;
 
   const requireProject = (projectId: ProjectId) =>
@@ -2283,7 +2256,6 @@ const make = Effect.gen(function* () {
         : undefined);
     const resolved = resolveTarget({
       ...input,
-      checkStoredOptions: input.useAgentOptions === true && input.cwd !== undefined,
       providers: withWorkspaceModels(input.providers, input.cwd),
     });
     if (instanceId === undefined) return resolved;
@@ -2349,9 +2321,6 @@ const make = Effect.gen(function* () {
     readonly skipProjectEnablementFilter?: boolean;
     /** A retry replays its accepted command; refusing it here would lose that replay. */
     readonly skipAgentModeRefusal?: boolean;
-    /** A saved agent supplies its full model selection, including an absence of options. */
-    readonly useAgentOptions?: boolean;
-    readonly checkStoredOptions?: boolean;
     /** The model can leave the catalog after its command was accepted. Only for a retry that starts no run. */
     readonly skipAdvertisedModelCheck?: boolean;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
@@ -2461,26 +2430,11 @@ const make = Effect.gen(function* () {
     }
     const advertised = advertisedModel(provider, model);
     const descriptors = (advertised ?? optionCatalogModel)?.capabilities?.optionDescriptors;
-    const targetOptions =
-      input.useAgentOptions && provider.driver === "githubCopilot"
-        ? input.target?.options?.filter(
-            ({ id, value }) => id !== "agent" || value !== COPILOT_DEFAULT_AGENT,
-          )
-        : input.target?.options;
-    // Check the workspace before normalization can replace a folder-specific selection.
-    if (
-      input.checkStoredOptions &&
-      targetOptions?.length &&
-      invalidOptionSelections(targetOptions, descriptors ?? []).length > 0
-    ) {
-      return yield* failure("invalid_request", "Saved options need a workspace catalog check.");
-    }
     const validatedOptions = validateModelOptions(
       provider,
       model,
-      targetOptions,
+      input.target?.options,
       optionCatalogModel,
-      input.useAgentOptions ? "stored" : "requested",
     );
     // A retry only replays its accepted command; options it can no longer validate must not refuse it.
     const requestedOptions = yield* input.skipAgentModeRefusal === true
@@ -2499,12 +2453,12 @@ const make = Effect.gen(function* () {
     }
 
     let options: ReadonlyArray<ProviderOptionSelection> | undefined;
-    if (!input.useAgentOptions && selectsModel(inheritedSelection, provider, model)) {
+    if (selectsModel(inheritedSelection, provider, model)) {
       options = knownOptions(
         withLegacyUltracodeEffort(descriptors, inheritedSelection.options),
         descriptors,
       );
-    } else if (!input.useAgentOptions && input.skipProjectEnablementFilter !== true) {
+    } else if (input.skipProjectEnablementFilter !== true) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
@@ -3681,7 +3635,6 @@ const make = Effect.gen(function* () {
         .split(/\s+/)
         .filter(Boolean);
       return {
-        ...(yield* agentDelegation.discover(parent?.thread, input.search)),
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
         inheritedModel: inherited?.model ?? null,
@@ -3776,16 +3729,6 @@ const make = Effect.gen(function* () {
         input.target === undefined
           ? undefined
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
-      if (
-        input.agentId !== undefined &&
-        (environmentId !== undefined || PersistentAgentDelegation.conflictsWithAgent(input.target))
-      ) {
-        yield* requireCapability(callerScope);
-        return yield* failure(
-          "invalid_request",
-          "A saved agent runs locally with its own model. Omit target when using agentId.",
-        );
-      }
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
@@ -3822,12 +3765,7 @@ const make = Effect.gen(function* () {
           "Delegated tasks require an active run owned by this MCP provider session.",
         );
       }
-      if (input.agentId !== undefined && parent.thread.linkOrigin !== undefined) {
-        return yield* failure(
-          "capability_denied",
-          "Linked threads cannot delegate to saved agents.",
-        );
-      }
+      const providers = yield* loadProviders;
       const key = yield* requestKey(input.clientRequestId);
       const commandId = stableCommandId({
         scope,
@@ -3835,23 +3773,15 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
-      // A receipt replays the committed child even if its agent or provider has since gone away.
-      const namedReplay = input.agentId !== undefined && isRetryOfAcceptedDelegation;
-      const target = namedReplay
-        ? { modelSelection: parent.thread.modelSelection, supportedRuntimeModes: undefined }
-        : yield* resolveTargetRechecking({
-            parent,
-            target:
-              input.agentId === undefined
-                ? input.target
-                : yield* agentDelegation.resolve(parent.thread, input.agentId),
-            useAgentOptions: input.agentId !== undefined,
-            providers: yield* loadProviders,
-            cwd: yield* parentWorkspaceCwd(parent),
-            skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
-            skipAgentModeRefusal: isRetryOfAcceptedDelegation,
-            skipAdvertisedModelCheck: isRetryOfAcceptedDelegation,
-          });
+      const target = yield* resolveTargetRechecking({
+        parent,
+        target: input.target,
+        providers,
+        cwd: yield* parentWorkspaceCwd(parent),
+        skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
+        skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+        skipAdvertisedModelCheck: isRetryOfAcceptedDelegation,
+      });
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
@@ -3954,9 +3884,6 @@ const make = Effect.gen(function* () {
           const result = yield* threadManagement
             .dispatch({
               type: "delegated_task.request",
-              ...(input.agentId === undefined || namedReplay
-                ? {}
-                : { persistentAgent: { id: input.agentId, projectId: parent.thread.projectId } }),
               createdBy: "agent",
               creationSource: "mcp",
               commandId,
@@ -3997,20 +3924,6 @@ const make = Effect.gen(function* () {
           }
           const taskId = taskEvent.event.payload.id;
           const childThreadId = taskEvent.event.payload.childThreadId;
-          if (result.replayed) {
-            const created = result.storedEvents.find(
-              ({ event }) => event.type === "thread.created" && event.threadId === childThreadId,
-            )?.event;
-            if (
-              created?.type === "thread.created" &&
-              created.payload.persistentAgentId !== input.agentId
-            ) {
-              return yield* failure(
-                "invalid_request",
-                "This clientRequestId already selected a different agent. Use a fresh clientRequestId.",
-              );
-            }
-          }
           const childRunEvent = result.storedEvents.find(
             (stored) =>
               stored.event.type === "run.created" && stored.event.threadId === childThreadId,

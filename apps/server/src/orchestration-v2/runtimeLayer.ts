@@ -6,9 +6,6 @@ import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
-import * as AgentCatalog from "../persistentAgents/AgentCatalog.ts";
-import * as AgentProjectCleanup from "../persistentAgents/AgentProjectCleanup.ts";
-import * as PersistentAgents from "../persistentAgents/PersistentAgents.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
@@ -193,7 +190,6 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      AgentCatalog.layer,
       DelegateLaunches.layer,
       BackgroundCompactionService.layer,
       layerContextHandoffServiceProvided,
@@ -470,18 +466,10 @@ export const layerProduction = Layer.mergeAll(
   layerForkCanvas,
   // Deleting a project deletes its canvases.
   WorkspaceCanvasStore.layerProjectCleanup.pipe(Layer.provide(layerWorkspaceCanvasStoreProvided)),
-  AgentProjectCleanup.layer.pipe(
-    Layer.provide(Layer.merge(AgentCatalog.layer, ProjectStore.layer)),
-  ),
   layerCommandReceiptStoreProvided,
   WorktreeBranchSync.layer.pipe(Layer.provide(layerThreadManagementProvided)),
   layerCore,
   layerManagedProjectFoldersProvided,
-  PersistentAgents.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(AgentCatalog.layer, ProjectStore.layer, layerManagedProjectFoldersProvided),
-    ),
-  ),
   layerThreadLaunchProvided,
   layerThreadImportProvided,
   layerScheduledTaskProvided,

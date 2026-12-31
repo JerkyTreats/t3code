@@ -12359,13 +12359,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             ...(globalRulesRendered ? { globalRules: globalRulesRendered } : {}),
           } satisfies T3AcpInstructionState;
           // A rewritten skill can become a native command. Keep pending handoff history in the text.
-          const profileLength =
-            flavor.rewriteUserText === undefined ? 0 : (turnInput.agentContextPrefixLength ?? 0);
+          const memoryLength =
+            flavor.rewriteUserText === undefined ? 0 : (turnInput.memoryPrefixLength ?? 0);
           const userText =
             flavor.rewriteUserText === undefined
               ? turnInput.message.text
               : yield* flavor
-                  .rewriteUserText(turnInput.message.text.slice(profileLength), turnInput)
+                  .rewriteUserText(turnInput.message.text.slice(memoryLength), turnInput)
                   .pipe(
                     Effect.provideService(
                       ChildProcessSpawner.ChildProcessSpawner,
@@ -12382,9 +12382,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 ?.has(firstWord) === true);
           const messageText = yield* providerMessageTextWithAttachmentPaths({
             text:
-              profileLength === 0 || isNativeSlashCommand
+              memoryLength === 0 || isNativeSlashCommand
                 ? userText
-                : turnInput.message.text.slice(0, profileLength) + userText,
+                : turnInput.message.text.slice(0, memoryLength) + userText,
             attachments: turnInput.message.attachments,
             resolveAttachmentPath: host.resolveAttachmentPath,
             resolveExtractedTextPath: host.resolveExtractedTextPath,

@@ -22,7 +22,6 @@ import { useEnvironmentQuery } from "../../state/query";
 import { threadHandoffEnvironment } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
-import { AgentMoveWarning } from "./AgentMoveWarning";
 
 const TITLE = msg("Continue on another machine");
 
@@ -91,7 +90,6 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
           and uncommitted changes. This copy becomes read-only.
         </T>
       </Text>
-      {targets.data?.scratch === false ? <AgentMoveWarning /> : null}
       {outboxWaiting ? (
         <Text accessibilityRole="alert" className="pt-2 text-sm text-danger-foreground">
           <T>A message is still waiting to send from this device. Send or discard it first.</T>

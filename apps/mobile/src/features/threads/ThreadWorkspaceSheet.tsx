@@ -25,7 +25,6 @@ import { projectEnvironment } from "../../state/projects";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
-import { AgentMoveWarning } from "./AgentMoveWarning";
 import { useCanMoveThreadWorkspace, type useMissingWorkspace } from "./useThreadWorkspace";
 
 type WorkspaceTarget = {
@@ -149,7 +148,6 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
           <T>The conversation stays with the thread. Files stay in their current folder.</T>
         )}
       </Text>
-      {!current?.isScratch && selection !== current?.id ? <AgentMoveWarning /> : null}
       {mode === "project" && source ? (
         <View className="gap-1">
           <Text className="font-t3-medium">

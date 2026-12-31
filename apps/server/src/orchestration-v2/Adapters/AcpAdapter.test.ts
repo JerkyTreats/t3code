@@ -90,7 +90,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import { makeTurnInput } from "./AcpAdapter.testkit.ts";
-import { agentPrompt, renderAgentContext } from "../../persistentAgents/agentContext.ts";
+import { memoryPrompt, renderThreadMemory } from "../../threadMemory/threadMemory.ts";
 import {
   antigravityApprovalPresentation,
   normalizeAntigravityToolCall,
@@ -1121,7 +1121,7 @@ describe("AcpAdapter", () => {
     { request: "$PATH is missing", history: "", native: false },
     { request: "$review src/foo", history: "Pending history\n\nUser message:\n", native: false },
   ])(
-    "keeps Devin skill dispatch intact with a profile ($request, native=$native)",
+    "keeps Devin skill dispatch intact with memory ($request, native=$native)",
     ({ request, history, native }) =>
       Effect.gen(function* () {
         const skills = new Set(["review"]);
@@ -1134,13 +1134,9 @@ describe("AcpAdapter", () => {
           acp.thread.currentProviderThread(),
           history + request,
         );
-        const snapshot = renderAgentContext({
-          name: "Review",
-          instructions: "",
-          memory: "Use fixtures.",
-        });
+        const snapshot = renderThreadMemory("Use fixtures.");
         yield* acp.harness.session.startTurn(
-          agentPrompt({ ...input, inlineContextLength: history.length }, snapshot),
+          memoryPrompt({ ...input, inlineContextLength: history.length }, snapshot),
         );
         yield* acp.harness.awaitEventOf("turn.terminal");
         const prompt = promptText(acp.controller().prompts().at(-1));

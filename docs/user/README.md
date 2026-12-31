@@ -26,7 +26,6 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [Messages, attachments, activity log and rewind](./composer.md)
 - [Permission modes](./permission-modes.md)
 - [Git, diffs, pull requests and issues](./source-control.md)
-- [Persistent agents](./persistent-agents.md)
 - [Subagents and delegation](./subagents.md)
 - [Terminal](./terminal.md)
 
@@ -43,6 +42,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 ### Projects, automation & customization
 
 - [Global agent instructions](./global-agent-instructions.md)
+- [Persistent agents](./persistent-agents.md)
 - [Project settings, cleanup and scheduled tasks](./project-settings.md)
 - [Project configuration (`t3.json`) and actions](./t3-json.md)
 - [Projects with several repositories](./multi-repo-projects.md)

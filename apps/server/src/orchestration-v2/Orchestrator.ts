@@ -12477,7 +12477,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const dispatchDelegatedTaskRequest = Effect.fn("orchestrationV2.dispatch.delegatedTaskRequest")(
     function* (
-      command: Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.request" }>,
+      command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     ) {
@@ -12488,18 +12488,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
           ),
         );
-      // A project move between model selection and dispatch invalidates the binding.
-      if (
-        command.persistentAgent !== undefined &&
-        (parentProjection.thread.projectId !== command.persistentAgent.projectId ||
-          parentProjection.thread.linkOrigin !== undefined)
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Saved agents can only be delegated within their local project.",
-        });
-      }
       const parentRun = parentProjection.runs.find(
         (candidate) => candidate.id === command.parentRunId,
       );
@@ -12581,9 +12569,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? {}
             : { creationSurface: command.creationSurface }),
         }),
-        ...(command.persistentAgent === undefined
-          ? {}
-          : { persistentAgentId: command.persistentAgent.id }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),

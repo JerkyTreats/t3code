@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 
-import { PersistentAgentId } from "./persistentAgents.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -198,12 +197,6 @@ export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
-  agentId: Schema.optional(
-    PersistentAgentId.annotate({
-      description:
-        "Local project only. Match orchestrator_capabilities.agents by name. Ask if unclear. Omit target.",
-    }),
-  ),
   task: OrchestratorMcpPrompt,
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(
@@ -875,7 +868,7 @@ export const OrchestratorMcpCapabilitiesInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   search: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
-      description: "Match saved agent names or model ids and labels. Replaces the short list.",
+      description: "Match model ids and labels. Replaces the short list.",
     }),
   ),
   refresh: Schema.optional(
@@ -1067,10 +1060,6 @@ export type OrchestratorMcpEnvironmentLinksResult =
   typeof OrchestratorMcpEnvironmentLinksResult.Type;
 
 export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
-  omittedAgents: Schema.optionalKey(NonNegativeInt),
-  agents: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ id: PersistentAgentId, name: TrimmedNonEmptyString })),
-  ),
   parentThreadId: Schema.NullOr(ThreadId),
   inheritedProviderInstanceId: Schema.NullOr(ProviderInstanceId),
   inheritedModel: Schema.NullOr(Schema.String),

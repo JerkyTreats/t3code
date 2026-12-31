@@ -19,8 +19,9 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-// Retired fork F31 stored `nestedUnderThreadId` on thread events, projections and commands.
-// Those records must keep decoding, and every such thread lists at top level.
+// Retired fork F31 stored `nestedUnderThreadId` on thread events, projections and commands, and
+// retired F36 stored `persistentAgentId` on delegated threads. Those records must keep decoding,
+// and every nested thread lists at top level.
 
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
@@ -44,7 +45,7 @@ const layerTest = Layer.mergeAll(
 const decodeDomainEventJson = Schema.decodeUnknownSync(OrchestrationV2DomainEventJson);
 const decodeCommand = Schema.decodeUnknownSync(OrchestrationV2Command);
 
-it("decodes a stored thread.created event that carries the retired nesting field", () => {
+it("decodes a stored thread.created event that carries retired fields", () => {
   const decoded = decodeDomainEventJson({
     id: "event:retired-nesting",
     type: "thread.created",
@@ -69,6 +70,7 @@ it("decodes a stored thread.created event that carries the retired nesting field
         rootThreadId: "thread:retired-nesting",
       },
       nestedUnderThreadId: "thread:retired-nesting-parent",
+      persistentAgentId: "agent:retired",
       forkedFrom: null,
       createdAt: "2026-10-20T00:00:00.000Z",
       updatedAt: "2026-10-20T00:00:00.000Z",
@@ -82,6 +84,7 @@ it("decodes a stored thread.created event that carries the retired nesting field
   assert.equal(decoded.type, "thread.created");
   if (decoded.type !== "thread.created") return;
   assert.notProperty(decoded.payload, "nestedUnderThreadId");
+  assert.notProperty(decoded.payload, "persistentAgentId");
   assert.notProperty(
     ProjectionStore.threadShellFromProjection(ProjectionStore.emptyProjection(decoded)),
     "nestedUnderThreadId",

@@ -10,7 +10,7 @@ Press `Cmd/Ctrl+Enter` to send and open another draft or, from an idle thread, a
 
 ### Start without a project
 
-Pick **No project** (`mod+alt+n` on web or desktop). **Turn into project** keeps the scratch folder in place. Use [Git actions](./source-control.md#show-git-actions) → **Initialize Git** for version control. Deleting the thread leaves its folder under `~/.t3/scratch`. Scratch threads aren't available inside a Git-managed T3 data directory.
+Pick **No project** (`mod+alt+n` on web or desktop). [Keep one as a persistent agent](./persistent-agents.md) with a `MEMORY.md` in its folder. **Turn into project** keeps the scratch folder in place. Use [Git actions](./source-control.md#show-git-actions) → **Initialize Git** for version control. Deleting the thread leaves its folder under `~/.t3/scratch`. Scratch threads aren't available inside a Git-managed T3 data directory.
 
 ## Move or repair a thread
 

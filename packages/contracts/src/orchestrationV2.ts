@@ -1,4 +1,3 @@
-import { PersistentAgentId, type PersistentAgentReadInput } from "./persistentAgents.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -647,7 +646,6 @@ export const OrchestrationV2AppThread = Schema.Struct({
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
-  persistentAgentId: Schema.optionalKey(PersistentAgentId),
   /** The thread whose agent launched this one as a thread of its own. Not on shells. */
   launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
@@ -4644,12 +4642,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
 ]);
 export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalCommand.Type;
 
-// Only a server-resolved delegated task may bind its child to a persistent agent.
-type DelegatedTaskRequest = Extract<OrchestrationV2Command, { type: "delegated_task.request" }>;
-export type OrchestrationV2ServerCommand =
-  | Exclude<OrchestrationV2Command, DelegatedTaskRequest>
-  | (DelegatedTaskRequest & { readonly persistentAgent?: PersistentAgentReadInput })
-  | OrchestrationV2InternalCommand;
+export type OrchestrationV2ServerCommand = OrchestrationV2Command | OrchestrationV2InternalCommand;
 
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",

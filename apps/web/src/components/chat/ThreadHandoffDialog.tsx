@@ -10,7 +10,6 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
-import { AgentMoveWarning } from "../../fork/AgentMoveWarning";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useEnvironmentMachines } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
@@ -113,8 +112,7 @@ function ThreadHandoffDialog({
             <T>
               The thread moves with its conversation and its code, including commits you have not
               pushed and uncommitted changes. This copy becomes read-only.
-            </T>{" "}
-            <AgentMoveWarning />
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

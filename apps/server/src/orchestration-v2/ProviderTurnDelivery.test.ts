@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 
 import { Provider, Story, Thread } from "../../testkit/story/Story.ts";
 import * as ThreadCanvasStore from "../canvas/ThreadCanvasStore.ts";
-import { renderAgentContext } from "../persistentAgents/agentContext.ts";
+import { renderThreadMemory } from "../threadMemory/threadMemory.ts";
 import { makePreviewFileEdits, PreviewFileEdits } from "../workspace/PreviewFileEdits.ts";
 
 const canvasLayer = ThreadCanvasStore.layer.pipe(
@@ -16,22 +16,16 @@ const canvasLayer = ThreadCanvasStore.layer.pipe(
 );
 
 it.effect(
-  "delivers the profile only after bound prompts and leaves native operations intact",
+  "sends MEMORY.md only from a thread's own folder and leaves native operations intact",
   () => {
-    const threadId = Thread.ref("agent-home");
+    const threadId = Thread.ref("own-folder");
     const ordinary = Thread.ref("ordinary");
-    const persistentAgent = {
-      homeThreadId: threadId,
-      name: "Engineering",
-      instructions: "Review the invariants.",
-      memory: "Use the release checklist.",
-      allowDelegation: false,
-    };
-    const snapshot = renderAgentContext(persistentAgent);
-    return Story.make({ persistentAgent, providers: { codex: { supportsResumeTurn: true } } })(
+    const memory = "Use the release checklist.";
+    const snapshot = renderThreadMemory(memory);
+    return Story.make({ memory, providers: { codex: { supportsResumeTurn: true } } })(
       Story.runningTurn(ordinary, "ordinary"),
       Story.emit(Provider.turnCompleted(ordinary)),
-      Story.when(Thread.create(threadId)),
+      Story.when(Thread.create(threadId, { ownFolder: true })),
       Story.when(Thread.send(threadId, "inspect")),
       Story.turnStarts(threadId, "inspect" + snapshot),
       Story.projection(threadId, ({ messages }) => {

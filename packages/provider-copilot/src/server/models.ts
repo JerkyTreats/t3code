@@ -4,7 +4,6 @@ import type { ServerProviderModel } from "@t3tools/contracts/server";
 import * as Schema from "effect/Schema";
 import { createModelCapabilities, getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
-import { COPILOT_DEFAULT_AGENT } from "../settings.ts";
 import {
   needsExperimentalMode,
   type CopilotAgent,
@@ -15,6 +14,7 @@ import {
 export const COPILOT_AUTO_MODEL = "auto";
 const AGENT_OPTION_ID = "agent";
 const AUTO_TIER_OPTION_ID = "autoTier";
+const DEFAULT_AGENT = "default";
 
 export const COPILOT_FALLBACK_CAPABILITIES = createModelCapabilities({ optionDescriptors: [] });
 
@@ -101,7 +101,7 @@ export const companyAutoTier = (company: CompanyModelSettings | undefined): stri
 /** The custom agent to run as, or undefined for Copilot's own. */
 export function copilotAgent(selection: ModelSelection): string | undefined {
   const agent = getModelSelectionStringOptionValue(selection, AGENT_OPTION_ID);
-  return agent === COPILOT_DEFAULT_AGENT ? undefined : agent;
+  return agent === DEFAULT_AGENT ? undefined : agent;
 }
 
 /** The composer reads options per model, so every model, custom ones included, lists the agents. */
@@ -110,7 +110,7 @@ export function withCopilotAgents(
   agents: ReadonlyArray<CopilotAgent>,
 ): ReadonlyArray<ServerProviderModel> {
   const choices = agents.filter(
-    (agent) => agent.userInvocable !== false && agent.id !== COPILOT_DEFAULT_AGENT,
+    (agent) => agent.userInvocable !== false && agent.id !== DEFAULT_AGENT,
   );
   return models.map((model) => {
     const others = (model.capabilities?.optionDescriptors ?? []).filter(
@@ -129,7 +129,7 @@ export function withCopilotAgents(
                   label: "Agent",
                   type: "select",
                   options: [
-                    { id: COPILOT_DEFAULT_AGENT, label: "Default", isDefault: true },
+                    { id: DEFAULT_AGENT, label: "Default", isDefault: true },
                     ...choices.map(({ id, displayName, description }) => ({
                       id,
                       label: displayName.trim() || id,

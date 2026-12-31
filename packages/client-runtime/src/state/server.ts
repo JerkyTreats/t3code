@@ -93,7 +93,6 @@ import type { RpcSession } from "../rpc/session.ts";
 import { mSource, msg, select, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { bumpMcpGatewayRevision, mcpGatewayRevision } from "./mcpGatewayRevision.ts";
-import { createPersistentAgentCommands } from "./fork/persistentAgents.ts";
 
 import * as EnvironmentServers from "./environmentServers.ts";
 import {
@@ -2312,7 +2311,6 @@ export function createServerEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
     }),
-    persistentAgents: createPersistentAgentCommands(runtime, isUnknownRequestTag),
     upsertGlobalAgentInstructionRule: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:global-agent-instructions:upsert",
       tag: WS_METHODS.globalAgentInstructionsUpsertRule,

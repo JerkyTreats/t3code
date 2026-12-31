@@ -289,12 +289,6 @@ function useSettingsIndexSections(): SettingsListSection[] {
           gt`Projects`,
           selectedProjectKey !== null ? { value: projectLabel } : undefined,
         ),
-        page(
-          "SettingsAgents",
-          "person.2",
-          gt`Agents`,
-          selectedProjectKey !== null ? { value: projectLabel } : undefined,
-        ),
         serverPage(
           "SettingsEnvironmentSourceControl",
           "arrow.triangle.branch",

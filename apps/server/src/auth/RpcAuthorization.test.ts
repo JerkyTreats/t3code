@@ -22,10 +22,8 @@ import {
   MessageId,
   RunId,
 } from "@t3tools/contracts/baseSchemas";
-import { clientRpcRequiredScopes } from "@t3tools/contracts/clientRpcPermissions";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
-import { PersistentAgentId } from "@t3tools/contracts/persistentAgents";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
@@ -59,20 +57,6 @@ describe("RPC authorization scopes", () => {
 
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
-  });
-
-  it("requires both grants before the client loads or edits persistent agents", () => {
-    for (const method of [
-      WS_METHODS.persistentAgentList,
-      WS_METHODS.persistentAgentRead,
-      WS_METHODS.persistentAgentSave,
-      WS_METHODS.persistentAgentDelete,
-    ]) {
-      expect(clientRpcRequiredScopes(method, undefined)).toEqual([
-        AuthSettingsWriteScope,
-        AuthProvidersManageScope,
-      ]);
-    }
   });
 
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
@@ -517,50 +501,6 @@ it.effect("hands out a link code or a guest link only within what the session it
     expect(handled).toBe(1);
     yield* supervisor[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.exit);
     expect(handled).toBe(2);
-  }).pipe(Effect.scoped),
-);
-
-it.effect("protects persistent agent memory even when a reader holds one management grant", () =>
-  Effect.gen(function* () {
-    const method = WS_METHODS.persistentAgentRead;
-    const group = WsRpcGroup.omit(
-      ...[...WsRpcGroup.requests.keys()].filter(
-        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
-      ),
-    );
-    const input = { projectId: ProjectId.make("project"), id: PersistentAgentId.make("agent") };
-    let reads = 0;
-    const handler = group.toLayerHandler(method, () =>
-      Effect.sync(() => {
-        reads++;
-        return {
-          ...input,
-          homeThreadId: ThreadId.make("home"),
-          name: "Reviewer",
-          revision: 1,
-          allowDelegation: false,
-          instructions: "",
-          memory: "Project notes",
-        };
-      }),
-    );
-    const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
-      RpcTest.makeClient(group).pipe(
-        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
-      );
-    for (const [held, missing] of [
-      [AuthSettingsWriteScope, AuthProvidersManageScope],
-      [AuthProvidersManageScope, AuthSettingsWriteScope],
-    ] as const) {
-      const reader = yield* clientWith([AuthOrchestrationReadScope, held]);
-      expect(yield* reader[method](input).pipe(Effect.flip)).toMatchObject({
-        _tag: "EnvironmentAuthorizationError",
-        requiredPermission: missing,
-      });
-    }
-    expect(reads).toBe(0);
-    const owner = yield* clientWith([AuthSettingsWriteScope, AuthProvidersManageScope]);
-    expect((yield* owner[method](input)).memory).toBe("Project notes");
   }).pipe(Effect.scoped),
 );
 

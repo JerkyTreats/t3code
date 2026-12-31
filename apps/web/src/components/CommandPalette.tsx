@@ -293,7 +293,6 @@ import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
-import { agentsActionAtom } from "../fork/SidebarAgents";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
@@ -1540,7 +1539,6 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
-  const agentsAction = useAtomValue(agentsActionAtom);
 
   if (projects.length > 0) {
     const activeProjectTitle =
@@ -2094,17 +2092,6 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         queueWorkspaceFocusFromPalette(direction);
       },
-    });
-  }
-
-  if (agentsAction) {
-    actionItems.push({
-      kind: "action",
-      value: "action:agents",
-      searchTerms: ["agents", "instructions", "memory", "delegation"],
-      title: gt`Manage agents`,
-      icon: <BotIcon className={ITEM_ICON_CLASS} />,
-      run: async () => agentsAction.open(),
     });
   }
 

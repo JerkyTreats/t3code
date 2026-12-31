@@ -53,7 +53,6 @@ import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadCanvasStore from "../src/canvas/ThreadCanvasStore.ts";
-import * as AgentCatalog from "../src/persistentAgents/AgentCatalog.ts";
 import type { Migration42BackupInvalidError } from "../src/persistence/Migration42Backup.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
 import {
@@ -69,6 +68,7 @@ import {
 
 export function makeReplayServerConfig(
   scenario: string,
+  home?: string,
 ): Effect.Effect<
   ServerConfig.ServerConfig["Service"],
   PlatformError.PlatformError,
@@ -78,9 +78,11 @@ export function makeReplayServerConfig(
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const baseDir = yield* fs.makeTempDirectoryScoped({
-      prefix: `t3-orchestration-v2-replay-${safeScenario}-`,
-    });
+    const baseDir =
+      home ??
+      (yield* fs.makeTempDirectoryScoped({
+        prefix: `t3-orchestration-v2-replay-${safeScenario}-`,
+      }));
     const stateDir = path.join(baseDir, "userdata");
     const logsDir = path.join(stateDir, "logs");
     const providerLogsDir = path.join(logsDir, "provider");
@@ -193,6 +195,8 @@ export const enabledInstanceSettings = (variant: {
 });
 
 export interface ProviderReplayLayerOptions {
+  /** The T3 home to use. Absent: a temporary one. */
+  readonly baseDir?: string;
   readonly threadCanvas?: Layer.Layer<ThreadCanvasStore.ThreadCanvasStore>;
   readonly databaseLayer?: Layer.Layer<
     SqlClient.SqlClient,
@@ -302,7 +306,7 @@ export function layerWithRegistry<Error>(
 ) {
   const layerServerConfig = Layer.effect(
     ServerConfig.ServerConfig,
-    makeReplayServerConfig(scenario.name).pipe(Effect.orDie),
+    makeReplayServerConfig(scenario.name, options.baseDir).pipe(Effect.orDie),
   ).pipe(Layer.provide(NodeServices.layer));
   // A thread without a worktree would otherwise fall back to process.cwd(), so checkpoints
   // would run git against the checkout running the tests and race its other users.
@@ -422,7 +426,6 @@ export function layerWithRegistry<Error>(
   );
   const layerReplayRuntime = Layer.mergeAll(
     RuntimeLayer.layerCore,
-    AgentCatalog.layer,
     RuntimeLayer.layerEventSink,
     EffectOutbox.layer,
     // The same memoized instances the orchestrator and run execution service use.

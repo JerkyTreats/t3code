@@ -58,3 +58,13 @@ sidebar and palette presentation and mobile list grouping; every thread lists at
 peers already showed them. The field lived only in stored JSON payloads, with no column or migration; records that still
 carry it decode with the key dropped, as `Orchestrator.retiredNesting.test.ts` proves. Neither feature
 creates an active replay, preservation, compatibility or verification obligation.
+
+## F36 persistent agent profiles
+
+Retired by user approval on 2026-12-31. The profile catalog, its web and mobile editors, the four
+profile RPCs, project cleanup, move warnings and named delegation are removed. `delegate_task` loses
+`agentId` and `orchestrator_capabilities` loses `agents`. A saved `persistent-agents.json` stays on
+disk and is no longer read. Threads that carry `persistentAgentId` decode with the key dropped, as
+`Orchestrator.retiredNesting.test.ts` proves. F36 creates no active replay, preservation, compatibility
+or verification obligation. [F37 thread memory](F37-thread-memory.md) owns the separately approved
+replacement.

@@ -76,12 +76,11 @@ import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ThreadCanvasStore from "../canvas/ThreadCanvasStore.ts";
-import * as AgentCatalog from "../persistentAgents/AgentCatalog.ts";
 import {
-  contextForRequest,
-  renderAgentContext,
-  withAgentContext,
-} from "../persistentAgents/agentContext.ts";
+  makeThreadMemory,
+  memoryForRequest,
+  withThreadMemory,
+} from "../threadMemory/threadMemory.ts";
 import { turnCanvasDelivery } from "./TurnCanvasDelivery.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
 import {
@@ -547,7 +546,6 @@ export const layer: Layer.Layer<
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
   | ThreadCanvasStore.ThreadCanvasStore
-  | AgentCatalog.AgentCatalog
   | FileSystem.FileSystem
   | Path.Path
   | ServerConfig.ServerConfig
@@ -573,7 +571,7 @@ export const layer: Layer.Layer<
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const threadCanvas = yield* ThreadCanvasStore.ThreadCanvasStore;
-    const agentCatalog = yield* AgentCatalog.AgentCatalog;
+    const readThreadMemory = yield* makeThreadMemory;
     // The layer builds when the process comes up, so a thread whose last run finished earlier
     // spans a restart.
     const serverStartedAt = yield* Clock.currentTimeMillis;
@@ -2475,20 +2473,14 @@ export const layer: Layer.Layer<
       const turnContext = [turnNotes, canvasDelivery.note]
         .filter((part) => part !== "")
         .join("\n\n");
-      let agentContext = "";
-      if (!slashCommand) {
-        const agent = yield* Effect.result(agentCatalog.forThread(projection.thread));
-        if (agent._tag === "Failure") {
-          yield* settleStartFailure({
-            signal: "persistent-agent-unavailable",
-            title: "Persistent agent unavailable",
-            error: agent.failure,
+      const threadMemory = slashCommand
+        ? ""
+        : yield* readThreadMemory({
+            thread: projection.thread,
+            cwd: resolvedRuntimePolicy.cwd,
+            opensSession: (providerThread.firstRunOrdinal ?? run.ordinal) === run.ordinal,
           });
-          return;
-        }
-        if (agent.success) agentContext = renderAgentContext(agent.success);
-      }
-      const promptSession = withAgentContext(session, agentContext);
+      const promptSession = withThreadMemory(session, threadMemory);
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
@@ -2707,7 +2699,7 @@ export const layer: Layer.Layer<
               modelContextWindow,
               userText:
                 (turnContext === "" ? userText : `${turnContext}\n\n${userText}`) +
-                contextForRequest(userText, agentContext),
+                memoryForRequest(userText, threadMemory),
               attachments: [...promptAttachments, ...canvasDelivery.attachments],
               providerThread: budgetProviderThread,
               nativeContextEstimate:

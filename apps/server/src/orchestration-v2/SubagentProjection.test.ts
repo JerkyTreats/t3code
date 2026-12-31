@@ -18,7 +18,6 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2AppThread,
 } from "@t3tools/contracts/orchestrationV2";
-import { PersistentAgentId } from "@t3tools/contracts/persistentAgents";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
@@ -86,7 +85,6 @@ it("resets a subagent child's snooze, title job and remote delegation but keeps 
   const parentThread: OrchestrationV2AppThread = {
     ...makeParentThread(),
     titleRegeneration: { requestId: CommandId.make("command:parent-title"), startedAt: snoozedAt },
-    persistentAgentId: PersistentAgentId.make("agent-original"),
     delegatedFrom: {
       environmentId: EnvironmentId.make("linked-environment"),
       threadId: ThreadId.make("linked-parent"),
@@ -111,7 +109,6 @@ it("resets a subagent child's snooze, title job and remote delegation but keeps 
   assert.isNull(childThread.snoozedUntil);
   assert.isNull(childThread.snoozedAt);
   assert.isNull(childThread.titleRegeneration);
-  assert.isUndefined(childThread.persistentAgentId);
   assert.isUndefined(childThread.delegatedFrom);
   assert.equal(childThread.projectId, parentThread.projectId);
   assert.equal(childThread.runtimeMode, parentThread.runtimeMode);

@@ -18,15 +18,12 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
-import { PersistentAgentId } from "@t3tools/contracts/persistentAgents";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -40,21 +37,16 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
-import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
   useProjects,
-  useQuietThreadShell,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useEnvironmentIdentities } from "../state/environments";
-import { serverEnvironment } from "../state/server";
-import { environmentShell } from "../state/shell";
-import { threadFamilies } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -164,127 +156,6 @@ describe("sidebar header new thread", () => {
       expect(startThread).toHaveBeenCalledExactlyOnceWith(currentProjectRef);
     }
   });
-});
-
-it("loads agents only for the selected, authorized environment when project IDs coincide", async () => {
-  using stack = new DisposableStack();
-  const style = document.createElement("style");
-  style.textContent = appCss;
-  document.head.append(style);
-  stack.defer(() => style.remove());
-  const ui = useUiStateStore.getState();
-  stack.defer(() => useUiStateStore.setState(ui, true));
-  useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
-  const local = project("shared");
-  const remote = { ...local, environmentId: EnvironmentId.make("remote") };
-  vi.mocked(useEnvironmentIdentities).mockReturnValue([
-    { environmentId: local.environmentId, label: "Laptop" },
-    { environmentId: remote.environmentId, label: "Studio" },
-  ]);
-  vi.mocked(useProjects).mockReturnValue([local, remote]);
-  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
-  stack.defer(() => vi.mocked(useProjects).mockRestore());
-  const agents = serverEnvironment.persistentAgents;
-  const status = Atom.make<"live" | "cached">("live");
-  using _live = vi.spyOn(environmentShell, "statusAtom").mockReturnValue(status);
-  const allowed = Atom.make(true);
-  const denied = Atom.make(false);
-  const revoked = Atom.make(false);
-  using _permission = vi
-    .spyOn(agents.list, "permissionAtom")
-    .mockImplementation((id) => (id === remote.environmentId ? allowed : denied));
-  using _denial = vi
-    .spyOn(agents, "deniedAtom")
-    .mockImplementation((id) => (id === local.environmentId ? allowed : revoked));
-  const moved = makeThreadFixture({
-    environmentId: remote.environmentId,
-    projectId: ProjectId.make("other"),
-    id: ThreadId.make("moved"),
-  });
-  vi.mocked(useQuietThreadShell).mockImplementation((ref) =>
-    ref?.threadId === moved.id ? moved : null,
-  );
-  stack.defer(() => vi.mocked(useQuietThreadShell).mockRestore());
-  const agent = {
-    id: PersistentAgentId.make("reviewer"),
-    revision: 2,
-    projectId: remote.id,
-    homeThreadId: moved.id,
-    name: "Reviewer",
-    allowDelegation: true,
-  };
-  const older = {
-    ...agent,
-    id: PersistentAgentId.make("writer"),
-    homeThreadId: ThreadId.make("older"),
-    name: "Writer",
-  };
-  using family = vi.spyOn(threadFamilies, "familyAtom");
-  using load = vi.spyOn(agents.list, "run").mockReturnValue(Effect.succeed([agent, older]));
-  const profile = { ...agent, instructions: "Review changes", memory: "Draft only" };
-  using _read = vi.spyOn(agents.read, "run").mockReturnValue(Effect.succeed(profile));
-  const edits = { instructions: "Review changes carefully", memory: "", allowDelegation: false };
-  using save = vi
-    .spyOn(agents.save, "run")
-    .mockReturnValue(Effect.succeed({ ...profile, ...edits, revision: 3 }));
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>
-    </AppAtomRegistryProvider>,
-  );
-  expect(load).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Agents", exact: true }).click();
-  const picker = page.getByRole("combobox", { name: "Project", exact: true });
-  await picker.click();
-  await page.getByRole("option", { name: /Studio/ }).click();
-  await expect.element(page.getByRole("button", { name: "New agent" })).toBeEnabled();
-  expect(load.mock.calls.map(([, target]) => target)).toEqual([
-    { environmentId: remote.environmentId, input: { projectId: remote.id } },
-  ]);
-  await expect.element(page.getByRole("button", { name: "Edit Writer" })).toBeVisible();
-  expect(family).not.toHaveBeenCalledWith(remote.environmentId, older.homeThreadId);
-  const edit = page.getByRole("button", { name: "Edit Reviewer" });
-  await edit.click();
-  const instructions = page.getByRole("textbox", { name: "Instructions" });
-  await instructions.fill(edits.instructions);
-  await page.getByRole("button", { name: "Clear memory" }).click();
-  await page.getByRole("switch", { name: "Allow delegation" }).click();
-  const submit = page.getByRole("button", { name: "Save", exact: true });
-  await act(() => appAtomRegistry.set(status, "cached"));
-  await expect.element(instructions).toBeDisabled();
-  await expect.element(submit).toBeDisabled();
-  await act(() => {
-    appAtomRegistry.set(allowed, false);
-    appAtomRegistry.set(status, "live");
-  });
-  await expect.element(instructions).toBeDisabled();
-  await act(() => appAtomRegistry.set(allowed, true));
-  await expect.element(instructions).toHaveValue(edits.instructions);
-  await submit.click();
-  await expect.element(edit).toBeVisible();
-  expect(save.mock.calls.map(([, target]) => target)).toEqual([
-    {
-      environmentId: remote.environmentId,
-      input: {
-        projectId: remote.id,
-        homeThreadId: moved.id,
-        name: agent.name,
-        existing: { id: agent.id, revision: agent.revision },
-        ...edits,
-      },
-    },
-  ]);
-  await edit.click();
-  await expect.element(instructions).toBeVisible();
-  await act(() => appAtomRegistry.set(revoked, true));
-  await expect.element(instructions).not.toBeInTheDocument();
-  await picker.click();
-  await page.getByRole("option", { name: /Laptop/ }).click();
-  await expect.element(page.getByText(/permission to manage agents/)).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "New agent" })).not.toBeInTheDocument();
-  expect(load).toHaveBeenCalledTimes(1);
 });
 
 it("hides and restores an environment's threads and drafts from the project picker", async () => {

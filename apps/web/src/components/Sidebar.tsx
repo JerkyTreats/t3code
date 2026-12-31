@@ -141,7 +141,6 @@ import { isThreadInSidebarView, sidebarViewShowsDrafts } from "../fork/threadSid
 import { useCanvasAnchorsStore } from "../fork/canvasAnchors";
 import { canPlaceThreadOnCanvas, placeThreadOnCanvas } from "../fork/canvasSurfaceCards";
 import { SidebarCanvasSection, useCreateWorkspaceCanvas } from "../fork/SidebarCanvasSection";
-import { SidebarAgents } from "../fork/SidebarAgents";
 import type { SidebarView } from "../fork/threadSidebarView";
 import {
   getThreadKeysToDeselectAfterDelete,
@@ -3875,7 +3874,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
-  const openAgentHome = useStableCallback(navigateToThread);
   const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
   const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
     hasEnvironmentFilter,
@@ -3967,12 +3965,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   {view === "projects" ? gt`Projects` : gt`T3 Threads`}
                 </button>
               ))}
-              <SidebarAgents
-                groups={scopedProjectGroups.length > 0 ? scopedProjectGroups : scopeGroups}
-                viewed={viewed}
-                thread={routeThreadRef}
-                onOpenHome={openAgentHome}
-              />
             </div>
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}

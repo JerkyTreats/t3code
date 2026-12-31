@@ -348,7 +348,6 @@ import * as UsageService from "./usage/UsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as GlobalAgentInstructionsService from "./globalAgentInstructions/GlobalAgentInstructionsService.ts";
 import * as GlobalAgentRuleAnalyticsService from "./globalAgentInstructions/GlobalAgentRuleAnalyticsService.ts";
-import * as PersistentAgents from "./persistentAgents/PersistentAgents.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -3531,7 +3530,6 @@ const layerWsRpc = (
           yield* GlobalAgentInstructionsService.GlobalAgentInstructionsService;
         const globalAgentRuleAnalytics =
           yield* GlobalAgentRuleAnalyticsService.GlobalAgentRuleAnalyticsService;
-        const persistentAgents = yield* PersistentAgents.PersistentAgents;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -4165,10 +4163,6 @@ const layerWsRpc = (
             globalAgentRuleAnalytics.query(input),
           [WS_METHODS.globalAgentInstructionsCheckNativeOverlap]: () =>
             globalAgentInstructions.checkNativeOverlap,
-          [WS_METHODS.persistentAgentList]: (input) => persistentAgents.list(input),
-          [WS_METHODS.persistentAgentRead]: (input) => persistentAgents.read(input),
-          [WS_METHODS.persistentAgentSave]: (input) => persistentAgents.save(input),
-          [WS_METHODS.persistentAgentDelete]: (input) => persistentAgents.remove(input),
           [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),

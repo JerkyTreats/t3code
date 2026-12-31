@@ -543,15 +543,6 @@ import {
   NativeInstructionOverlapReport,
 } from "./globalAgentInstructions.ts";
 import {
-  PersistentAgent,
-  PersistentAgentDeleteInput,
-  PersistentAgentError,
-  PersistentAgentListInput,
-  PersistentAgentReadInput,
-  PersistentAgentSaveInput,
-  PersistentAgentSummary,
-} from "./persistentAgents.ts";
-import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -784,10 +775,6 @@ export const WS_METHODS = {
   globalAgentInstructionsSetRuleEnabled: "globalAgentInstructions.setRuleEnabled",
   globalAgentInstructionsGetAnalytics: "globalAgentInstructions.getAnalytics",
   globalAgentInstructionsCheckNativeOverlap: "globalAgentInstructions.checkNativeOverlap",
-  persistentAgentList: "persistentAgent.list",
-  persistentAgentRead: "persistentAgent.read",
-  persistentAgentSave: "persistentAgent.save",
-  persistentAgentDelete: "persistentAgent.delete",
   guestShareCreate: "guestShare.create",
   guestShareList: "guestShare.list",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
@@ -2906,31 +2893,6 @@ const WsGlobalAgentInstructionsCheckNativeOverlapRpc = Rpc.make(
   },
 );
 
-const PersistentAgentRpcError = Schema.Union([PersistentAgentError, EnvironmentAuthorizationError]);
-
-const WsPersistentAgentListRpc = Rpc.make(WS_METHODS.persistentAgentList, {
-  payload: PersistentAgentListInput,
-  success: Schema.Array(PersistentAgentSummary),
-  error: PersistentAgentRpcError,
-});
-
-const WsPersistentAgentReadRpc = Rpc.make(WS_METHODS.persistentAgentRead, {
-  payload: PersistentAgentReadInput,
-  success: PersistentAgent,
-  error: PersistentAgentRpcError,
-});
-
-const WsPersistentAgentSaveRpc = Rpc.make(WS_METHODS.persistentAgentSave, {
-  payload: PersistentAgentSaveInput,
-  success: PersistentAgent,
-  error: PersistentAgentRpcError,
-});
-
-const WsPersistentAgentDeleteRpc = Rpc.make(WS_METHODS.persistentAgentDelete, {
-  payload: PersistentAgentDeleteInput,
-  error: PersistentAgentRpcError,
-});
-
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -3257,8 +3219,4 @@ export const WsRpcGroup = RpcGroup.make(
   WsGlobalAgentInstructionsSetRuleEnabledRpc,
   WsGlobalAgentInstructionsGetAnalyticsRpc,
   WsGlobalAgentInstructionsCheckNativeOverlapRpc,
-  WsPersistentAgentListRpc,
-  WsPersistentAgentReadRpc,
-  WsPersistentAgentSaveRpc,
-  WsPersistentAgentDeleteRpc,
 ).middleware(RpcScopeAuthorization);

@@ -1,6 +1,6 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { CommandId, MessageId, ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { PersistentAgentSaveInput } from "@t3tools/contracts/persistentAgents";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
@@ -14,15 +14,17 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FiberSet from "effect/FiberSet";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
-import * as AgentCatalog from "../../src/persistentAgents/AgentCatalog.ts";
+import { scratchFolderRoot } from "../../src/project/ManagedProjectFolders.ts";
 import * as PreviewAgentActivity from "../../src/preview/PreviewAgentActivity.ts";
 import * as EffectWorker from "../../src/orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../../src/orchestration-v2/EventSink.ts";
@@ -57,7 +59,8 @@ export interface StoryOptions extends Pick<
 > {
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
-  readonly persistentAgent?: Omit<PersistentAgentSaveInput, "projectId" | "existing">;
+  /** Creates a No project folder with this MEMORY.md for `Thread.create({ ownFolder: true })`. */
+  readonly memory?: string;
   readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
   /** Effect types the story makes fail on purpose; any other failed effect fails the story. */
   readonly expectedFailedEffects?: ReadonlyArray<string>;
@@ -82,7 +85,7 @@ const run = Effect.fn("Story.run")(function* (
   {
     name,
     defaultModel,
-    persistentAgent,
+    memory,
     expectedFailedEffects = [],
     providers,
     settings,
@@ -108,6 +111,19 @@ const run = Effect.fn("Story.run")(function* (
       )
     : undefined;
 
+  const home =
+    memory === undefined
+      ? null
+      : yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-story-home-" });
+          const ownFolder = path.join(scratchFolderRoot(baseDir, path), "story");
+          yield* fileSystem.makeDirectory(ownFolder, { recursive: true });
+          yield* fileSystem.writeFileString(path.join(ownFolder, "MEMORY.md"), memory);
+          return { baseDir, ownFolder };
+        }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+
   const layerDatabase = SqlitePersistence.layerMemory;
   const runtime = yield* Layer.build(
     Layer.merge(
@@ -121,6 +137,7 @@ const run = Effect.fn("Story.run")(function* (
         // Stories drive the effect worker one claim at a time instead of running its daemon.
         {
           ...harnessOptions,
+          ...(home === null ? {} : { baseDir: home.baseDir }),
           databaseLayer: layerDatabase,
           runEffectWorker: false,
           settings: {
@@ -180,14 +197,10 @@ const run = Effect.fn("Story.run")(function* (
       model: "test-model",
     },
     defaultProjectId: ProjectId.make(`project:${storyName}`),
+    ownFolder: home?.ownFolder ?? null,
     nextCommandId: (prefix) => CommandId.make(`${storyName}:${prefix}:${++commandSeq}`),
     nextMessageId: (prefix) => MessageId.make(`${storyName}:${prefix}:${++messageSeq}`),
   };
-  if (persistentAgent) {
-    yield* Context.get(runtime, AgentCatalog.AgentCatalog)
-      .save({ ...persistentAgent, projectId: commandContext.defaultProjectId, existing: null })
-      .pipe(Effect.orDie);
-  }
 
   const workers = yield* FiberSet.make<void, never>();
   let workerFailure: string | undefined;

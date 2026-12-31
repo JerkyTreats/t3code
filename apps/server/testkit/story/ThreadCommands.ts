@@ -38,6 +38,8 @@ export interface CommandContext {
   readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
   readonly defaultModel: ModelSelection;
   readonly defaultProjectId: ProjectId;
+  /** The No project folder the story's `memory` option created. */
+  readonly ownFolder: string | null;
   readonly nextCommandId: (prefix: string) => CommandId;
   readonly nextMessageId: (prefix: string) => MessageId;
 }
@@ -172,6 +174,8 @@ export const Thread = {
       readonly interactionMode?: ProviderInteractionMode;
       readonly branch?: string;
       readonly worktreePath?: string;
+      /** Works in the No project folder that holds the story's `memory`. */
+      readonly ownFolder?: true;
       readonly importedNativeThread?: Extract<
         OrchestrationV2Command,
         { type: "thread.create" }
@@ -192,7 +196,7 @@ export const Thread = {
         runtimeMode: options.runtimeMode ?? "full-access",
         interactionMode: options.interactionMode ?? "default",
         branch: options.branch ?? null,
-        worktreePath: options.worktreePath ?? null,
+        worktreePath: options.ownFolder ? ctx.ownFolder : (options.worktreePath ?? null),
         ...(options.importedNativeThread === undefined
           ? {}
           : { importedNativeThread: options.importedNativeThread }),

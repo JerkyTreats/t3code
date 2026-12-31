@@ -9,7 +9,6 @@ import { T, useGT, useMessages } from "gt-react";
 import { FolderIcon } from "lucide-react";
 import { useState } from "react";
 
-import { AgentMoveWarning } from "../../fork/AgentMoveWarning";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../../hooks/useProjectGroupUpdate";
 import { readProject, useProject } from "../../state/entities";
@@ -165,11 +164,6 @@ export function ThreadProjectPicker(props: {
           panelSize="tall-list"
           value={query}
         >
-          {!current?.isScratch ? (
-            <p className="px-4 py-2 text-xs text-muted-foreground">
-              <AgentMoveWarning />
-            </p>
-          ) : null}
           <CommandPaletteResults
             groups={shownGroups}
             highlightedItemValue={active?.value ?? null}
