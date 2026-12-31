@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ScheduledTaskId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, ScheduledTaskId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId, ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
@@ -116,6 +116,67 @@ describe("Spec: Provider Switch & Context Handoff", () => {
       );
     },
   );
+
+  it.effect("a reply after silent checks carries the last report the user saw", () => {
+    const written = Thread.ref("scheduled-report-then-silence");
+    const sent = Thread.ref("scheduled-message-then-silence");
+    const unfinished = Thread.ref("scheduled-report-then-commentary");
+    const check = (t: ThreadId, ...said: ReadonlyArray<ProviderEventBuilder>) =>
+      [
+        Story.when(Thread.send(t, "check the branches", daily)),
+        Story.turnStarts(t, /check the branches/),
+        ...said.map((event) => Story.emit(event)),
+        Story.emit(Provider.turnCompleted(t)),
+      ] as const;
+    const planned = (t: ThreadId) =>
+      [Story.runningTurn(t, "plan the release"), Story.emit(Provider.turnCompleted(t))] as const;
+    return story(
+      ...planned(written),
+      ...check(written, Provider.assistantMessage(written, "Delete the merged branches?")),
+      ...check(written),
+      ...check(written),
+      Story.when(Thread.send(written, "yes")),
+      Story.turnStarts(written, /Delete the merged branches\?[\s\S]*User message:\nyes$/),
+      Story.emit(Provider.turnCompleted(written)),
+      // The conversation has seen the report by now, so a later reply does not repeat it.
+      ...check(written),
+      Story.when(Thread.send(written, "thanks")),
+      Story.turnStarts(written, /^(?![\s\S]*Delete the merged)[\s\S]*thanks$/),
+
+      ...planned(sent),
+      ...check(
+        sent,
+        Provider.turnItem(sent, {
+          id: "sent-report",
+          type: "dynamic_tool",
+          status: "completed",
+          toolName: "mcp__t3-code__send_to_user",
+          input: {},
+          output: { sentMessage: "Archive the old release?" },
+        }),
+      ),
+      ...check(sent),
+      Story.when(Thread.send(sent, "yes")),
+      Story.turnStarts(sent, /Archive the old release\?[\s\S]*User message:\nyes$/),
+
+      ...planned(unfinished),
+      ...check(unfinished, Provider.assistantMessage(unfinished, "Delete the merged branches?")),
+      ...check(
+        unfinished,
+        Provider.turnItem(unfinished, {
+          id: "half-said",
+          type: "assistant_message",
+          status: "completed",
+          messageId: MessageId.make("message:half-said"),
+          text: "I also found something else",
+          streaming: false,
+          phase: "commentary",
+        }),
+      ),
+      Story.when(Thread.send(unfinished, "yes")),
+      Story.turnStarts(unfinished, /^(?![\s\S]*Delete the merged)[\s\S]*yes$/),
+    );
+  });
 
   it.effect("[#63583] resuming a stopped answer turn stays on the session that asked", () => {
     const t = Thread.ref("scheduled-ask-resume");

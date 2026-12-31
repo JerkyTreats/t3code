@@ -51,6 +51,7 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 import * as EffectAcpErrors from "effect-acp/errors";
 
@@ -95,6 +96,7 @@ import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts"
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
+import { makeScheduledReport } from "./scheduledReport.ts";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
   handoffTokenCapConfig,
@@ -557,6 +559,7 @@ export const layer: Layer.Layer<
   | ProviderAuthService.ProviderAuthService
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
+  | SqlClient.SqlClient
   | RunExecutionService.RunExecutionServiceV2
   | RuntimePolicy.RuntimePolicyV2
   | TurnItemPositionStore.TurnItemPositionStoreV2
@@ -572,6 +575,7 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const threadCanvas = yield* ThreadCanvasStore.ThreadCanvasStore;
     const readThreadMemory = yield* makeThreadMemory;
+    const readScheduledReport = yield* makeScheduledReport;
     // The layer builds when the process comes up, so a thread whose last run finished earlier
     // spans a restart.
     const serverStartedAt = yield* Clock.currentTimeMillis;
@@ -2365,7 +2369,7 @@ export const layer: Layer.Layer<
         // Let read failures stop the turn. Sending a bare confirmation could approve an older offer.
         const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
           turnItemRunIds: [previous.id],
-          turnItemTypes: ["user_message", "assistant_message"],
+          turnItemTypes: ["user_message"],
         });
         const original =
           firstSend === followUp
@@ -2376,20 +2380,13 @@ export const layer: Layer.Layer<
           eligibleReply(original) &&
           (previousIsScheduled || isScheduledFreshRun(previous, turnItems))
         ) {
-          const answer = turnItems.findLast(
-            (item) =>
-              item.type === "assistant_message" &&
-              item.providerThreadId === previous.providerThreadId,
+          scheduledContext = scheduledResponseContext(
+            yield* readScheduledReport({
+              threadId,
+              conversation: providerThread.id,
+              beforeOrdinal: firstSend.ordinal,
+            }),
           );
-          if (
-            answer?.type === "assistant_message" &&
-            answer.status === "completed" &&
-            !answer.streaming &&
-            answer.phase !== "commentary" &&
-            answer.phase !== "partial_answer"
-          ) {
-            scheduledContext = scheduledResponseContext(answer.text);
-          }
         }
       }
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
