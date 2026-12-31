@@ -28,6 +28,10 @@ Runs you start work as in any thread, and so does a scheduled run you write into
 
 Notifications on a computer show the agent's words. Phone notifications show only its name and status, because they pass through outside push services.
 
+## Send work to a project
+
+Ask an agent to do something in a project and it can start a [subagent](./subagents.md) there. The subagent works in that project's folder and gets only its task. It stays with the agent that started it: open it from the agent, answer its questions there, and the agent hears the result.
+
 ## Where it applies
 
 Threads in a project do not send `MEMORY.md`, because that folder belongs to the project. The exception is a project made with **Turn into project**. It keeps the same folder, so every thread that works directly in it receives the file. [Subagents](./subagents.md) and side chats do not receive their parent's file. Moving the thread to another project leaves the folder behind and stops delivery.

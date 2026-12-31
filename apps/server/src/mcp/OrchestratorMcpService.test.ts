@@ -2759,6 +2759,177 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  describe("delegating to another project", () => {
+    const destinationId = ProjectId.make("project:mcp-destination");
+    const destinationRoot = "/work/destination";
+
+    /** Delegates from a thread in its own worktree; returns what was asked of the orchestrator. */
+    const delegateElsewhere = Effect.fn(function* (options: {
+      readonly isolation?: "shared" | "worktree";
+      readonly destination?: Partial<Project> | "missing" | "agents";
+      readonly accepted?: boolean;
+      readonly nonGit?: boolean;
+    }) {
+      const { baseDir } = yield* ServerConfig.ServerConfig;
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const scannedFolders: Array<string> = [];
+      const task = makeSubagent({
+        id: taskId,
+        threadId: parentThreadId,
+        childThreadId,
+        providerInstanceId: codexInstanceId,
+        model: "gpt-5.4",
+        status: "running",
+      });
+      const result = yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service
+          .delegateTask(scope, {
+            task: "Update the freeze date.",
+            target: { projectId: destinationId },
+            mode: "async",
+            clientRequestId: "other-project",
+            ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
+          })
+          .pipe(Effect.result);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: [
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+            ],
+            adapterInstanceIds: [codexInstanceId],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(options.accepted === true),
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(
+                    threadId === parentThreadId
+                      ? (() => {
+                          const parent = parentProjection(commands.length > 0 ? [task] : []);
+                          return {
+                            ...parent,
+                            thread: {
+                              ...parent.thread,
+                              worktreePath: "/work/agent-folder",
+                              branch: "feature/parent",
+                            },
+                          };
+                        })()
+                      : childProjection,
+                  ),
+                dispatch: (command) =>
+                  Effect.sync(() => {
+                    commands.push(command);
+                    return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                  }),
+              }),
+            wrapProjects: (real) =>
+              ProjectService.ProjectService.of({
+                ...real,
+                getById: (id) =>
+                  id !== destinationId
+                    ? Effect.succeedSome(makeProject({ id, workspaceRoot: "/work/parent" }))
+                    : options.destination === "missing"
+                      ? Effect.succeedNone
+                      : Effect.succeedSome(
+                          makeProject({
+                            id,
+                            title: "Destination",
+                            workspaceRoot:
+                              options.destination === "agents"
+                                ? `${baseDir}/scratch`
+                                : destinationRoot,
+                            ...(typeof options.destination === "object" ? options.destination : {}),
+                          }),
+                        ),
+              }),
+            wrapThreadLaunch: (real) =>
+              ThreadLaunchService.ThreadLaunchService.of({
+                ...real,
+                isNonGitProject: (id) =>
+                  Effect.succeed(id === destinationId && options.nonGit === true),
+                childWorktreeRepositories: ({ projectId: id, parentWorktreePath }) =>
+                  Effect.sync(() => {
+                    scannedFolders.push(`${id} ${parentWorktreePath}`);
+                    return [{ path: `${destinationRoot}/a` }];
+                  }),
+              }),
+            wrapGit: (real) =>
+              GitVcsDriver.GitVcsDriver.of({
+                ...real,
+                resolvePrimaryRemoteName: () => Effect.succeed("origin"),
+                resolveDefaultBranchName: () => Effect.succeed("trunk"),
+                resolveCommit: () => Effect.succeed({ commitSha: "destination-commit" }),
+              }),
+          }),
+        ),
+      );
+      return { commands, result, scannedFolders };
+    });
+
+    it.effect("starts in the destination, never in the parent's folder or branch", () =>
+      Effect.gen(function* () {
+        const shared = yield* delegateElsewhere({});
+        assert.isTrue(Result.isSuccess(shared.result));
+        assert.deepInclude(shared.commands[0], {
+          type: "delegated_task.request",
+          parentThreadId,
+          projectId: destinationId,
+        });
+        assert.notProperty(shared.commands[0], "workspaceStrategy");
+
+        const worktree = yield* delegateElsewhere({ isolation: "worktree" });
+        assert.deepInclude(worktree.commands[0], {
+          projectId: destinationId,
+          workspaceStrategy: {
+            type: "worktree",
+            baseRef: "origin/trunk",
+            startFromOrigin: true,
+          },
+        });
+
+        const plainFolder = yield* delegateElsewhere({ isolation: "worktree", nonGit: true });
+        assert.deepEqual(plainFolder.scannedFolders, [`${destinationId} null`]);
+        assert.deepInclude(plainFolder.commands[0], {
+          projectId: destinationId,
+          workspaceStrategy: {
+            type: "worktree",
+            baseRef: "HEAD",
+            repositories: [{ path: `${destinationRoot}/a` }],
+            discoveredOptional: true,
+          },
+        });
+      }),
+    );
+
+    it.effect("refuses a destination that cannot take work, but replays an accepted task", () =>
+      Effect.gen(function* () {
+        for (const [destination, reason] of [
+          ["missing", /was not found/],
+          [{ archivedAt: "2026-12-30T00:00:00.000Z" }, /"Destination" is archived/],
+          ["agents", /Agents work in their own folders/],
+        ] as const) {
+          const { commands, result } = yield* delegateElsewhere({ destination });
+          assert.isTrue(Result.isFailure(result));
+          if (Result.isFailure(result)) {
+            assert.equal(result.failure.code, "invalid_request");
+            assert.match(result.failure.message, reason);
+          }
+          assert.deepEqual(commands, []);
+        }
+        const retried = yield* delegateElsewhere({ destination: "missing", accepted: true });
+        assert.isTrue(Result.isSuccess(retried.result));
+        assert.lengthOf(retried.commands, 1);
+      }),
+    );
+  });
+
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.
   it.effect(
     "starts a worktree child of a multi-repository project from the parent task folder's branch",

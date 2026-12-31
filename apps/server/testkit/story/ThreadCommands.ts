@@ -540,6 +540,8 @@ export const Thread = {
     options: {
       readonly as?: ThreadId;
       readonly remoteChild?: OrchestrationV2RemoteTaskChild;
+      /** Runs the task in this project instead of the parent's. */
+      readonly projectId?: ProjectId;
       readonly completionWake?: "always" | "settled_only";
     } = {},
   ): CommandBuilder => {
@@ -574,6 +576,7 @@ export const Thread = {
         }
         return {
           ...request,
+          ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
           type: "delegated_task.request" as const,
           runtimeMode: "full-access" as const,
           interactionMode: "default" as const,

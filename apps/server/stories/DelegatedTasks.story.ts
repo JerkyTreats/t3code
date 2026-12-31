@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { EnvironmentId, RunId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, RunId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import { ClaudeBackgroundWorkBlocksQueryReplacementError } from "../src/orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
@@ -68,6 +68,47 @@ describe("Spec: Delegated Completion Delivery", () => {
   });
 
   const taskReference = /^.*task_status .*"taskId":"node:delegated-task:[^"]+"}$/;
+
+  it.effect("an agent sends work to another project, answers it and hears the result", () => {
+    const agent = Thread.ref("release-agent");
+    const worker = Thread.ref("release-worker");
+    const projectId = ProjectId.make("project:destination");
+    return Story.make({ name: "delegated-other-project", memory: "Only the date matters." })(
+      Story.when(Thread.create(agent, { ownFolder: true })),
+      Story.when(Thread.send(agent, "move the freeze date")),
+      Story.turnStarts(agent, /Only the date matters/),
+      Story.when(Thread.delegate(agent, "Update the freeze date", { as: worker, projectId })),
+      // The worker gets its task alone: not the agent's memory, folder or branch.
+      Story.turnStarts(worker, /^(?![\s\S]*Only the date matters)[\s\S]*Update the freeze date$/),
+      Story.projection(worker, ({ thread }) => {
+        assert.equal(thread.projectId, projectId);
+        assert.isNull(thread.worktreePath);
+        assert.isNull(thread.branch);
+        assert.deepInclude(thread.lineage, {
+          parentThreadId: agent,
+          relationshipToParent: "subagent",
+        });
+      }),
+      Story.projection(agent, ({ thread }) => {
+        assert.notEqual(thread.projectId, projectId);
+        assert.match(thread.worktreePath ?? "", /scratch/);
+      }),
+      Story.emit(Provider.turnCompleted(agent)),
+      askQuestion(worker, "date"),
+      // Clients show a child's open request on the parent its lineage names.
+      Story.shell(worker, (shell) => {
+        assert.equal(shell.pendingRuntimeRequest?.kind, "user_input");
+        assert.equal(shell.lineage.parentThreadId, agent);
+        assert.equal(shell.projectId, projectId);
+      }),
+      Story.when(Thread.respond(worker, "date", { answers: { date: "Tuesday" } })),
+      Story.call(Provider.steerTurn, { threadId: worker, text: /Tuesday/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.assistantMessage(worker, "MOVED_TO_TUESDAY")),
+      Story.emit(Provider.turnCompleted(worker)),
+      Story.turnStarts(agent, /MOVED_TO_TUESDAY/),
+    );
+  });
 
   it.effect("waits for an unread child steer before waking the parent", () => {
     const parent = Thread.ref("steer-parent");

@@ -4286,6 +4286,8 @@ export const OrchestrationV2Command = Schema.Union([
     creationSurface: Schema.optional(ClientSurface),
     commandId: CommandId,
     parentThreadId: ThreadId,
+    /** Set when the task runs in another project than its parent. */
+    projectId: Schema.optional(ProjectId),
     parentRunId: RunId,
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
