@@ -23,7 +23,7 @@ Reject unsupported conversation rollback before touching files. Only the server 
 
 ## Thread memory
 
-A No project thread owns its folder, so its [`MEMORY.md`](../../fork/F37-thread-memory.md) is read at
+An agent owns its folder, so its [`MEMORY.md`](../../fork/F37-thread-memory.md) is read at
 turn start and added at the provider boundary. The durable user message stays as sent, and the
 server keeps no copy or index of the file.
 

@@ -196,7 +196,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       openedLinkKeys.delete(locationKey);
       setState({
         status: "failed",
-        message: gt`None of your machines can start a thread without a project right now.`,
+        message: gt`None of your machines can start an agent right now.`,
       });
       return;
     }
@@ -390,13 +390,13 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       return (
         <LinkPage
           title={gt`You don't have ${{ repository: name }}`}
-          description={gt`Clone it to work on it here, or start without a project.`}
+          description={gt`Clone it to work on it here, or start an agent.`}
         >
           <Button size="sm" onClick={() => void cloneRepository(state.repository)}>
             {gt`Clone ${{ repository: name }}`}
           </Button>
           <Button size="sm" variant="outline" onClick={openWithoutProject}>
-            <T>Use without project</T>
+            <T>Start an agent</T>
           </Button>
         </LinkPage>
       );

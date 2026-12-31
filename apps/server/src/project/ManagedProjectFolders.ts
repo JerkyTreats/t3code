@@ -35,9 +35,9 @@ export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailab
 ) {
   override get message(): string {
     if (this.repositoryRoot === undefined) {
-      return "Threads without a project are not available on this environment.";
+      return "Agents are not available on this environment.";
     }
-    return `Threads without a project are off because the T3 home ${this.baseDir} is inside the Git repository ${this.repositoryRoot}. If that repository was created by mistake, move ${this.repositoryRoot}/.git out of the way; otherwise point T3CODE_HOME (or --base-dir) at a folder outside it. Then restart T3 Code.`;
+    return `Agents are off because the T3 home ${this.baseDir} is inside the Git repository ${this.repositoryRoot}. If that repository was created by mistake, move ${this.repositoryRoot}/.git out of the way; otherwise point T3CODE_HOME (or --base-dir) at a folder outside it. Then restart T3 Code.`;
   }
 }
 
@@ -49,7 +49,7 @@ export class ScratchFolderError extends Schema.TaggedError<ScratchFolderError>()
   },
 ) {
   override get message(): string {
-    return "Failed to create the folder for threads without a project.";
+    return "Failed to create the folder for agents.";
   }
 }
 
@@ -61,7 +61,7 @@ export class ScratchProjectError extends Schema.TaggedError<ScratchProjectError>
   },
 ) {
   override get message(): string {
-    return "Failed to create the project for threads without a project.";
+    return "Failed to create the project that holds agents.";
   }
 }
 

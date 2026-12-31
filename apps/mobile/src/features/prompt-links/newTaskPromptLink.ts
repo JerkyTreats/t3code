@@ -314,8 +314,8 @@ async function openScratchDraft(request: LinkedDraftRequest) {
   );
   if (environmentId === null) {
     Dialog.alert(
-      m(msg("Could not start without a project")),
-      m(msg("No connected environment offers threads without a project.")),
+      m(msg("Could not start an agent")),
+      m(msg("No connected environment can start agents.")),
     );
     return;
   }
@@ -329,10 +329,10 @@ async function openScratchDraft(request: LinkedDraftRequest) {
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
-        m(msg("Could not start without a project")),
+        m(msg("Could not start an agent")),
         error instanceof Error
           ? (errorDisplayMessage(error, m) ?? error.message)
-          : m(msg("The folder for threads without a project could not be created.")),
+          : m(msg("The folder for agents could not be created.")),
       );
     }
     return;
@@ -443,7 +443,7 @@ async function resolveLink(linkSearch: string) {
     [
       { text: m(msg("Cancel")), style: "cancel" },
       ...(request.prompt
-        ? [{ text: m(msg("Use without project")), onPress: () => void openScratchDraft(request) }]
+        ? [{ text: m(msg("Start an agent")), onPress: () => void openScratchDraft(request) }]
         : []),
       {
         text: m(msg({ context: "verb, clones the repository" })`Clone`),

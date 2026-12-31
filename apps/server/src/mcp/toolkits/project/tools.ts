@@ -205,7 +205,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     scratch: Schema.optional(
       Schema.Boolean.annotate({
         description:
-          "No project: a new Scratch folder. Not with `projectId` or `workspaceStrategy`.",
+          "An Agent in T3's UI: its own new folder, no project. Not a subagent. Not with `projectId` or `workspaceStrategy`.",
       }),
     ),
     reviewPullRequest: Schema.optional(

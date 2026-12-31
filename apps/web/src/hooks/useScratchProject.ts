@@ -27,7 +27,7 @@ async function reportScratchFailure(error: unknown, title?: string) {
   toastManager.add(
     stackedThreadToast({
       type: "error",
-      title: title ?? m(msg("Could not start without a project")),
+      title: title ?? m(msg("Could not start an agent")),
       description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
     }),
   );

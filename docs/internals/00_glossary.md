@@ -13,7 +13,7 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Workspace root   | The project's base filesystem directory on the environment.                                       |
 | Worktree         | A separate Git checkout a thread can use instead of the project's main checkout.                  |
 | Thread           | The durable conversation and work history for a project. Survives provider process exits.         |
-| Persistent agent | A No project thread whose folder holds a [`MEMORY.md`](../user/persistent-agents.md).             |
+| Agent            | In the UI, a thread with its [own folder](../user/agents.md) and no project.                      |
 | T3 Thread        | The fork's independent Electron shell around the hosted chat, F27. Unrelated to `t3 thread`.      |
 | `t3 thread`      | The host CLI command that lists, starts, messages and shows threads. Unrelated to T3 Thread.      |
 | Turn             | One user-to-agent cycle (a run). Provider work can end before checkpoint and diff work settles.   |

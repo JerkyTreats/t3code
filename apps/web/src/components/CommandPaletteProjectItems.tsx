@@ -104,7 +104,7 @@ export function buildProjectSearchItems(
   });
 }
 
-/** Projects to start a thread in or move one to, with the "No project" row in its place. */
+/** Projects to start a thread in or move one to, with the Agent row in its place. */
 export function buildNewThreadInProjectItems(
   input: ProjectItemsInput & {
     readonly searchScope: "group" | "project";
@@ -157,7 +157,7 @@ export function buildNewThreadInProjectItems(
   return items.toSpliced(newThreadNoProjectIndex(entries), 0, {
     kind: "action",
     value: NEW_THREAD_NO_PROJECT_VALUE,
-    searchTerms: ["no project", "without project", "none"],
+    searchTerms: ["agent", "no project", "without project", "none"],
     icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
     ...input.noProject,
   });

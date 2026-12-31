@@ -75,7 +75,7 @@ export function MissingWorkspaceWarning({
                     variant="outline"
                     onClick={() => openThreadWorkspaceDialog(thread, "scratch")}
                   >
-                    <T>Continue without project</T>
+                    <T>Continue as an agent</T>
                   </Button>
                 ) : null}
               </>
@@ -149,7 +149,7 @@ function ContinueWithoutProjectDialog(props: {
       <DialogPopup showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>
-            <T>Continue without project</T>
+            <T>Continue as an agent</T>
           </DialogTitle>
           <DialogDescription>
             <T>This thread will continue in an empty folder. Its conversation stays here.</T>

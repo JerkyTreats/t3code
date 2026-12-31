@@ -61,7 +61,7 @@ export function ThreadProjectPicker(props: {
       title: gt`Thread moved`,
       description:
         projectId === null
-          ? gt`No project`
+          ? gt({ context: "a thread with its own folder and no project" })`Agent`
           : readProject(scopeProjectRef(thread.environmentId, projectId))?.title,
     });
   };
@@ -101,7 +101,12 @@ export function ThreadProjectPicker(props: {
         : null;
     },
     runProject: (project) => moveTo(project.id),
-    noProject: current?.isScratch ? null : { title: gt`No project`, run: () => moveTo(null) },
+    noProject: current?.isScratch
+      ? null
+      : {
+          title: gt({ context: "a thread with its own folder and no project" })`Agent`,
+          run: () => moveTo(null),
+        },
   });
   // Enter confirms a drop, so the project it landed on leads.
   const droppedOnFirst = (item: CommandPaletteActionItem) =>

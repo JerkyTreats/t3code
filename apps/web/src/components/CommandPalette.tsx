@@ -1100,7 +1100,7 @@ function OpenCommandPaletteDialog(props: {
         scratchTargetEnvironmentId === null
           ? null
           : {
-              title: gt`No project`,
+              title: gt({ context: "a thread with its own folder and no project" })`Agent`,
               shortcutCommand: "chat.newWithoutProject",
               run: () => startScratchThread(scratchTargetEnvironmentId),
             },
@@ -1588,8 +1588,8 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:new-thread-without-project",
-      searchTerms: ["new thread", "no project", "without project", "none", "chat"],
-      title: gt`New thread without a project`,
+      searchTerms: ["new thread", "agent", "no project", "without project", "none", "chat"],
+      title: gt`New agent`,
       icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.newWithoutProject",
       run: () => startScratchThread(scratchTargetEnvironmentId),

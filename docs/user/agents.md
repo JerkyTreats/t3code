@@ -1,10 +1,10 @@
-# Persistent agents
+# Agents
 
-A persistent agent is a thread you keep. Start one with [**No project**](./thread-sidebar.md#start-without-a-project) and tell it what you want. There is no form, profile or separate list. Pin, rename, snooze or archive it like any other thread, and change its model or [permissions](./permission-modes.md) in the composer.
+An agent is a thread with its own folder in place of a project. [Start one](./thread-sidebar.md#start-an-agent) and tell it what you want. There is no form or profile. It sits in the same list as your project threads. Pin, rename, snooze or archive it like any other thread, and change its model or [permissions](./permission-modes.md) in the composer.
 
 ## What it remembers
 
-Every No project thread has its own folder. When that folder holds a `MEMORY.md`, T3 Code sends the file with each message you, a [schedule](./project-settings.md#scheduled-tasks-and-webhooks) or another agent sends to the thread. It reaches every provider and survives a restart, `/clear` and a change of model.
+When an agent's folder holds a `MEMORY.md`, T3 Code sends the file with each message you, a [schedule](./project-settings.md#scheduled-tasks-and-webhooks) or another agent sends to it. It reaches every provider and survives a restart, `/clear` and a change of model.
 
 - Ask the agent to remember something, or edit the file yourself. An edit applies from the next message.
 - Write it any way you like. T3 Code never rewrites, summarizes or sorts it.

@@ -712,7 +712,7 @@ export function NewTaskFlowProvider(
         errorDisplayMessage(error, messages) ??
           (triage?._tag === "Failure"
             ? messages(msg("The server could not prepare triage."))
-            : messages(msg("The folder for threads without a project could not be created."))),
+            : messages(msg("The folder for agents could not be created."))),
       );
     }
     return false;

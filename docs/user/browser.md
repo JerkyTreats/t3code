@@ -20,4 +20,4 @@ Close the source browser. In desktop **Settings → Browser → Browser profiles
 
 ## Default browser on macOS
 
-Select T3 Code in **System Settings → Desktop & Dock → Default web browser**. Switch back there too. Links open in the active browser panel or a new no-project thread.
+Select T3 Code in **System Settings → Desktop & Dock → Default web browser**. Switch back there too. Links open in the active browser panel or a new agent.

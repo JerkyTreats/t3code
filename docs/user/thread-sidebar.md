@@ -8,15 +8,15 @@ Threads in one checkout share files and a branch. Choose **New worktree** for is
 
 Press `Cmd/Ctrl+Enter` to send and open another draft or, from an idle thread, advance to the next thread. Add Shift if that's already your send shortcut.
 
-### Start without a project
+### Start an agent
 
-Pick **No project** (`mod+alt+n` on web or desktop). [Keep one as a persistent agent](./persistent-agents.md) with a `MEMORY.md` in its folder. **Turn into project** keeps the scratch folder in place. Use [Git actions](./source-control.md#show-git-actions) → **Initialize Git** for version control. Deleting the thread leaves its folder under `~/.t3/scratch`. Scratch threads aren't available inside a Git-managed T3 data directory.
+Pick **Agent** (`mod+alt+n` on web or desktop) for a thread with its own folder and no project. An [agent](./agents.md) can keep a `MEMORY.md` there. **Turn into project** keeps the scratch folder in place. Use [Git actions](./source-control.md#show-git-actions) → **Initialize Git** for version control. Deleting the thread leaves its folder under `~/.t3/scratch`. Agents aren't available inside a Git-managed T3 data directory.
 
 ## Move or repair a thread
 
 Choose **Move to project…** on an idle thread. The conversation and link follow you. Files stay behind. [Moving between machines](./remote-access.md#continue-a-thread-on-another-machine) can transfer files too.
 
-For a missing workspace, restore it and choose **Check again**, **Choose folder** for a worktree, or **Continue without project** for an empty folder. **Change project folder** affects every thread using that project folder.
+For a missing workspace, restore it and choose **Check again**, **Choose folder** for a worktree, or **Continue as an agent** for an empty folder. **Change project folder** affects every thread using that project folder.
 
 ## Find and organize work
 

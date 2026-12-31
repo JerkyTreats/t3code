@@ -76,7 +76,7 @@ export function MissingWorkspaceCard({
             }
           />
           {thread.lineage.sideChat !== true ? (
-            <Button label={gt`Continue without project`} onPress={() => open("scratch")} />
+            <Button label={gt`Continue as an agent`} onPress={() => open("scratch")} />
           ) : null}
         </View>
       ) : null}
@@ -111,7 +111,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const [error, setError] = useState<string | null>(null);
   const source = thread?.worktreePath ?? current?.workspaceRoot;
   const close = () => navigation.goBack();
-  const title = mode === "scratch" ? gt`Continue without project` : gt`Move thread to project`;
+  const title = mode === "scratch" ? gt`Continue as an agent` : gt`Move thread to project`;
   const submit = async () => {
     const target =
       mode === "scratch" || selection === "scratch"
@@ -190,7 +190,9 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
           {!current?.isScratch ? (
             <Pressable
               accessibilityRole="radio"
-              accessibilityLabel={gt`No project`}
+              accessibilityLabel={gt({
+                context: "a thread with its own folder and no project",
+              })`Agent`}
               accessibilityState={{ checked: selection === "scratch" }}
               disabled={pending}
               onPress={() => setSelection("scratch")}
@@ -206,7 +208,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
                 type="monochrome"
               />
               <Text className="flex-1 font-t3-medium">
-                <T>No project</T>
+                <T context="a thread with its own folder and no project">Agent</T>
               </Text>
             </Pressable>
           ) : null}

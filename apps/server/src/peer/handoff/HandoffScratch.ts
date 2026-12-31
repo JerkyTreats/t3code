@@ -12,7 +12,7 @@ import { MAX_HANDOFF_BUNDLE_BYTES } from "./HandoffGit.ts";
 const MAX_ENTRIES = 10_000;
 const tooLarge = new ThreadHandoffError({
   reason: "refused",
-  message: "The No project folder exceeds the move limit of 50 MiB or 10,000 entries.",
+  message: "The agent's folder exceeds the move limit of 50 MiB or 10,000 entries.",
 });
 
 const invalidName = (name: string) =>
@@ -25,7 +25,7 @@ const invalidName = (name: string) =>
 
 const unsupported = new ThreadHandoffError({
   reason: "refused",
-  message: "A No project move cannot include links or special files.",
+  message: "An agent's move cannot include links or special files.",
 });
 
 export const pack = Effect.fn("HandoffScratch.pack")(
@@ -40,7 +40,7 @@ export const pack = Effect.fn("HandoffScratch.pack")(
     ) {
       return yield* new ThreadHandoffError({
         reason: "refused",
-        message: "This thread needs its own No project folder to move.",
+        message: "This agent needs its own folder to move.",
       });
     }
 
@@ -73,7 +73,7 @@ export const pack = Effect.fn("HandoffScratch.pack")(
         if (invalidName(name)) {
           return yield* new ThreadHandoffError({
             reason: "refused",
-            message: `Cannot move "${relative}". No project moves exclude Git repositories and names with colons or backslashes.`,
+            message: `Cannot move "${relative}". Agent moves exclude Git repositories and names with colons or backslashes.`,
           });
         }
         if (!directory && type !== "File") return yield* unsupported;
@@ -108,7 +108,7 @@ export const pack = Effect.fn("HandoffScratch.pack")(
       catch: (cause) =>
         new ThreadHandoffError({
           reason: "failed",
-          message: "Could not pack the No project folder.",
+          message: "Could not pack the agent's folder.",
           cause,
         }),
     });
@@ -122,7 +122,7 @@ export const pack = Effect.fn("HandoffScratch.pack")(
       Effect.fail(
         new ThreadHandoffError({
           reason: "failed",
-          message: "Could not read the No project folder.",
+          message: "Could not read the agent's folder.",
           cause,
         }),
       ),
@@ -135,6 +135,7 @@ export const unpack = Effect.fn("HandoffScratch.unpack")(function* (file: string
   let refused = false;
   const invalid = new OrchestratorMcpFailure({
     code: "invalid_request",
+    // Older peers match this text to tell a refused folder from a landed move.
     message: "The No project folder could not be unpacked safely.",
   });
   const fs = yield* FileSystem.FileSystem;

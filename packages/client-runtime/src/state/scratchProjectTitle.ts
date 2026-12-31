@@ -3,11 +3,18 @@ import type { M } from "gt-i18n";
 
 import type { EnvironmentProject } from "./models.ts";
 
-/** The English title the server gives a new scratch project; shown translated. */
+/** The title the server stores for a new scratch project. Older clients compare against it. */
 export const SCRATCH_PROJECT_TITLE = "No project";
 
+/** What clients call a scratch project that kept its stored title; labels show it translated. */
+export const SCRATCH_PROJECT_NAME = "Agent";
+
+/** The title a client holds for a scratch project. One the user renamed keeps its name. */
+export const scratchProjectName = (title: string) =>
+  title === SCRATCH_PROJECT_TITLE ? SCRATCH_PROJECT_NAME : title;
+
 /**
- * A scratch project still named by the server shows "No project" in the viewer's language.
+ * A scratch project the user has not renamed shows "Agent" in the viewer's language.
  * Null for other projects and for a scratch project the user renamed, which keeps its name.
  */
 export function scratchProjectDefaultLabel(
@@ -15,7 +22,8 @@ export function scratchProjectDefaultLabel(
   resolve: M,
 ): string | null {
   if (project.isScratch !== true) return null;
-  return project.hasCustomTitle !== true || project.title === SCRATCH_PROJECT_TITLE
-    ? resolve(msg("No project"))
+  return project.hasCustomTitle !== true ||
+    scratchProjectName(project.title) === SCRATCH_PROJECT_NAME
+    ? resolve(msg({ context: "a thread with its own folder and no project" })`Agent`)
     : null;
 }

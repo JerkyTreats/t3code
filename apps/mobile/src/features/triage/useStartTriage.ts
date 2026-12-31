@@ -76,8 +76,7 @@ export function useStartTriage() {
       if (!isAtomCommandInterrupted(scratch)) {
         Function.pipe(
           squashAtomCommandFailure(scratch),
-          (failure) =>
-            errorMessage(failure, gt`This machine cannot start threads without a project.`),
+          (failure) => errorMessage(failure, gt`This machine cannot start agents.`),
           fail,
         );
       }

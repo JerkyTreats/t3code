@@ -92,7 +92,7 @@ export function useStartTriage() {
 
   return async (environmentId: EnvironmentId) => {
     if (scratchWorkspaceRootFor(environmentId) === null) {
-      fail(m(msg("This machine cannot start threads without a project.")));
+      fail(m(msg("This machine cannot start agents.")));
       return;
     }
     const requestingRouteHref = router.state.location.href;

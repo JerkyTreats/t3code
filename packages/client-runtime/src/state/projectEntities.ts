@@ -8,6 +8,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentProject } from "./models.ts";
 import { scopeProject } from "./models.ts";
 import { isScratchProject } from "./projects.ts";
+import { scratchProjectName } from "./scratchProjectTitle.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } from "./entities.ts";
 
@@ -80,7 +81,9 @@ export function createEnvironmentProjectAtoms(input: {
           ? null
           : {
               ...scopeProject(ref.environmentId, source),
-              ...(scratch ? { isScratch: true as const } : {}),
+              ...(scratch
+                ? { isScratch: true as const, title: scratchProjectName(source.title) }
+                : {}),
             };
       return previousValue;
     }).pipe(Atom.withLabel(`environment-project:${key}`));

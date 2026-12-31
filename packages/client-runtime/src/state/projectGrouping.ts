@@ -693,7 +693,7 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
       key,
       label:
         (input.groupScratchProjects && representative.isScratch
-          ? resolve(msg("No project"))
+          ? resolve(msg({ context: "a thread with its own folder and no project" })`Agent`)
           : scratchProjectDefaultLabel(representative, resolve)) ??
         (members.length > 1
           ? deriveProjectGroupLabel({

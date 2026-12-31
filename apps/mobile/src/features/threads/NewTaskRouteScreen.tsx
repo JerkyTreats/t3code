@@ -325,9 +325,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         Dialog.alert(
-          gt`Could not start without a project`,
-          errorDisplayMessage(error, m) ??
-            gt`The folder for threads without a project could not be created.`,
+          gt`Could not start an agent`,
+          errorDisplayMessage(error, m) ?? gt`The folder for agents could not be created.`,
         );
       }
       return;
@@ -401,8 +400,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               <View collapsable={false} className="overflow-hidden rounded-[28px] bg-grouped-card">
                 <NavigationRow
                   className="bg-grouped-card"
-                  title={gt`No project`}
-                  subtitle={gt`Start a task without a project`}
+                  title={gt({ context: "a thread with its own folder and no project" })`Agent`}
+                  subtitle={gt`Works in its own folder`}
                   disabled={!canStartScratch}
                   onPress={() => void startScratch()}
                   leading={
@@ -419,7 +418,9 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               <View collapsable={false} className="overflow-hidden rounded-[24px] bg-grouped-card">
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt`No project`}
+                  accessibilityLabel={gt({
+                    context: "a thread with its own folder and no project",
+                  })`Agent`}
                   disabled={!canStartScratch}
                   onPress={() => void startScratch()}
                   className={cn(
@@ -437,10 +438,10 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                   </View>
                   <View className="min-w-0 flex-1">
                     <Text className="text-base font-t3-bold leading-snug">
-                      <T>No project</T>
+                      <T context="a thread with its own folder and no project">Agent</T>
                     </Text>
                     <Text className="text-xs leading-snug text-foreground-muted" numberOfLines={1}>
-                      <T>Start a task without a project</T>
+                      <T>Works in its own folder</T>
                     </Text>
                   </View>
                   <SymbolView
@@ -488,7 +489,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                   {canStartScratch ? (
                     <View>
                       <Button
-                        label={gt`Start without a project`}
+                        label={gt`Start an agent`}
                         tone="secondary"
                         onPress={() => void startScratch()}
                       />
@@ -515,7 +516,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                   {canStartScratch ? (
                     <View>
                       <Button
-                        label={gt`Start without a project`}
+                        label={gt`Start an agent`}
                         tone="secondary"
                         onPress={() => void startScratch()}
                       />

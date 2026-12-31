@@ -113,7 +113,7 @@ const make = Effect.gen(function* () {
       !(isScratch || alreadyPromoted)
     ) {
       return yield* new ThreadWorkspaceError({
-        reason: "Only a No project thread with its own folder can become a project.",
+        reason: "Only an agent with its own folder can become a project.",
       });
     }
 
@@ -228,7 +228,7 @@ const make = Effect.gen(function* () {
       const projectId =
         target.type === "scratch"
           ? (yield* managedFolders.ensureScratchProject.pipe(
-              Effect.mapError(fail("Could not open No project.")),
+              Effect.mapError(fail("Could not open the folder for agents.")),
             )).projectId
           : target.type === "project"
             ? target.projectId
@@ -361,9 +361,9 @@ const make = Effect.gen(function* () {
             Effect.map(Option.getOrNull),
             Effect.filterOrFail(
               (folder) => folder !== null,
-              () => new ThreadWorkspaceError({ reason: "Could not create a No project folder." }),
+              () => new ThreadWorkspaceError({ reason: "Could not create the agent's folder." }),
             ),
-            Effect.mapError(fail("Could not create a No project folder.")),
+            Effect.mapError(fail("Could not create the agent's folder.")),
           );
       }
       const commandId = CommandId.make(`thread-workspace-move:${yield* randomId}`);

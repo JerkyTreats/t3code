@@ -108,7 +108,7 @@ const make = Effect.gen(function* () {
       if (input.projectId === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
-          message: "A move needs a project or a No project folder.",
+          message: "A move needs a project or an agent's folder.",
         });
       return { projectId: input.projectId };
     }
@@ -121,7 +121,7 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
-        message: "A No project move picks its own folder and cannot include a Git checkout.",
+        message: "An agent's move picks its own folder and cannot include a Git checkout.",
       });
     }
     const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -137,7 +137,7 @@ const make = Effect.gen(function* () {
         if (Option.isNone(folder))
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
-            message: "Could not create a No project folder.",
+            message: "Could not create the agent's folder.",
           });
         const undo = fileSystem.remove(folder.value, { recursive: true }).pipe(Effect.ignore);
         yield* HandoffScratch.unpack(bundlePath, folder.value).pipe(
