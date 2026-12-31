@@ -10,7 +10,11 @@ import type { Project } from "@t3tools/contracts/project";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
-import { projectThreadAwarenessV2, subagentUserWait } from "./agentAwareness.ts";
+import {
+  agentNotificationText,
+  projectThreadAwarenessV2,
+  subagentUserWait,
+} from "./agentAwareness.ts";
 
 const NOW = "2026-05-22T12:00:00.000Z";
 
@@ -48,6 +52,39 @@ describe("projectThreadAwarenessV2", () => {
     settledOverride: null,
     updatedAt,
     ...overrides,
+  });
+
+  it("quotes what an agent told or asked, but never in the state the push relay sends on", () => {
+    const wordsOf = (overrides: Partial<OrchestrationV2ThreadShell>) => {
+      const thread = {
+        ...v2Thread({ status: "completed" }),
+        latestRunStartedAt: DateTime.makeUnsafe(NOW),
+        ...overrides,
+      };
+      const state = projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread,
+      })!;
+      const words = agentNotificationText(state.phase, thread);
+      if (words !== undefined) expect(JSON.stringify(state)).not.toContain(words);
+      return words;
+    };
+    const told = (at: string) => ({ agentMessage: { text: "The disk is full.", at } });
+    expect(wordsOf(told(NOW))).toBe("The disk is full.");
+    expect(wordsOf(told("2026-05-22T11:59:59.999Z"))).toBeUndefined();
+    expect(
+      wordsOf({
+        ...told(NOW),
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("request"),
+          kind: "user_input",
+          createdAt: updatedAt,
+          question: "Delete the old logs?",
+        },
+      }),
+    ).toBe("Delete the old logs?");
+    expect(wordsOf({})).toBeUndefined();
   });
 
   it.each([

@@ -16,6 +16,18 @@ Keep secrets out of `MEMORY.md`. An agent that reads email or web pages can save
 
 Messages that start with a slash skip the file so it stays out of command arguments. A message sent during a running turn uses the copy that turn started with. Deleting the file stops delivery, and earlier copies stay in the conversation until `/clear`.
 
+## How it reaches you
+
+An agent often runs without you, on a [schedule or webhook](./project-settings.md#scheduled-tasks-and-webhooks). In those runs it speaks up only by sending you a message or asking a question. Its other text stays in the thread and does not move, mark or announce it.
+
+- **A message** moves the agent up the list, marks it unread and notifies you with the agent's own words.
+- **A question** shows **Input** until you answer or dismiss it, even while later runs come and go. Pick one of its choices or type your own answer. The answer goes to the run that asked.
+- A failed run still shows as failed.
+
+Runs you start work as in any thread, and so does a scheduled run you write into. A scheduled prompt that starts with a slash, or a provider that cannot use T3 Code's tools, shows everything the agent writes.
+
+Notifications on a computer show the agent's words. Phone notifications show only its name and status, because they pass through outside push services.
+
 ## Where it applies
 
 Threads in a project do not send `MEMORY.md`, because that folder belongs to the project. The exception is a project made with **Turn into project**. It keeps the same folder, so every thread that works directly in it receives the file. [Subagents](./subagents.md) and side chats do not receive their parent's file. Moving the thread to another project leaves the folder behind and stops delivery.

@@ -643,6 +643,56 @@ export const Thread = {
       }),
     ),
 
+  /** Records what the running agent sent with `send_to_user`, as the tool's handler does. */
+  recordSent: (
+    threadId: ThreadId,
+    message: string,
+    question?: { readonly text: string; readonly choices: ReadonlyArray<string> },
+  ): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `sent_message.record ${quote(message)}`,
+    threadId,
+    build: Effect.fn("Story.Thread.recordSent")(function* (ctx, tid) {
+      const runId = yield* orFail(
+        activeRunId(yield* projectionOf(ctx.orchestrator, tid)),
+        `Thread.recordSent: ${tid} has no run`,
+      );
+      return {
+        type: "sent_message.record" as const,
+        commandId: ctx.nextCommandId("sent"),
+        threadId: tid,
+        runId,
+        message,
+        ...(question === undefined ? {} : { question }),
+      };
+    }),
+  }),
+
+  /** Answers the thread's pending question. */
+  answer: (threadId: ThreadId, answer: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `answer ${quote(answer)}`,
+    threadId,
+    build: Effect.fn("Story.Thread.answer")(function* (ctx, tid) {
+      const { turnItems } = yield* projectionOf(ctx.orchestrator, tid);
+      const asked = turnItems.findLast(
+        (item) => item.type === "user_input_request" && item.status === "waiting",
+      );
+      if (asked?.type !== "user_input_request") {
+        return yield* new StepFailed({ message: `Thread.answer: ${tid} has no open question` });
+      }
+      return {
+        type: "runtime-request.respond" as const,
+        commandId: ctx.nextCommandId("answer"),
+        threadId: tid,
+        requestId: asked.requestId,
+        answers: { [asked.questions[0]?.id ?? ""]: answer },
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+      };
+    }),
+  }),
+
   respond: (
     threadId: ThreadId,
     requestId: string,

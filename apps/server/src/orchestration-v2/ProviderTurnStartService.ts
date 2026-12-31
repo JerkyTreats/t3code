@@ -82,6 +82,7 @@ import {
   memoryForRequest,
   withThreadMemory,
 } from "../threadMemory/threadMemory.ts";
+import { AGENT_RUN_NOTE, makeReadAgentRun } from "./agentRunStart.ts";
 import { turnCanvasDelivery } from "./TurnCanvasDelivery.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
 import {
@@ -576,6 +577,7 @@ export const layer: Layer.Layer<
     const threadCanvas = yield* ThreadCanvasStore.ThreadCanvasStore;
     const readThreadMemory = yield* makeThreadMemory;
     const readScheduledReport = yield* makeScheduledReport;
+    const readAgentRun = yield* makeReadAgentRun;
     // The layer builds when the process comes up, so a thread whose last run finished earlier
     // spans a restart.
     const serverStartedAt = yield* Clock.currentTimeMillis;
@@ -2439,6 +2441,13 @@ export const layer: Layer.Layer<
             pullRequests: projection.thread.pullRequests,
             compactionMessageIds: compactionMessageIds(),
           });
+      const agentRun = yield* readAgentRun({
+        thread: projection.thread,
+        cwd: resolvedRuntimePolicy.cwd,
+        message,
+        slashCommand,
+        session,
+      });
       const turnNotes = [
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
@@ -2458,6 +2467,7 @@ export const layer: Layer.Layer<
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
         scheduledContext,
+        agentRun?.repliesBySending === true ? AGENT_RUN_NOTE : "",
       ]
         .filter((part) => part !== "")
         .join("\n\n");
@@ -3641,6 +3651,7 @@ export const layer: Layer.Layer<
       const runningRun: OrchestrationV2Run = {
         ...run,
         ...(rewoundHandoff === undefined ? {} : { contextHandoffId: rewoundHandoff.id }),
+        ...(agentRun === undefined ? {} : { agentRun }),
         status: "running",
         startedAt: run.startedAt ?? now,
       };

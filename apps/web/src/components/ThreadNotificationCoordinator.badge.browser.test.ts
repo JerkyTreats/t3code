@@ -465,6 +465,47 @@ it("falls back to a tracked browser notification when native delivery fails", as
   expect(state.badge).toHaveBeenLastCalledWith(0);
 });
 
+it("shows an agent's own words under its name", async () => {
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  app.start();
+  const agent = (
+    turnId: string,
+    overrides: Partial<typeof thread>,
+    source: Record<string, unknown>,
+  ) => {
+    const row = toV2ThreadShell({
+      ...thread,
+      latestTurn: { turnId, state: "completed", completedAt: "2026-09-13T07:00:02.000Z" },
+      ...overrides,
+    });
+    return {
+      status: "live",
+      snapshot: Option.some({ threads: [{ ...row, ...source }] }),
+    };
+  };
+  const agentMessage = { text: "The disk is full.", at: "2026-09-13T07:00:01.000Z" };
+  state.shells.set("one", agent("told", {}, { agentMessage }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]).toMatchObject({
+    title: "Test thread",
+    options: { body: "The disk is full." },
+  });
+
+  const pendingRuntimeRequest = {
+    id: "request-1",
+    kind: "user_input",
+    createdAt: SHELL_NOW,
+    question: "Delete the old logs?",
+  };
+  state.shells.set("one", agent("asked", {}, { agentMessage, pendingRuntimeRequest }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(TestNotification.sent[1]).toMatchObject({
+    title: "Test thread",
+    options: { body: "Delete the old logs?" },
+  });
+});
+
 it("presents a single completion when a connected monitor finishes its run with a final wake", async () => {
   await using app = setup();
   using _timers = fakeTimers();

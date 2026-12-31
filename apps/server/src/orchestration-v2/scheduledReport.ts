@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { makeAgentRunSql } from "./agentRuns.ts";
+
 /** Enough of one run's visible replies; the quotation keeps only the end of them. */
 const MAX_REPLIES = 20;
 
@@ -17,6 +19,7 @@ const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
  */
 export const makeScheduledReport = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const { speaksOnlyBySending } = makeAgentRunSql(sql);
 
   return Effect.fn("ScheduledReport.read")(function* (input: {
     readonly threadId: ThreadId;
@@ -32,10 +35,13 @@ export const makeScheduledReport = Effect.gen(function* () {
       readonly output: string | null;
     }>`
       SELECT run.run_id,
-        CASE item.type WHEN 'assistant_message' THEN json_extract(item.payload_json, '$.text') END AS text,
-        (run.status = 'completed' AND item.status = 'completed'
+        CASE item.type
+          WHEN 'assistant_message' THEN json_extract(item.payload_json, '$.text')
+          WHEN 'user_input_request' THEN json_extract(item.payload_json, '$.questions[0].question')
+        END AS text,
+        (item.type = 'user_input_request' OR (run.status = 'completed' AND item.status = 'completed'
           AND coalesce(json_extract(item.payload_json, '$.phase'), 'final_answer') = 'final_answer'
-        ) AS finished,
+        )) AS finished,
         json_extract(item.payload_json, '$.toolName') AS tool_name,
         CASE item.type WHEN 'dynamic_tool' THEN item.payload_json -> '$.output' END AS output
       FROM orchestration_v2_projection_runs run
@@ -50,7 +56,10 @@ export const makeScheduledReport = Effect.gen(function* () {
             AND own.ordinal < ${input.beforeOrdinal}
         ), 0)
         AND (
-          (item.type = 'assistant_message' AND trim(json_extract(item.payload_json, '$.text')) <> '')
+          (item.type = 'assistant_message' AND trim(json_extract(item.payload_json, '$.text')) <> ''
+            AND NOT ${speaksOnlyBySending("run")})
+          -- A question sent with a message, which the user may answer in their own next message.
+          OR (item.type = 'user_input_request' AND ${speaksOnlyBySending("run")})
           -- A sent message or page always sets inline_work_output, so other tool bodies stay unread.
           OR (item.type = 'dynamic_tool' AND item.status = 'completed' AND item.inline_work_output = 1
             AND (item.payload_json LIKE '%sentMessage%' OR item.payload_json LIKE '%htmlRender%'))

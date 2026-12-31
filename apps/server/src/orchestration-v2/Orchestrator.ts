@@ -283,6 +283,8 @@ import {
   isQuietRunForShell,
   isSilentRunForShell,
 } from "./ProjectionStore.ts";
+import { agentMessageText, newestAgentMessage, saidInRun } from "./agentRuns.ts";
+import { sentQuestion } from "./sentQuestion.ts";
 import {
   ProviderAdapterRegistryLookupError,
   ProviderAdapterRegistryV2,
@@ -1028,6 +1030,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.completion-delivery.dispose":
     case "thread.created.record":
       return command.parentThreadId;
+    case "sent_message.record":
     case "secret_request.record":
     case "link_request.record":
     case "feedback_request.record":
@@ -3243,19 +3246,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // notifications until the rewind waiter has reacquired the thread lock.
   const rewindStarts = new Map<ThreadId, { runId: RunId; selected: boolean }>();
 
+  /** Keeps what an agent's last run said on its thread, since the starting run becomes the latest. */
+  const threadWithAgentMessage = Effect.fn("Orchestrator.threadWithAgentMessage")(function* ({
+    thread,
+    runs,
+  }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">) {
+    const previous = runs.findLast((run) => run.agentRun !== undefined && run.completedAt !== null);
+    if (previous === undefined || runs.some(isActiveRun)) return thread;
+    return yield* Effect.gen(function* () {
+      const { messages } = yield* projectionStore.getThreadRecords(thread.id, ["messages"], {
+        messageRunIds: [previous.id],
+      });
+      const said = saidInRun(previous, messages);
+      if (said === null && thread.agentMessage == null) {
+        // Without a stored time, each row read would walk every run this agent stayed silent in.
+        const shell = yield* projectionStore.getThreadShell(thread.id);
+        const at = DateTime.formatIso(shell?.latestAssistantResponseAt ?? thread.createdAt);
+        return { ...thread, agentMessage: { text: "", at } };
+      }
+      const agentMessage = newestAgentMessage(thread.agentMessage, said);
+      return agentMessage === thread.agentMessage ? thread : { ...thread, agentMessage };
+    }).pipe(
+      Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: thread.id, cause })),
+    );
+  });
+
   /**
    * Only the newest completed or failed run is checked, so every run that can end with nothing to
    * show (a scheduled run or an idle compaction) notes the last result as it starts. Behind an
    * active run the queued start notes it instead, once that run has ended.
    */
   const threadWithLastResult = Effect.fn("Orchestrator.threadWithLastResult")(function* (
-    {
-      thread,
-      runs,
-      messages,
-    }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
     message: Pick<OrchestrationV2ConversationMessage, "scheduledTaskId" | "idleCompaction">,
   ) {
+    const { runs, messages } = projection;
+    const thread = yield* threadWithAgentMessage(projection);
     const previous = runs.findLast((run) => run.status === "completed" || run.status === "failed");
     if (
       (message.scheduledTaskId === undefined && message.idleCompaction === undefined) ||
@@ -14206,6 +14232,71 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Puts what an agent sent on its row, and records a question the turn does not wait for. */
+  const dispatchSentMessageRecord = Effect.fn("Orchestrator.dispatchSentMessageRecord")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "sent_message.record" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { run, providerTurn } = yield* projectionStore
+      .getRunningTurnContext(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (
+      run?.id !== command.runId ||
+      run.rootNodeId === null ||
+      // Stop has settled what the turn asked, so nothing would close a question recorded after it.
+      (yield* stopReachedRun(command, command.threadId, command.runId))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The turn that sent this message has ended.",
+      });
+    }
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    const text = agentMessageText(command.message);
+    if (run.agentRun !== undefined && text !== "") {
+      const thread = yield* projectionStore
+        .getThread(command.threadId)
+        .pipe(mapDispatchError(command));
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...thread,
+          agentMessage: {
+            text,
+            at: DateTime.formatIso(now),
+            ...(run.agentRun.repliesBySending ? { unprompted: true as const } : {}),
+          },
+        },
+      });
+    }
+    if (command.question === undefined) return;
+    const asked = sentQuestion({
+      command: { ...command, question: command.question },
+      run,
+      rootNodeId: run.rootNodeId,
+      providerTurnId: providerTurn?.id ?? null,
+      ordinal: yield* projectionStore
+        .getNextTurnItemOrdinal(command.threadId)
+        .pipe(mapDispatchError(command)),
+      now,
+    });
+    const scope = {
+      threadId: command.threadId,
+      runId: run.id,
+      nodeId: asked.node.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+    };
+    yield* emitEvent({ ...scope, type: "node.updated", payload: asked.node });
+    yield* emitEvent({ ...scope, type: "runtime-request.updated", payload: asked.request });
+    yield* emitEvent({ ...scope, type: "turn-item.updated", payload: asked.item });
+  });
+
   /**
    * Records or updates the card for a link an agent asked the user to make.
    * The pairing code goes straight to the link and never through orchestration.
@@ -20661,6 +20752,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "thread.created.record":
         yield* dispatchCreatedThreadRecord(command, events);
+        break;
+      case "sent_message.record":
+        yield* dispatchSentMessageRecord(command, events);
         break;
       case "secret_request.record":
         yield* dispatchSecretRequestRecord(command, events);

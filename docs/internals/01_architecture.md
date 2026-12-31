@@ -27,6 +27,9 @@ An agent owns its folder, so its [`MEMORY.md`](../../fork/F37-thread-memory.md) 
 turn start and added at the provider boundary. The durable user message stays as sent, and the
 server keeps no copy or index of the file.
 
+A scheduled run of an agent reaches the user only through [sent messages and
+questions](../../fork/F38-agent-speaking.md). `agentRun` records that on the run as its turn starts.
+
 ## Desktop process isolation
 
 Isolate potentially blocking native calls in workers or children with deadlines.

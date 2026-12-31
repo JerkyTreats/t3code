@@ -1091,6 +1091,54 @@ it.effect("waitForThread returns the result of the turn that answered a cut run'
   }).pipe(Effect.provide(makeLayer())),
 );
 
+it.effect("recordSentMessage marks an agent's thread and records a question on any thread", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const send = Effect.fn("test.send")(function* (
+      name: string,
+      agentRun: { readonly repliesBySending: boolean } | undefined,
+    ) {
+      const thread = makeThread(ThreadId.make(`thread:${name}`), now);
+      const run = makeRun(thread.id, RunId.make(`run:${name}`), now, {
+        status: "running",
+        startedAt: now,
+        rootNodeId: NodeId.make(`root:${name}`),
+        ...(agentRun === undefined ? {} : { agentRun }),
+      });
+      yield* sink.write({
+        events: [
+          threadCreatedEvent(`thread:${name}`, thread),
+          runEvent(`run:${name}`, "run.created", run),
+        ],
+      });
+      const sent = { threadId: thread.id, message: "The **disk** is full." };
+      yield* threads.recordSentMessage({ ...sent, commandId: CommandId.make(`plain:${name}`) });
+      const plain = yield* orchestrator.getThreadProjection(thread.id);
+      yield* threads.recordSentMessage({
+        ...sent,
+        commandId: CommandId.make(`asks:${name}`),
+        question: { text: "Delete the old logs?", choices: ["Delete", "Keep"] },
+      });
+      return { plain, asked: yield* orchestrator.getThreadProjection(thread.id) };
+    });
+    const at = DateTime.formatIso(now);
+    const project = yield* send("project", undefined);
+    expect(project.plain.thread.agentMessage).toBeUndefined();
+    expect(project.asked.thread.agentMessage).toBeUndefined();
+    const agent = yield* send("agent", { repliesBySending: false });
+    expect(agent.plain.thread.agentMessage).toEqual({ text: "The disk is full.", at });
+    for (const { plain, asked } of [project, agent]) {
+      expect(plain.runtimeRequests).toEqual([]);
+      expect(asked.runtimeRequests).toMatchObject([
+        { kind: "user_input", status: "pending", responseCapability: { type: "message" } },
+      ]);
+    }
+  }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect("waitForThread leaves a cut run when its answer was steered into another run", () =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;

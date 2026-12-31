@@ -623,6 +623,16 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+/** One bounded line of what an agent told the user. */
+export const OrchestrationV2AgentMessage = Schema.Struct({
+  text: Schema.String,
+  // A string, not a DateTime: the JSON forms only convert their own top-level dates.
+  at: IsoDateTime,
+  /** The agent spoke up from a scheduled or webhook run, not in reply to the user. */
+  unprompted: Schema.optional(Schema.Literal(true)),
+});
+export type OrchestrationV2AgentMessage = typeof OrchestrationV2AgentMessage.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   creationSurface: Schema.optional(ClientSurface),
@@ -692,6 +702,11 @@ export const OrchestrationV2AppThread = Schema.Struct({
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** When the last result before the latest quiet scheduled runs came in. Read only while `latestRunQuiet`. */
   lastResultAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /**
+   * What an agent last sent, or said in a run that has since been followed by another. Empty text
+   * keeps the reply time of an agent that told the user nothing yet; the shell omits it.
+   */
+  agentMessage: Schema.optional(Schema.NullOr(OrchestrationV2AgentMessage)),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -1045,6 +1060,11 @@ export const OrchestrationV2Run = Schema.Struct({
   output: Schema.optional(OrchestrationV2RunOutput),
   /** The run ended on tool calls the provider blocked without asking the user. */
   permissionDenied: Schema.optional(Schema.Literal(true)),
+  /**
+   * Set as a turn starts in an agent, a thread with its own folder and no project. With
+   * `repliesBySending`, only what the run sends with `send_to_user` reaches the user.
+   */
+  agentRun: Schema.optional(Schema.Struct({ repliesBySending: Schema.Boolean })),
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 
@@ -2854,6 +2874,8 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
   blocking: Schema.optional(Schema.Boolean),
   /** Secret and link cards: only the user can answer them, never a coordinating agent. */
   userOnly: Schema.optional(Schema.Boolean),
+  /** An agent's open question as one bounded line. Absent on other threads. */
+  question: Schema.optional(Schema.String),
 });
 export type OrchestrationV2PendingRuntimeRequestSummary =
   typeof OrchestrationV2PendingRuntimeRequestSummary.Type;
@@ -2961,6 +2983,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** The result a quiet latest run leaves unread. Absent from older servers. */
   lastResultAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** What an agent last told the user. Null on other threads, absent from older servers. */
+  agentMessage: Schema.optional(Schema.NullOr(OrchestrationV2AgentMessage)),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -3065,6 +3089,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   group: OrchestrationV2ThreadShell.fields.group,
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
   lastResultAt: OrchestrationV2ThreadShell.fields.lastResultAt,
+  agentMessage: OrchestrationV2ThreadShell.fields.agentMessage,
   lastVisitedAt: OrchestrationV2ThreadShell.fields.lastVisitedAt,
   opens: OrchestrationV2ThreadShell.fields.opens,
   titleRegeneration: OrchestrationV2ThreadShell.fields.titleRegeneration,
@@ -4554,6 +4579,17 @@ const OrchestrationV2InternalCommand = Schema.Union([
           result: Schema.NullOr(Schema.String),
         }),
       }),
+    ),
+  }),
+  /** What a running agent sent the user. Internal so no client can speak for the agent. */
+  Schema.Struct({
+    type: Schema.Literal("sent_message.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    message: Schema.String,
+    question: Schema.optional(
+      Schema.Struct({ text: Schema.String, choices: Schema.Array(Schema.String) }),
     ),
   }),
   /**

@@ -53,20 +53,27 @@ export function renderThreadMemory(contents: string, cut = false): string {
   return render(contents.slice(0, lineEnd > 0 ? lineEnd : low), true);
 }
 
-/** Reads the memory a turn carries. Empty for project threads, workers and side chats. */
-export const makeThreadMemory = Effect.gen(function* () {
+/** Finds the folder a No project thread owns when `cwd` is that folder, else null. */
+export const makeThreadFolder = Effect.gen(function* () {
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const scratchRoot = scratchFolderRoot(baseDir, path);
 
-  const ownFolder = Effect.fnUntraced(
+  return Effect.fnUntraced(
     function* (cwd: string) {
       const folder = yield* fileSystem.realPath(cwd);
       return path.dirname(folder) === (yield* fileSystem.realPath(scratchRoot)) ? folder : null;
     },
     Effect.orElseSucceed(() => null),
   );
+});
+
+/** Reads the memory a turn carries. Empty for project threads, workers and side chats. */
+export const makeThreadMemory = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const ownFolder = yield* makeThreadFolder;
 
   const readFile = Effect.fn("ThreadMemory.read")(
     function* (folder: string) {

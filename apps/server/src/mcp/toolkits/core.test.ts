@@ -49,6 +49,7 @@ import * as ServerConfig from "../../config.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import {
   OrchestratorCommandRejectedError,
   OrchestratorDispatchError,
@@ -503,6 +504,53 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
     ),
   ),
 );
+
+it.effect("records a sent question, and shows a plain message even when recording fails", () => {
+  const recorded: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const send = (input: Record<string, unknown>) =>
+      server
+        .callTool({ name: "send_to_user", arguments: { message: "The disk is full.", ...input } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const plain = yield* send({});
+    expect(plain.structuredContent).toMatchObject({ sentMessage: "The disk is full." });
+    const asked = yield* send({
+      question: { text: " Delete the logs? ", choices: ["Delete", "Delete ", "Keep"] },
+    });
+    expect(asked.isError).toBe(true);
+    expect(recorded).toEqual([
+      undefined,
+      { text: "Delete the logs?", choices: ["Delete", "Keep"] },
+    ]);
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerMessageToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(
+          layerCoreSupport({
+            seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+            wrapThreads: () => ({
+              recordSentMessage: ({ commandId, question }) => {
+                recorded.push(question);
+                return Effect.fail(
+                  new Orchestrator.OrchestratorDispatchError({
+                    commandId,
+                    commandType: "sent_message.record",
+                    cause: "This thread has no active turn.",
+                  }),
+                );
+              },
+            }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
 
 it.effect("rejects an unknown organize target instead of archiving the calling thread", () => {
   const dispatched: Array<unknown> = [];

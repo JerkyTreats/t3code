@@ -206,6 +206,28 @@ export function projectThreadAwarenessV2(
   };
 }
 
+/**
+ * An agent's own words for a notification on this machine. Undefined on a thread in a project.
+ * Kept out of `AgentAwarenessState`, which the push relay sends to outside services.
+ */
+export function agentNotificationText(
+  phase: AgentAwarenessPhase,
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "agentMessage" | "latestRunStartedAt" | "pendingRuntimeRequest"
+  >,
+): string | undefined {
+  if (phase === "waiting_for_input") return thread.pendingRuntimeRequest?.question;
+  const told = thread.agentMessage;
+  // A run that ends without text leaves an earlier run's message on the thread.
+  return phase === "completed" &&
+    told != null &&
+    thread.latestRunStartedAt != null &&
+    Date.parse(told.at) >= DateTime.toEpochMillis(thread.latestRunStartedAt)
+    ? told.text
+    : undefined;
+}
+
 function resolveThreadAwarenessPhaseV2(
   thread: ProjectThreadAwarenessV2Input["thread"],
   subagentRequest: SubagentRequestAwareness | null,

@@ -346,7 +346,8 @@
     "./composer-editor/selection": "./src/composerEditor/selection.ts",
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
     "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
-    "./state/thread-conversation-order": "./src/state/fork/threadConversationOrder.ts"
+    "./state/thread-conversation-order": "./src/state/fork/threadConversationOrder.ts",
+    "./state/agent-preview": "./src/state/fork/agentPreview.ts"
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",

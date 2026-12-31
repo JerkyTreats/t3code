@@ -33,6 +33,7 @@ import {
   type OrchestrationV2CreationSource,
   type OrchestrationV2LinkedSender,
   type OrchestrationV2ThreadReference,
+  type OrchestrationV2InternalCommand,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2ThreadProjection,
@@ -624,6 +625,13 @@ export interface ThreadManagementServiceShape {
     boolean,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
+  /** Records what the thread's running turn sent the user, and the question sent with it. */
+  readonly recordSentMessage: (
+    input: Omit<
+      Extract<OrchestrationV2InternalCommand, { readonly type: "sent_message.record" }>,
+      "type" | "runId"
+    >,
+  ) => Effect.Effect<void, Orchestrator.OrchestratorV2Error>;
   /** Stores what the thread's running turn returns, once it fits the schema that turn declared. */
   readonly submitRunOutput: (input: {
     readonly threadId: ThreadId;
@@ -1310,6 +1318,27 @@ const make = Effect.gen(function* () {
       unattended: true,
     });
     return true;
+  });
+
+  const recordSentMessage: ThreadManagementServiceShape["recordSentMessage"] = Effect.fn(
+    "ThreadManagementService.recordSentMessage",
+  )(function* (input) {
+    const type = "sent_message.record" as const;
+    const run = latestActiveRun(
+      yield* orchestrator.getThreadRecords(input.threadId, ["runs"], {
+        runStatuses: ACTIVE_RUN_STATUSES,
+      }),
+    );
+    if (run === undefined) {
+      return yield* new Orchestrator.OrchestratorDispatchError({
+        commandId: input.commandId,
+        commandType: type,
+        cause: "This thread has no active turn.",
+      });
+    }
+    // The timeline already shows a plain message. Only an agent's row also carries it.
+    if (run.agentRun === undefined && input.question === undefined) return;
+    yield* orchestrator.dispatch({ type, runId: run.id, ...input });
   });
 
   const submitRunOutput: ThreadManagementServiceShape["submitRunOutput"] = Effect.fn(
@@ -3015,6 +3044,7 @@ const make = Effect.gen(function* () {
     listProjectThreads,
     sendToThread,
     steerQueuedRun,
+    recordSentMessage,
     submitRunOutput,
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,

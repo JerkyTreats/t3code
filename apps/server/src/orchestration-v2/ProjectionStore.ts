@@ -50,6 +50,7 @@ import {
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2SearchThreadResult,
   type OrchestrationV2ThreadHistoryPage,
+  type OrchestrationV2AgentMessage,
   type OrchestrationV2AppThread,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
@@ -133,6 +134,16 @@ import {
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import {
+  agentReplyAt,
+  type AgentShellRow,
+  makeAgentRunSql,
+  saidFromShellRow,
+  saidInRun,
+  shownAgentMessage,
+  speaksOnlyBySending,
+  withAgentQuestion,
+} from "./agentRuns.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -1900,7 +1911,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "runningSubagentCount"
   >;
 
-type ShellThreadRow = {
+type ShellThreadRow = AgentShellRow & {
   readonly thread_id: string;
   readonly payload_json: string;
   readonly updated_at: string;
@@ -2636,6 +2647,15 @@ export function threadShellFromProjection(
           DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
       )[0] ?? null,
   );
+  if (latestRun?.agentRun !== undefined || projection.thread.agentMessage != null) {
+    const asked = projection.turnItems.find(
+      (item) => item.type === "user_input_request" && item.requestId === pendingRuntimeRequest?.id,
+    );
+    pendingRuntimeRequest = withAgentQuestion(
+      pendingRuntimeRequest,
+      asked?.type === "user_input_request" ? asked.questions[0]?.question : null,
+    );
+  }
 
   const userMessages = projection.messages
     .filter((message) => message.role === "user" && idleCompactionOf(message) === undefined)
@@ -2685,6 +2705,19 @@ export function threadShellFromProjection(
   const completedRunIds = new Set(
     projection.runs.filter((run) => run.status === "completed").map((run) => run.id),
   );
+  const sendingRunIds = new Set(
+    projection.runs
+      .filter((run) => speaksOnlyBySending(run, projection.messages))
+      .map((run) => run.id),
+  );
+  const toldMessages = projection.messages.filter(
+    (message) => message.runId === null || !sendingRunIds.has(message.runId),
+  );
+  const agentReply = {
+    thread: projection.thread,
+    speaksOnlyBySending: latestRun != null && sendingRunIds.has(latestRun.id),
+    pendingRuntimeRequest,
+  };
   const pendingBackgroundTasks = derivePendingBackgroundWork({
     latestRun,
     providerThreads: projection.providerThreads,
@@ -2790,8 +2823,8 @@ export function threadShellFromProjection(
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
-    latestPublishedResponseAt: projection.messages.reduce<DateTime.Utc | null>(
-      (latest, message) => {
+    latestPublishedResponseAt: agentReplyAt(
+      toldMessages.reduce<DateTime.Utc | null>((latest, message) => {
         if (
           message.role !== "assistant" ||
           message.streaming ||
@@ -2806,18 +2839,20 @@ export function threadShellFromProjection(
           DateTime.toEpochMillis(message.updatedAt) > DateTime.toEpochMillis(latest)
           ? message.updatedAt
           : latest;
-      },
-      null,
+      }, null),
+      agentReply,
     ),
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
-    latestAssistantResponseAt:
-      projection.messages
+    latestAssistantResponseAt: agentReplyAt(
+      toldMessages
         .filter((message) => message.role === "assistant" && !message.streaming)
         .toSorted(
           (left, right) =>
             DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
         )[0]?.updatedAt ?? null,
+      agentReply,
+    ),
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
@@ -2853,6 +2888,10 @@ export function threadShellFromProjection(
       ? {}
       : { toolOverrides: projection.thread.toolOverrides }),
     lastResultAt: projection.thread.lastResultAt ?? null,
+    agentMessage: shownAgentMessage(
+      projection.thread.agentMessage,
+      latestRun == null ? null : saidInRun(latestRun, projection.messages),
+    ),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
@@ -2926,30 +2965,32 @@ function isBackgroundWakeRunForShell(
 
 /**
  * A scheduled task run that completed and said nothing: no text, attachment, steer, output,
- * sent message or rendered page.
+ * sent message or rendered page. One that speaks only by sending is quiet until it sends.
  */
 export function isQuietRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">,
 ): boolean {
+  const sends = speaksOnlyBySending(run, projection.messages);
   return (
     run.status === "completed" &&
     run.output === undefined &&
     projection.messages.some(
       (message) => message.id === run.userMessageId && message.scheduledTaskId !== undefined,
     ) &&
-    !projection.messages.some(
-      (message) =>
-        message.runId === run.id &&
-        message.id !== run.userMessageId &&
-        (message.text.trim() !== "" || message.attachments.length > 0),
-    ) &&
+    (sends ||
+      !projection.messages.some(
+        (message) =>
+          message.runId === run.id &&
+          message.id !== run.userMessageId &&
+          (message.text.trim() !== "" || message.attachments.length > 0),
+      )) &&
     !projection.turnItems.some(
       (item) =>
         item.runId === run.id &&
         item.type === "dynamic_tool" &&
         item.status === "completed" &&
-        isToolReply(item),
+        (sends ? sentMessageFromToolItem(item) !== undefined : isToolReply(item)),
     )
   );
 }
@@ -3015,6 +3056,7 @@ type ShellThreadState = {
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly latestAssistantResponseAt: DateTime.Utc | null;
   readonly latestPublishedResponseAt: DateTime.Utc | null;
+  readonly agentMessage: OrchestrationV2AgentMessage | null;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
@@ -3149,6 +3191,7 @@ function shellFromState(input: {
       ? {}
       : { toolOverrides: input.state.thread.toolOverrides }),
     lastResultAt: input.state.thread.lastResultAt ?? null,
+    agentMessage: input.state.agentMessage,
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
@@ -13322,6 +13365,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
     // Mirrors isSilentRunForShell.
+    const agentRunSql = makeAgentRunSql(sql);
     const isSilentShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
@@ -13430,7 +13474,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND json_extract(prompt.payload_json, '$.scheduledTaskId') IS NOT NULL
           )
         ) THEN NULL
-        WHEN EXISTS (
+        WHEN NOT ${agentRunSql.speaksOnlyBySending(alias)} AND EXISTS (
           SELECT 1 FROM orchestration_v2_projection_messages said
           WHERE said.run_id = ${run}.run_id
             AND said.message_id <> json_extract(${run}.payload_json, '$.userMessageId')
@@ -13449,7 +13493,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND shown.inline_work_output = 1
             AND shown.type = 'dynamic_tool'
             AND shown.status = 'completed'
-            AND (shown.payload_json LIKE '%sentMessage%' OR shown.payload_json LIKE '%htmlRender%')
+            AND (
+              shown.payload_json LIKE '%sentMessage%'
+              OR (
+                shown.payload_json LIKE '%htmlRender%'
+                AND NOT ${agentRunSql.speaksOnlyBySending(alias)}
+              )
+            )
         )
       END`;
     };
@@ -13666,16 +13716,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ) AS pending_link_request_payload_json,
               ${awarenessOnly ? sql`NULL` : latestUserMessageAt} AS latest_user_message_at,
               ${awarenessOnly ? linkReplyAt : latestUserAuthoredMessageAt} AS latest_user_authored_message_at,
-              (
+              CASE WHEN NOT ${agentRunSql.replyAtIsStored} THEN (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id
                   AND message.role = 'assistant'
                   AND message.streaming = 0
+                  AND ${agentRunSql.messageTellsUser}
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
-              ) AS latest_assistant_response_at,
-              (
+              ) END AS latest_assistant_response_at,
+              CASE WHEN NOT ${agentRunSql.replyAtIsStored} THEN (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id
@@ -13692,9 +13743,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       )
                     )
                   )
+                  AND ${agentRunSql.messageTellsUser}
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
-              ) AS latest_published_response_at,
+              ) END AS latest_published_response_at,
+              ${agentRunSql.shellColumns},
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -14396,8 +14449,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           );
         let pendingRuntimeRequest =
           row.pending_request_payload_json !== null
-            ? pendingRuntimeRequestSummary(
-                yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
+            ? withAgentQuestion(
+                pendingRuntimeRequestSummary(
+                  yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
+                ),
+                row.agent_question,
               )
             : null;
         if (
@@ -14492,6 +14548,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             pullRequests: thread.pullRequests,
           }),
         ];
+        const agentReply = {
+          thread,
+          speaksOnlyBySending: row.agent_run_sends === 1,
+          pendingRuntimeRequest,
+        };
         const runningSubagentCount = deriveRunningSubagentCount({
           latestRun: latestRunForBackground,
           providerThreads,
@@ -14529,14 +14590,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? null
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
-          latestAssistantResponseAt:
+          latestAssistantResponseAt: agentReplyAt(
             row.latest_assistant_response_at === null
               ? null
               : DateTime.makeUnsafe(row.latest_assistant_response_at),
-          latestPublishedResponseAt:
+            agentReply,
+          ),
+          latestPublishedResponseAt: agentReplyAt(
             row.latest_published_response_at === null
               ? null
               : DateTime.makeUnsafe(row.latest_published_response_at),
+            agentReply,
+          ),
+          agentMessage: shownAgentMessage(thread.agentMessage, yield* saidFromShellRow(row)),
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           runningSubagentCount,

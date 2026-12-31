@@ -130,6 +130,7 @@ function makeFullThreadShell(
     autoSettleDisabledAt: null,
     pinOrderKey: null,
     lastResultAt: null,
+    agentMessage: null,
     lastVisitedAt: null,
     opens: null,
     titleRegeneration: null,

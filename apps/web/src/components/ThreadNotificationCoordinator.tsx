@@ -15,6 +15,7 @@ import type {
   DesktopThreadNotificationTarget,
 } from "@t3tools/contracts/ipc";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { agentNotificationText } from "@t3tools/shared/agentAwareness";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -410,7 +411,7 @@ export function startThreadNotifications(
       !resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion
         ? "off"
         : notificationMode;
-    const title =
+    const outcome =
       kind === "completion"
         ? m(msg("Thread completed"))
         : status === "approval"
@@ -422,6 +423,13 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
+    // An agent's notification reads as a message from it: its name, then its own words.
+    const spoken = agentNotificationText(
+      kind === "completion" ? "completed" : "waiting_for_input",
+      state.raw,
+    );
+    const title = spoken === undefined ? outcome : thread.title;
+    const body = spoken ?? thread.title;
     if (hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
@@ -447,7 +455,7 @@ export function startThreadNotifications(
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description: body,
         data: {
           hideCopyButton: true,
           leadingIcon:
@@ -486,7 +494,7 @@ export function startThreadNotifications(
       threadId: thread.id,
       sideChatParentId: thread.lineage.sideChat ? thread.lineage.parentThreadId : null,
       title,
-      body: thread.title,
+      body,
       visitedAtMs: thread.lastVisitedAt ? visitedAtMs(thread) : null,
       completion: kind === "completion",
     };

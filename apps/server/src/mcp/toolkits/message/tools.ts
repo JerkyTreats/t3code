@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { SEND_TO_USER_MAX_LENGTH, SEND_TO_USER_TOOL_NAME } from "@t3tools/shared/toolOutput";
 import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
@@ -18,6 +19,20 @@ const SendToUserTool = Tool.make(SEND_TO_USER_TOOL_NAME, {
       Schema.isMinLength(1),
       Schema.isMaxLength(SEND_TO_USER_MAX_LENGTH),
     ).annotate({ description: "Markdown, shown verbatim." }),
+    question: Schema.optional(
+      Schema.Struct({
+        text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)).annotate({
+          description: "Clear without the message.",
+        }),
+        choices: Schema.optional(
+          Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)))
+            .check(Schema.isMaxLength(6))
+            .annotate({ description: "Short answers to offer. The user can type another." }),
+        ),
+      }),
+    ).annotate({
+      description: "Asks without holding your turn. The answer arrives later as a message.",
+    }),
   }),
   success: Schema.Struct({
     sentMessage: Schema.String,
@@ -28,6 +43,7 @@ const SendToUserTool = Tool.make(SEND_TO_USER_TOOL_NAME, {
   dependencies: [
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
+    SecureRandom.SecureRandom,
   ],
 })
   .annotate(Tool.Title, "Send a message to the user")
